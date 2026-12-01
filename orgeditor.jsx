@@ -137,11 +137,14 @@ function ApRow({ title, note, children, first }) {
   );
 }
 
-/* who approves what: one final approver for time off and for offers, and a list for
-   offboarding notices where any one person decides. Admins edit; others read. */
-const NO_APPROVERS = { timeoffFinal: '', offboarding: [], offer: '', uniform: '' };
+/* who approves what: one final approver for time off and uniforms, and a list for
+   offboarding notices and for job offers, where any one person decides. Admins edit;
+   others read. */
+const NO_APPROVERS = { timeoffFinal: '', offboarding: [], offer: [], uniform: '' };
+/* offers used to hold one address; read that as a list of one */
+const asList = (v) => (Array.isArray(v) ? v : (v ? [v] : []));
 function ApproversEditor({ canEdit }) {
-  const [value, setValue] = useState(() => ({ ...NO_APPROVERS, ...((window.HR && window.HR.approvers) || {}) }));
+  const [value, setValue] = useState(() => { const a = { ...NO_APPROVERS, ...((window.HR && window.HR.approvers) || {}) }; return { ...a, offer: asList(a.offer) }; });
   const [status, setStatus] = useState('idle');
   const [err, setErr] = useState('');
   const people = useMemo(() => EMPLOYEES.filter(e => window.PD_ACCESS_RULES.isActive(e) && e.workEmail).sort((a, b) => (a.name || '').localeCompare(b.name || '')), []);
@@ -171,7 +174,11 @@ function ApproversEditor({ canEdit }) {
           {canEdit && <ApPicker people={people} disabled={saving} placeholder={value.offboarding.length ? 'Add another person…' : 'Choose a person…'} exclude={value.offboarding} onPick={em => save({ ...value, offboarding: [...value.offboarding, em] })} />}
           {!canEdit && !value.offboarding.length && <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>Nobody set</span>}
         </ApRow>
-        <ApRow title="Job offers" note="Offers go here for approval before they're sent.">{single('offer', 'Choose a person…')}</ApRow>
+        <ApRow title="Job offers" note="Any one person on this list approves and sends an offer.">
+          {value.offer.map(em => chip(em, () => save({ ...value, offer: value.offer.filter(x => x !== em) })))}
+          {canEdit && <ApPicker people={people} disabled={saving} placeholder={value.offer.length ? 'Add another person…' : 'Choose a person…'} exclude={value.offer} onPick={em => save({ ...value, offer: [...value.offer, em] })} />}
+          {!canEdit && !value.offer.length && <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>Nobody set</span>}
+        </ApRow>
         <ApRow title="Uniform orders" note="Every uniform order goes here for approval.">{single('uniform', 'Choose a person…')}</ApRow>
       </div>
       <div style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>

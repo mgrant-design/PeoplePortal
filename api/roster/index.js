@@ -90,7 +90,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
   const { identity, me } = c;
   const allEmployees = c.employees;
   const sup = c.support || {};
-  const ref = { offices: sup.offices || [], departments: sup.departments || [], titles: sup.titles || [], managers: sup.managers || [], users: sup.users || [], offboarding: sup.offboarding || [], weekStart: Number.isFinite(sup.weekStart) ? sup.weekStart : 1, refLinks: sup.refLinks || [], flags: sup.flags || {}, approvers: { timeoffFinal: '', offboarding: [], offer: '', ...(sup.approvers || {}) } };
+  const ref = { offices: sup.offices || [], departments: sup.departments || [], titles: sup.titles || [], managers: sup.managers || [], users: sup.users || [], offboarding: sup.offboarding || [], weekStart: Number.isFinite(sup.weekStart) ? sup.weekStart : 1, refLinks: sup.refLinks || [], flags: sup.flags || {}, approvers: { timeoffFinal: '', offboarding: [], offer: [], ...(sup.approvers || {}) } };
   const { flags, caps, seeAll } = c.access;
   const access = {
     viewAll: caps.viewAll, viewTeam: caps.viewTeam, seeAll: seeAll.on,

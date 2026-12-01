@@ -123,3 +123,14 @@ test('a switch that no longer exists, still in the saved settings, does not bloc
   assert.equal(r.status, 200);
   assert.deepEqual(saved(ep).body.flags, { library: false, scrubs: false });
 });
+
+test('job offers take a list of approvers, and a single address still saves as a list of one', async () => {
+  const ep = as(ada.workEmail);
+  const r = await ep.call({ method: 'POST', body: { section: 'approvers', value: { timeoffFinal: '', offboarding: [], offer: ['Hal@PureDental.com', 'ada@puredental.com', 'hal@puredental.com'] } } });
+  assert.equal(r.status, 200); assert.deepEqual(saved(ep).body.approvers.offer, ['hal@puredental.com', 'ada@puredental.com']);
+  const old = as(ada.workEmail);
+  await old.call({ method: 'POST', body: { section: 'approvers', value: { timeoffFinal: '', offboarding: [], offer: 'hal@puredental.com' } } });
+  assert.deepEqual(saved(old).body.approvers.offer, ['hal@puredental.com']);
+  const bad = await as(ada.workEmail).call({ method: 'POST', body: { section: 'approvers', value: { timeoffFinal: '', offboarding: [], offer: ['hal@puredental.com', 'nobody@puredental.com'] } } });
+  assert.equal(bad.status, 400);
+});

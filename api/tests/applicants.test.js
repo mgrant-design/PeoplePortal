@@ -393,3 +393,41 @@ test('a manager\'s save without a pay keeps the pay on file', async () => {
   await ep.call({ method: 'POST', body: c1({ offer: { status: 'draft', role: 'Hygienist', payOnFile: true }, notes: [{ t: 'x' }] }) });
   assert.equal(saved(ep).body.offer.pay, '$41.50'); assert.equal('payOnFile' in saved(ep).body.offer, false);
 });
+
+/* ---- more than one offer approver: any one of them may approve and send ---- */
+const two = { ...support, approvers: { timeoffFinal: '', offboarding: [], offer: ['hal@puredental.com', 'ada@puredental.com'] } };
+const asTwo = (email, sup = two) => loadEndpoint('applicants', { identity: { email }, employees, support: sup,
+  cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/applicants') ? { status: 200, body: { Documents: stored() } } : undefined) });
+
+test('either of two approvers can approve and send an offer, and the Chat notice names who did', async () => {
+  for (const [who, name] of [[hal, 'Hal HR'], [ada, 'Ada Admin']]) {
+    const ep = asTwo(who.workEmail);
+    const r = await approve(ep);
+    assert.equal(r.status, 200, who.first); assert.equal(saved(ep).body.offer.status, 'sent');
+    assert.ok(ep.net[0].body.includes('approved by ' + name), who.first);
+  }
+});
+test('someone who is not on the approver list still cannot approve, and the refusal names both', async () => {
+  const ep = asTwo(mia.workEmail);
+  const r = await approve(ep);
+  assert.equal(r.status, 403); assert.equal(saved(ep), undefined);
+  assert.ok(r.body.error.includes('Hal HR or Ada Admin'));
+});
+test('submitting tells every approver in the portal, and the Chat notice waits on both', async () => {
+  const ep = asTwo(mia.workEmail);
+  const r = await submit(ep, { offer: { status: 'pending_approval', role: 'Hygienist' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(noticesTo(r).map(m => m.userId).sort(), ['ada@puredental.com', 'hal@puredental.com']);
+  assert.ok(ep.net[0].body.includes('is awaiting review from Hal HR or Ada Admin'));
+});
+test('an approver who submits is not sent their own notice', async () => {
+  const ep = asTwo(ada.workEmail);
+  const r = await submit(ep, { offer: { status: 'pending_approval', role: 'Hygienist' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(noticesTo(r).map(m => m.userId), ['hal@puredental.com']);
+});
+test('an older setting that holds one address still works as a list of one', async () => {
+  const ep = asTwo(hal.workEmail, support);
+  assert.equal((await approve(ep)).status, 200);
+  assert.equal((await approve(asTwo(ada.workEmail, support))).status, 403);
+});
