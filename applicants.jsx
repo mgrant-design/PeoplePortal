@@ -87,12 +87,19 @@ const JD_TEMPLATES = {
   frontdesk: 'Front Desk Coordinator — greet and check in patients, manage the provider schedule, verify insurance and eligibility, handle phones and recalls in NexHealth, collect payments, and keep the front office running smoothly.',
   insurance: 'Insurance & Billing Specialist — submit and follow up on claims, post payments, manage AR and appeals, verify eligibility and benefits, and resolve patient billing questions in Denticon.',
 };
-/* the person who approves offers, set by an admin on the Organization page's Approvers tab */
+/* the people who approve offers, set by an admin on the Organization page's Approvers tab.
+   Any one of them may approve and send an offer. An older save holds one address, so a
+   single address reads as a list of one. `email` is the first of them, for code that
+   only needs to know whether anyone is set; `name` is "A or B". */
 function offerApprover() {
-  const email = ((window.HR && window.HR.approvers && window.HR.approvers.offer) || '').toLowerCase();
-  const emp = email && typeof findByEmail === 'function' ? findByEmail(email) : null;
-  return { email, name: emp ? emp.name : 'the offer approver' };
+  const raw = (window.HR && window.HR.approvers && window.HR.approvers.offer) || [];
+  const emails = [...new Set((Array.isArray(raw) ? raw : [raw]).map(x => String(x || '').trim().toLowerCase()).filter(Boolean))];
+  const names = emails.map(em => { const e = typeof findByEmail === 'function' ? findByEmail(em) : null; return e ? e.name : ''; }).filter(Boolean);
+  const name = names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1] : (names[0] || 'the offer approver');
+  return { emails, email: emails[0] || '', name, many: names.length > 1 };
 }
+/* is this person one of the offer approvers */
+const isOfferApprover = (me) => offerApprover().emails.includes(String((me && me.workEmail) || '').toLowerCase());
 
 /* Why a candidate turned an offer down. A fixed list rather than free text, because the
    point of capturing it is to be able to count it later — "we lost four people on pay
@@ -415,7 +422,7 @@ function OfferLetter({ a, canPay, isApprover, onOffer, onDraftOffer, onSubmit, o
         <Icon name="doc" style={{ width: 15, height: 15, color: 'var(--accent-strong)' }} />
         <span style={{ fontSize: 12.5, fontWeight: 700 }}>Offer letter</span>
         {o.status === 'draft' && <span className="badge badge-todo" style={{ fontSize: 9.5 }}>Draft</span>}
-        {o.status === 'pending_approval' && <span className="badge badge-warn" style={{ fontSize: 9.5 }}>Awaiting {offerApprover().name}'s approval</span>}
+        {o.status === 'pending_approval' && <span className="badge badge-warn" style={{ fontSize: 9.5 }}>Awaiting approval from {offerApprover().name}</span>}
         {o.status === 'sent' && <span className="badge badge-prog" style={{ fontSize: 9.5 }}>Sent · awaiting signature</span>}
         {o.status === 'signed' && <span className="badge badge-ok" style={{ fontSize: 9.5 }}><Icon name="check" /> Accepted &amp; signed</span>}
       </button>
@@ -476,7 +483,7 @@ function OfferLetter({ a, canPay, isApprover, onOffer, onDraftOffer, onSubmit, o
               {noPay && <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>No pay yet</span>}
             </div>
           ) : (
-            <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 12, display: 'flex', alignItems: 'center', gap: 7 }}><Icon name="clock" style={{ width: 14, height: 14 }} /> Submitted by {o.submittedBy || 'recruiter'} — awaiting {offerApprover().name}'s approval before it reaches the candidate.</div>
+            <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 12, display: 'flex', alignItems: 'center', gap: 7 }}><Icon name="clock" style={{ width: 14, height: 14 }} /> Submitted by {o.submittedBy || 'recruiter'} — awaiting approval from {offerApprover().name} before it reaches the candidate.</div>
           )}
         </>
       ) : (
@@ -540,7 +547,7 @@ function OfferLetter({ a, canPay, isApprover, onOffer, onDraftOffer, onSubmit, o
                     <button className="btn btn-ghost" style={{ fontSize: 12.5 }} onClick={() => setDeclining(false)}>Cancel</button>
                     <button className="btn btn-primary" style={{ fontSize: 12.5 }}
                       disabled={!dReason || (dReason === 'Other' && !dNote.trim())}
-                      onClick={() => { onOffer(a.id, { status: 'declined', declineReason: dReason, declineNote: dNote.trim(), declinedAt: Date.now(), declinedBy: offerApprover().name }, 'declined'); setDeclining(false); }}>
+                      onClick={() => { onOffer(a.id, { status: 'declined', declineReason: dReason, declineNote: dNote.trim(), declinedAt: Date.now(), declinedBy: (me && me.name) || offerApprover().name }, 'declined'); setDeclining(false); }}>
                       <Icon name="check" /> Record decline
                     </button>
                   </div>
@@ -578,7 +585,7 @@ function ApplicantDetail({ a, access, me, offices, paychexOn, onClose, onStage, 
   const skipIdx = (idx === ATS_IDX.interview && !a.wiRequired) ? ATS_IDX.offer : Math.min(ATS_STAGES.length - 1, idx + 1);
   const stageDef = ATS_STAGES[idx] || ATS_STAGES[0];
   const canPay = access.caps.payroll;
-  const isApprover = !!offerApprover().email && (me.workEmail || '').toLowerCase() === offerApprover().email;
+  const isApprover = isOfferApprover(me);
   const avg = avgRating(a);
   const fb = a.feedback || [];
   const showWI = !rejected && (a.workingInterview || a.provider || (idx >= ATS_IDX.interview && a.wiRequired));
@@ -877,7 +884,7 @@ function Applicants({ me, access, paychexOn, flash, openApplicantId, onOpenedApp
   // while an offer is still just awaiting a response.
   const approveOffer = async (id) => {
     const r = list.find(a => a.id === id); if (!r) return;
-    const next = { ...r, offer: { ...r.offer, status: 'sent', approvedAt: Date.now(), approvedBy: offerApprover().name, sentAt: Date.now(), sentBy: offerApprover().name } };
+    const next = { ...r, offer: { ...r.offer, status: 'sent', approvedAt: Date.now(), approvedBy: me.name, sentAt: Date.now(), sentBy: me.name } };
     setList(cur => cur.map(x => x.id === next.id ? next : x));
     try {
       const data = await pdApi('/api/applicants', { method: 'POST', body: { ...next, _offerAction: 'approve' } });
@@ -969,7 +976,7 @@ function Applicants({ me, access, paychexOn, flash, openApplicantId, onOpenedApp
   const count = (id) => byStage[id].length;
   const visibleStages = ATS_STAGES.filter(s => s.id !== 'working' || count('working') > 0);
   const selApp = sel ? list.find(a => a.id === sel) : null;
-  const isApprover = !!offerApprover().email && (me.workEmail || '').toLowerCase() === offerApprover().email;
+  const isApprover = isOfferApprover(me);
   const pendingApprovals = scoped.filter(a => a.offer && a.offer.status === 'pending_approval');
 
   const stat = (icon, label, value, tone) => (

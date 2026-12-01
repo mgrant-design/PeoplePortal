@@ -20,13 +20,27 @@ const { writeNotice } = require('../_shared/notices');
 const { sendSms } = require('../_shared/sms');
 const { hireSigned } = require('../_shared/hire');
 
-/* The offer approver is the approvers.offer setting (Organization page, Approvers tab),
-   checked here on the server. */
+/* The offer approvers are the approvers.offer setting (Organization page, Approvers tab),
+   checked here on the server. It is a list — any one person on it may approve and send an
+   offer — and an older save that holds a single address still reads as a list of one. */
 const nameOf = (e) => e.name || `${e.first || ''} ${e.last || ''}`.trim();
-function offerApprover(c) {
-  const email = String((((c.support || {}).approvers) || {}).offer || '').toLowerCase();
-  const emp = email ? c.employees.find(e => (e.workEmail || '').toLowerCase() === email) : null;
-  return { email, emp, name: emp ? nameOf(emp) : 'the offer approver' };
+function offerApprover(c, actingEmail) {
+  const raw = (((c.support || {}).approvers) || {}).offer;
+  const emails = [...new Set((Array.isArray(raw) ? raw : [raw]).map(x => String(x || '').trim().toLowerCase()).filter(Boolean))];
+  const emps = emails.map(em => c.employees.find(e => (e.workEmail || '').toLowerCase() === em)).filter(e => e && isActive(e));
+  const names = emps.map(nameOf);
+  const acting = String(actingEmail || '').toLowerCase();
+  const actor = acting ? emps.find(e => (e.workEmail || '').toLowerCase() === acting) : null;
+  return {
+    emails, emps,
+    listed: !!acting && emails.includes(acting),          // is the person making this save one of them
+    many: names.length > 1,
+    // everyone on the list, "A or B" — for who an offer is waiting on
+    name: names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1] : (names[0] || 'the offer approver'),
+    // the person who actually acted, falling back to the list
+    actor: actor || null,
+    actorName: actor ? nameOf(actor) : (names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1] : (names[0] || 'the offer approver')),
+  };
 }
 
 /* generic HTTPS POST, used for the Google Chat webhook (same pattern as api/schedule) */
@@ -58,12 +72,12 @@ async function notifyChat(text) {
 }
 
 /* Offer-step notice: submitted for approval, approved & sent, or declined. */
-async function notifyOfferEvent(rec, kind, approverName) {
+async function notifyOfferEvent(rec, kind, approverName, many) {
   const declined = rec && rec.offer && rec.offer.status === 'declined' ? rec.offer : null;
   const text = kind === 'declined'
     ? `\u274c *Offer declined* \u2014 ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) declined${declined && declined.declineReason ? `: ${declined.declineReason}` : ''}. ${approverName} can revise and re-send, or archive.`
     : kind === 'submitted'
-    ? `\ud83d\udcdd *Offer submitted for approval* \u2014 ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) is awaiting ${approverName}'s review.`
+    ? `\ud83d\udcdd *Offer submitted for approval* \u2014 ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) is awaiting ${many ? `review from ${approverName}` : `${approverName}'s review`}.`
     : `\ud83d\udce8 *Offer sent* \u2014 ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) approved by ${approverName} and sent to the candidate for signature.`;
   return notifyChat(text);
 }
@@ -256,9 +270,9 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const isApproveAction = doc._offerAction === 'approve';
     const isSubmitAction = doc._offerAction === 'submit';
     const isDeclineAction = doc._offerAction === 'declined';
-    const approver = offerApprover(c);
-    const isTheApprover = !!approver.email && identity.email === approver.email;
-    if (isSubmitAction && !isActive(approver.emp)) {
+    const approver = offerApprover(c, identity.email);
+    const isTheApprover = approver.listed;
+    if (isSubmitAction && !approver.emps.length) {
       return { status: 409, body: { error: 'No approver is set for this yet. An admin sets it on the Organization page.' } };
     }
     if (isApproveAction && !isTheApprover) {
@@ -319,26 +333,27 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const declined = isDeclineAction && nowStatus === 'declined' && wasStatus !== 'declined';
     let notify, emailResult, textResult;
     if (isApproveAction) {
-      notify = await notifyOfferEvent(rec, 'approved', approver.name);
+      notify = await notifyOfferEvent(rec, 'approved', approver.actorName);
       if (!siteOrigin(req)) emailResult = textResult = { sent: false, reason: 'no site address' };   // the link would not open
       else {
-        emailResult = await emailOfferToCandidate(rec, req, approver);
+        emailResult = await emailOfferToCandidate(rec, req, { name: approver.actorName, email: String(identity.email || '').toLowerCase() });
         textResult = await textOfferToCandidate(rec, req);
       }
     }
     else if (submitted) {
-      notify = await notifyOfferEvent(rec, 'submitted', approver.name);
-      // the approver is told in the portal; a notice failure never fails the submission
-      if (!isTheApprover) {
+      notify = await notifyOfferEvent(rec, 'submitted', approver.name, approver.many);
+      // every approver is told in the portal (except the one who just submitted it); a
+      // notice failure never fails the submission
+      for (const who of approver.emps.filter(e => (e.workEmail || '').toLowerCase() !== String(identity.email || '').toLowerCase())) {
         try {
-          await writeNotice(context, { to: approver.email, from: { email: identity.email, name: nameOf(me) }, recipient: approver.emp,
+          await writeNotice(context, { to: (who.workEmail || '').toLowerCase(), from: { email: identity.email, name: nameOf(me) }, recipient: who,
             title: 'Offer ready for approval — ' + (rec.name || 'Applicant'),
             body: `${rec.name || 'Applicant'} (${(rec.offer && rec.offer.role) || rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) has an offer ready for your review.`,
             deepLink: { view: 'applicants', applicantId: rec.id } });
         } catch (e) { context.log.warn('offer notice failed', e); }
       }
     }
-    else if (declined) notify = await notifyOfferEvent(rec, 'declined', approver.name);
+    else if (declined) notify = await notifyOfferEvent(rec, 'declined', approver.actorName);
     else notify = await notifyStageEvent(rec, prevRec);
 
     let hoursNotice;
