@@ -117,6 +117,41 @@
     return COMPANY_DOMAINS.includes(String(email || '').toLowerCase().split('@')[1] || '');
   }
 
+  /* REPORTING LINES — a roster record holds a manager two ways: managerEmail, which decides
+     who approves their requests and whose team they are on, and manager, the name shown on
+     their profile. The name now follows the email whenever the email is saved, but older
+     records can hold the two out of step. reportingIssues finds them:
+       disagree  the name shown is not the person the email points at
+       nowhere   the email is not an active person on the roster
+       noEmail   a name is shown but no email, so nothing is routed to anyone
+       unnamed   an email with no name shown
+     Each carries a suggestion when the name shown matches exactly one active person. */
+  const foldName = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/,.*$/, '').replace(/[^a-z0-9]/g, '');
+  const fullName = (e) => `${(e && e.first) || ''} ${(e && e.last) || ''}`.trim();
+  function reportingIssues(employees) {
+    const active = (employees || []).filter(isActive);
+    const lower = (v) => String(v || '').trim().toLowerCase();
+    const byEmail = {};
+    active.forEach(e => { if (lower(e.workEmail)) byEmail[lower(e.workEmail)] = e; });
+    const sameName = (text, person) => { const a = foldName(text), b = foldName(fullName(person)); return !!a && !!b && (a === b || a.startsWith(b) || b.startsWith(a)); };
+    const out = [];
+    active.forEach(e => {
+      const text = String(e.manager || '').trim(), email = lower(e.managerEmail);
+      if (!text && !email) return;   // nobody on file: nothing to disagree
+      const boss = email ? byEmail[email] : null;
+      let kind = '';
+      if (email && !boss) kind = 'nowhere';
+      else if (boss && !text) kind = 'unnamed';
+      else if (boss && !sameName(text, boss)) kind = 'disagree';
+      else if (!email && text) kind = 'noEmail';
+      if (!kind) return;
+      const named = text ? active.filter(c => c.id !== e.id && sameName(text, c)) : [];
+      out.push({ id: e.id, name: fullName(e), kind, shown: text, email, emailName: boss ? fullName(boss) : '',
+        suggestion: named.length === 1 ? { email: lower(named[0].workEmail), name: fullName(named[0]) } : null });
+    });
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   /* SKILLS — what a person is qualified to do, kept on their roster record as
      [{ id, asOf: 'YYYY-MM-DD' }]. The list of skills an admin has set up lives in the shared
      settings; until one is saved these three stand in. A shift offered for a swap goes only
@@ -216,7 +251,7 @@
     return m && MONTH_NAMES[+m[1] - 1] ? MONTH_NAMES[+m[1] - 1] + ' ' + (+m[2]) : (v || '');
   }
 
-  const api = { monthDay, birthdayLabel, COMPANY_DOMAINS, LEVEL_LABELS, FEATURE_DEFAULTS, isActive, seesAllOn, scheduleLevel, editableOfficeNames, canScheduleTeam, reportingTree, offboardingInTree, domainForOffice, workEmailFor, normLoc, schedulableOffices, domainAllowed, deriveAccessCore, DEVELOPERS, isDeveloper, DEFAULT_SKILLS, skillCatalog, heldSkillIds, skillsLacking };
+  const api = { monthDay, birthdayLabel, COMPANY_DOMAINS, LEVEL_LABELS, FEATURE_DEFAULTS, isActive, seesAllOn, scheduleLevel, editableOfficeNames, canScheduleTeam, reportingTree, offboardingInTree, domainForOffice, workEmailFor, normLoc, schedulableOffices, domainAllowed, deriveAccessCore, DEVELOPERS, isDeveloper, DEFAULT_SKILLS, skillCatalog, heldSkillIds, skillsLacking, reportingIssues };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_ACCESS_RULES = api;
 })();

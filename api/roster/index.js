@@ -22,7 +22,7 @@ const ROSTER_PK = {};
 /* fields a manager may set. Deliberately a whitelist: a roster document also carries
    provider/credential and system fields (npi, dea, license, paychexId, denticonId,
    windowsLogin) that must not be settable from a generic edit form. */
-const WRITABLE = ['first', 'middle', 'last', 'jobTitle', 'department', 'location', 'manager',
+const WRITABLE = ['first', 'middle', 'last', 'jobTitle', 'department', 'location',
   'managerEmail', 'workEmail', 'personalEmail', 'mobile', 'startDate', 'status', 'employmentType'];
 const EMPLOYMENT_TYPES = ['', 'Full-time', 'Part-time', 'Per diem'];
 const STATUSES = ['Active', 'Suspended', 'Terminated'];
@@ -130,6 +130,19 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
           const clash = allEmployees.find(e => (e.workEmail || '').toLowerCase() === em && e.id !== selfId);
           if (clash) return { error: 'Another roster record already uses ' + em };
           patch.workEmail = em;
+        }
+        /* Who someone reports to is the manager's email: it routes their requests and makes up
+           their team. The name shown beside it is never typed — it is read from that person, so
+           the two cannot disagree. */
+        if (Object.prototype.hasOwnProperty.call(src, 'managerEmail')) {
+          const em = cleanStr(src.managerEmail, 160).toLowerCase();
+          if (!em) { patch.managerEmail = ''; patch.manager = ''; }
+          else {
+            const boss = allEmployees.find(e => (e.workEmail || '').toLowerCase() === em);
+            if (!boss || boss.status !== 'Active') return { error: 'The manager must be someone active on the roster' };
+            if (selfId && boss.id === selfId) return { error: "Someone can't be their own manager" };
+            patch.managerEmail = em; patch.manager = `${boss.first || ''} ${boss.last || ''}`.trim();
+          }
         }
         if (patch.personalEmail && !/^[^@\s]+@[^@\s]+$/.test(patch.personalEmail)) return { error: 'personalEmail is not a valid address' };
         return { patch };

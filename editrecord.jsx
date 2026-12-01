@@ -49,7 +49,7 @@ const ADMIN_FIELDS = [
   { k: 'jobTitle', label: 'Job title' },
   { k: 'department', label: 'Department' },
   { k: 'location', label: 'Office / location' },
-  { k: 'manager', label: 'Manager' },
+  { k: 'managerEmail', label: 'Manager', person: true },
   { k: 'workEmail', label: 'Work email' },
   { k: 'mobile', label: 'Mobile phone' },
   { k: 'startDate', label: 'Start date' },
@@ -57,10 +57,30 @@ const ADMIN_FIELDS = [
   { k: 'status', label: 'Status', options: ['Active', 'Suspended', 'Terminated'] },
 ];
 /* managers can't change the fields that decide access and who someone is */
-const MANAGER_FIELDS = ADMIN_FIELDS.filter(f => !['jobTitle', 'department', 'workEmail'].includes(f.k));
+/* a manager edits their team's contact details, not who reports to whom */
+const MANAGER_FIELDS = ADMIN_FIELDS.filter(f => !['jobTitle', 'department', 'workEmail', 'managerEmail'].includes(f.k));
+
+/* Who someone reports to, chosen from the active people on the roster. Top-level, not inside
+   the modal: a component defined in a render is new on every keystroke and loses focus. The
+   value is the manager's email, which is what approvals and teams follow; the name shown on
+   the profile is filled in from that person when it is saved. */
+function ManagerSelect({ value, selfId, style, onChange }) {
+  const people = useMemo(() => (typeof EMPLOYEES === 'undefined' ? [] : EMPLOYEES)
+    .filter(e => e.status === 'Active' && e.workEmail && e.id !== selfId)
+    .sort((a, b) => (a.name || '').localeCompare(b.name || '')), [selfId]);
+  const v = String(value || '').toLowerCase();
+  const known = people.some(e => e.workEmail.toLowerCase() === v);
+  return (
+    <select value={v} onChange={e => onChange(e.target.value)} style={{ ...style, appearance: 'auto' }}>
+      <option value="">No manager</option>
+      {v && !known && <option value={v}>{v} (not an active person on the roster)</option>}
+      {people.map(e => <option key={e.id} value={e.workEmail.toLowerCase()}>{e.name}{e.jobTitle ? ' — ' + e.jobTitle : ''}</option>)}
+    </select>
+  );
+}
 
 function EditRecordModal({ emp, fields, title, me, onSaved, onClose }) {
-  const [form, setForm] = useState(() => { const o = {}; fields.forEach(f => o[f.k] = emp[f.k] || ''); return o; });
+  const [form, setForm] = useState(() => { const o = {}; fields.forEach(f => o[f.k] = f.person ? String(emp[f.k] || '').toLowerCase() : (emp[f.k] || '')); return o; });
   const set = (k, v) => setForm(s => ({ ...s, [k]: v }));
   const inp = { width: '100%', padding: '10px 12px', borderRadius: 'var(--r-md)', fontSize: 14, border: '1.5px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', outline: 'none', fontFamily: 'var(--font-body)' };
   const [saving, setSaving] = useState(false);
@@ -78,7 +98,7 @@ function EditRecordModal({ emp, fields, title, me, onSaved, onClose }) {
 
   const changedPatch = () => {
     const patch = {};
-    fields.forEach(f => { if ((form[f.k] || '') !== (emp[f.k] || '')) patch[f.k] = form[f.k]; });
+    fields.forEach(f => { const was = f.person ? String(emp[f.k] || '').toLowerCase() : (emp[f.k] || ''); if ((form[f.k] || '') !== was) patch[f.k] = form[f.k]; });
     return patch;
   };
 
@@ -161,7 +181,9 @@ function EditRecordModal({ emp, fields, title, me, onSaved, onClose }) {
           {fields.map(f => (
             <label key={f.k} style={{ display: 'block', gridColumn: f.k === 'address' ? '1 / -1' : 'auto' }}>
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 5 }}>{f.label}</div>
-              {f.options
+              {f.person
+                ? <ManagerSelect value={form[f.k]} selfId={emp.id} style={inp} onChange={v => set(f.k, v)} />
+                : f.options
                 ? <select value={form[f.k]} onChange={e => set(f.k, e.target.value)} style={{ ...inp, appearance: 'auto' }}>{f.options.map(o => <option key={o}>{o}</option>)}</select>
                 : <input value={form[f.k]} onChange={e => set(f.k, e.target.value)} style={inp} />}
             </label>

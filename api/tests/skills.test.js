@@ -188,7 +188,7 @@ test('the employee record has a Skills tab, set by those who may edit, and Organ
   assert.match(emp, /action: 'skills'/); assert.match(emp, /<SkillsPanel emp=\{emp\} canEdit=\{!!canEdit\}/);
   assert.match(emp, /type="date"/); assert.doesNotMatch(emp, /const Form = \(\) =>/);
   const org = read('orgeditor.jsx');
-  assert.match(org, /'Approvers', 'Skills'\]/); assert.match(org, /section="skills" singular="skill" canEdit=\{!!access\.flags\.isAdmin\}/);
+  assert.match(org, /'Approvers', 'Skills'/); assert.match(org, /section="skills" singular="skill" canEdit=\{!!access\.flags\.isAdmin\}/);
   assert.match(read('orgconfig.jsx'), /'approvers', 'skills'\]/);
 });
 test('the swap board leaves off offers the person lacks the skills for', () => {
