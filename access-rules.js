@@ -117,6 +117,30 @@
     return COMPANY_DOMAINS.includes(String(email || '').toLowerCase().split('@')[1] || '');
   }
 
+  /* SKILLS — what a person is qualified to do, kept on their roster record as
+     [{ id, asOf: 'YYYY-MM-DD' }]. The list of skills an admin has set up lives in the shared
+     settings; until one is saved these three stand in. A shift offered for a swap goes only
+     to people who hold every skill its owner holds, so a surgical assistant's shift is
+     never taken by someone who cannot assist in surgery. A skill taken off the list stops
+     counting for anyone. */
+  const DEFAULT_SKILLS = [
+    { id: 'clinical-da', name: 'Clinical Dental Assistant', note: 'Assistants for general Dentistry' },
+    { id: 'surgical-da', name: 'Surgical Dental Assistant', note: 'Assist with FES Surgeries' },
+    { id: 'implant-maintenance', name: 'Implant Maintenance Provider', note: '' },
+  ];
+  const skillCatalog = (support) => (support && Array.isArray(support.skills) ? support.skills : DEFAULT_SKILLS);
+  /* the ids of the listed skills this person holds */
+  function heldSkillIds(person, catalog) {
+    const known = new Set((catalog || []).map(s => s.id));
+    return [...new Set((Array.isArray(person && person.skills) ? person.skills : []).map(h => h && h.id).filter(id => known.has(id)))];
+  }
+  /* the skills the owner holds that the taker does not: empty means the taker can cover the shift */
+  function skillsLacking(taker, owner, catalog) {
+    const have = new Set(heldSkillIds(taker, catalog));
+    const need = new Set(heldSkillIds(owner, catalog));
+    return (catalog || []).filter(s => need.has(s.id) && !have.has(s.id));
+  }
+
   /* DEVELOPERS — until the portal goes live, the people building it hold every role at
      once (administrator, HR & Payroll, leadership, accounting and manager), here and on the
      server, so each part can be seen and tried end to end. The Switch view control (long-press
@@ -192,7 +216,7 @@
     return m && MONTH_NAMES[+m[1] - 1] ? MONTH_NAMES[+m[1] - 1] + ' ' + (+m[2]) : (v || '');
   }
 
-  const api = { monthDay, birthdayLabel, COMPANY_DOMAINS, LEVEL_LABELS, FEATURE_DEFAULTS, isActive, seesAllOn, scheduleLevel, editableOfficeNames, canScheduleTeam, reportingTree, offboardingInTree, domainForOffice, workEmailFor, normLoc, schedulableOffices, domainAllowed, deriveAccessCore, DEVELOPERS, isDeveloper };
+  const api = { monthDay, birthdayLabel, COMPANY_DOMAINS, LEVEL_LABELS, FEATURE_DEFAULTS, isActive, seesAllOn, scheduleLevel, editableOfficeNames, canScheduleTeam, reportingTree, offboardingInTree, domainForOffice, workEmailFor, normLoc, schedulableOffices, domainAllowed, deriveAccessCore, DEVELOPERS, isDeveloper, DEFAULT_SKILLS, skillCatalog, heldSkillIds, skillsLacking };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_ACCESS_RULES = api;
 })();

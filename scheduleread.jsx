@@ -116,7 +116,8 @@ function ScheduleRead({ me, access }) {
 
   const myShifts = useMemo(() => allShifts.filter(s => s.empId === me.id), [allShifts, me.id]);
   /* teammates' offered shifts + manager-flagged unassigned/up-for-grabs ones — the swap board */
-  const board = useMemo(() => allShifts.filter(s => (s.offered || s.open) && s.empId !== me.id), [allShifts, me.id]);
+  /* a shift offered by someone whose skills this person lacks is not theirs to take, so it stays off the board */
+  const board = useMemo(() => allShifts.filter(s => (s.offered || s.open) && s.empId !== me.id && !s.skillMismatch), [allShifts, me.id]);
   // a claim waits on its shift for anyone's claim; an offer waits for the owner's manager.
   // The server marks both on the week; the person's own requests cover the moment before it reloads.
   const pendingClaimIds = useMemo(() => waitingShiftIds('swapAccept', appr, [...shifts, ...allShifts]), [appr, shifts, allShifts]);

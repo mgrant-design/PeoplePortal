@@ -47,7 +47,7 @@ function NameListEditor({ section, singular, canEdit }) {
               </>
             ) : (
               <>
-                <span style={{ flex: 1, fontSize: 14, fontWeight: 500 }}>{it.name}</span>
+                <span style={{ flex: 1, fontSize: 14, fontWeight: 500 }}>{it.name}{it.note && <span style={{ display: 'block', fontSize: 12, fontWeight: 400, color: 'var(--ink-3)', marginTop: 1 }}>{it.note}</span>}</span>
                 {canEdit && <button className="btn btn-quiet" style={{ padding: '6px 10px', fontSize: 12.5 }} onClick={() => { setEditing(it.id); setDraft(it.name); }}><Icon name="pen" style={{ width: 14, height: 14 }} /> Rename</button>}
                 {canEdit && <button className="btn btn-quiet" style={{ padding: '6px 11px', fontSize: 15, lineHeight: 1, color: 'var(--accent-strong)' }} onClick={() => remove(it.id)} title="Remove">×</button>}
               </>
@@ -194,7 +194,7 @@ function ApproversEditor({ canEdit }) {
 function OrgEditor({ access }) {
   const canEdit = access.caps.manageUsers || access.caps.viewAll;
   const [tab, setTab] = useState('Departments');
-  const TABS = ['Departments', 'Titles', 'Managers', 'Approvers'];
+  const TABS = ['Departments', 'Titles', 'Managers', 'Approvers', 'Skills'];
 
   return (
     <div className="fade-in">
@@ -210,6 +210,12 @@ function OrgEditor({ access }) {
       {tab === 'Titles' && <NameListEditor section="titles" singular="title" canEdit={canEdit} />}
       {tab === 'Managers' && <ManagersEditor canEdit={canEdit} />}
       {tab === 'Approvers' && <ApproversEditor canEdit={!!access.flags.isAdmin} />}
+      {tab === 'Skills' && (
+        <div>
+          <p style={{ fontSize: 13.5, color: 'var(--ink-2)', margin: '0 0 var(--gap)', maxWidth: 640 }}>The skills a manager can mark on a person’s Skills tab. A shift someone offers for a swap goes only to people who hold every skill that person holds. Only an administrator changes this list.</p>
+          <NameListEditor section="skills" singular="skill" canEdit={!!access.flags.isAdmin} />
+        </div>
+      )}
     </div>
   );
 }

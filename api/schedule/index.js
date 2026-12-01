@@ -23,7 +23,7 @@
 const https = require('https');
 const { handler, resolveCaller } = require('../_shared/caller');
 const { cosmos, listAll, queryAll, strip, collPath } = require('../_shared/cosmos');
-const { scheduleLevel, canScheduleTeam } = require('../_shared/access-rules');
+const { scheduleLevel, canScheduleTeam, skillCatalog, skillsLacking } = require('../_shared/access-rules');
 const { broadcast } = require('../_shared/push');
 const { writeNotice } = require('../_shared/notices');
 const { mergeWeek } = require('../_shared/weekmerge');
@@ -140,6 +140,19 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       });
       docs = docs.map(d => d.published ? { ...d, shifts: (d.shifts || []).map(sh => { const k = waiting[`${d.office}|${d.weekKey}|${sh.id}`]; return k ? { ...sh, [k]: true } : sh; }) } : d);
     }
+    /* A shift someone has offered (or has asked to offer) is shown as an offer only to people
+       who hold every skill its owner holds. Staff without them get the shift as an ordinary
+       one on the posted schedule: no offer, no claim, nothing saying it is up for a swap. Those
+       who run the schedule still see it, marked so a screen can leave it off their own swap board. */
+    const catalog = skillCatalog(c.support);
+    docs = docs.map(d => !d.published ? d : { ...d, shifts: (d.shifts || []).map(sh => {
+      if (!(sh.offered || sh.offerPending) || sh.empId === me.id) return sh;
+      const owner = employees.find(e => e.id === sh.empId);
+      if (!owner || !skillsLacking(me, owner, catalog).length) return sh;
+      if (lvl(d.office) !== 'none') return { ...sh, skillMismatch: true };
+      const { offered: _o, offeredBy: _b, offerPending: _p, claimPending: _c, ...plain } = sh;
+      return plain;
+    }) });
     return send(200, { schedules: docs });
   }
 

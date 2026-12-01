@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const { handler, resolveCaller } = require('../_shared/caller');
 const { cosmos, collPath } = require('../_shared/cosmos');
-const { domainAllowed, deriveAccessCore, reportingTree: reportingTreeOf, offboardingInTree, seesAllOn, monthDay } = require('../_shared/access-rules');
+const { domainAllowed, deriveAccessCore, reportingTree: reportingTreeOf, offboardingInTree, seesAllOn, monthDay, skillCatalog } = require('../_shared/access-rules');
 const { broadcast } = require('../_shared/push');
 const blobs = require('../_shared/blobs');
 
@@ -90,7 +90,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
   const { identity, me } = c;
   const allEmployees = c.employees;
   const sup = c.support || {};
-  const ref = { offices: sup.offices || [], departments: sup.departments || [], titles: sup.titles || [], managers: sup.managers || [], users: sup.users || [], offboarding: sup.offboarding || [], weekStart: Number.isFinite(sup.weekStart) ? sup.weekStart : 1, refLinks: sup.refLinks || [], flags: sup.flags || {}, approvers: { timeoffFinal: '', offboarding: [], offer: [], ...(sup.approvers || {}) } };
+  const ref = { offices: sup.offices || [], departments: sup.departments || [], titles: sup.titles || [], managers: sup.managers || [], users: sup.users || [], offboarding: sup.offboarding || [], weekStart: Number.isFinite(sup.weekStart) ? sup.weekStart : 1, refLinks: sup.refLinks || [], skills: skillCatalog(sup), flags: sup.flags || {}, approvers: { timeoffFinal: '', offboarding: [], offer: [], ...(sup.approvers || {}) } };
   const { flags, caps, seeAll } = c.access;
   const access = {
     viewAll: caps.viewAll, viewTeam: caps.viewTeam, seeAll: seeAll.on,
@@ -225,7 +225,41 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
         return send(200, { ok: true, employee: shown(strip(r.body)), ...(auditDoc ? { audited } : {}) });
       }
 
-      return send(400, { error: 'unknown action — expected create or update' });
+      /* a person's skills: which of the listed skills they hold, and the date each was confirmed.
+         The same people may do this as may edit their record: HR, leadership and admins for
+         anyone, a manager for their own team, and nobody for themselves unless they hold one of those roles. */
+      if (action === 'skills') {
+        const id = cleanStr(input.id, 60);
+        if (!id) return send(400, { error: 'id is required' });
+        const existing = allEmployees.find(e => e.id === id);
+        if (!existing) return send(404, { error: 'no roster record with that id' });
+        if (!access.viewAll) {
+          if (existing.id === me.id) return send(403, { error: "You can't set your own skills. Ask your manager." });
+          const team = new Set(reportingTree(me, access, allEmployees).map(e => e.id));
+          if (!team.has(existing.id)) return send(403, { error: "That person isn't on your team" });
+        }
+        const catalog = skillCatalog(sup);
+        const wanted = Array.isArray(input.skills) ? input.skills : null;
+        if (!wanted || wanted.length > 100) return send(400, { error: 'skills must be a list' });
+        const today = new Date().toISOString().slice(0, 10);
+        const held = [];
+        for (const w of wanted) {
+          const sid = cleanStr(w && w.id, 40);
+          if (!catalog.some(s => s.id === sid)) return send(400, { error: 'Not a skill on the list: ' + sid });
+          if (held.some(h => h.id === sid)) return send(400, { error: 'A skill is listed twice' });
+          const asOf = cleanStr(w && w.asOf, 10) || today;
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || Number.isNaN(Date.parse(asOf))) return send(400, { error: 'The as-of date must be a day, like 2026-11-30' });
+          held.push({ id: sid, asOf });
+        }
+        const myName = `${me.first || ''} ${me.last || ''}`.trim();
+        const doc = { ...existing, skills: held, skillsBy: myName, skillsAt: new Date().toISOString(), ...stamp };
+        const r = await cosmos({ verb: 'POST', resId: collPath('roster'), path: `/${collPath('roster')}/docs`, body: doc, partitionKey: ROSTER_PK, upsert: true });
+        if (r.status !== 200 && r.status !== 201) throw new Error('roster skills update failed: ' + r.status);
+        broadcast(context, 'roster-changed', { id, action: 'update' });
+        return send(200, { ok: true, employee: shown(strip(r.body)) });
+      }
+
+      return send(400, { error: 'unknown action — expected create, update or skills' });
     }
 
     let visible = scopedEmployees(me, access, allEmployees);

@@ -12,10 +12,10 @@ const { currentStep, whoFor } = require('../_shared/approval-flow');
 const { writeNotice } = require('../_shared/notices');
 const { broadcast } = require('../_shared/push');
 const { describeApproval, KIND_LABEL } = require('../_shared/approvals-text');
-const { FEATURE_DEFAULTS, isActive, offboardingInTree, seesAllOn } = require('../_shared/access-rules');
+const { FEATURE_DEFAULTS, isActive, offboardingInTree, seesAllOn, skillCatalog, DEFAULT_SKILLS } = require('../_shared/access-rules');
 
 // permission grants are saved through api/accesscontrol only
-const SECTIONS = ['offices', 'departments', 'titles', 'managers', 'offboarding', 'refLinks'];
+const SECTIONS = ['offices', 'departments', 'titles', 'managers', 'offboarding', 'refLinks', 'skills'];
 const WEEK_STARTS = [0, 1, 2];
 const APP = collPath('appState');
 const NO_APPROVERS = { timeoffFinal: '', offboarding: [], offer: [], uniform: '' };
@@ -74,6 +74,15 @@ function cleanApprovers(v, employees) {
   return { timeoffFinal: one(v.timeoffFinal), offboarding: [...new Set((v.offboarding || []).map(one).filter(Boolean))], offer: [...new Set(offer.map(one).filter(Boolean))], uniform: one(v.uniform) };
 }
 
+/* skills: [{ id, name, note }] with every id and name different */
+function cleanSkills(v) {
+  if (!Array.isArray(v) || v.length > 100) throw new HttpError(400, 'skills must be a list');
+  const out = v.map(x => ({ id: String((x && x.id) || '').trim(), name: String((x && x.name) || '').trim().slice(0, 80), note: String((x && x.note) || '').trim().slice(0, 200) }));
+  if (out.some(x => !/^[\w-]{1,40}$/.test(x.id) || !x.name)) throw new HttpError(400, 'Each skill needs a name');
+  if (new Set(out.map(x => x.id)).size !== out.length || new Set(out.map(x => x.name.toLowerCase())).size !== out.length) throw new HttpError(400, 'Two skills cannot share a name');
+  return out;
+}
+
 module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const c = await resolveCaller(req);
   const { caps, flags } = c.access;
@@ -87,6 +96,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       offboarding: !caps.offboardView ? [] : seesAllOn(c.access, 'offboarding') ? (s.offboarding || []) : offboardingInTree(s.offboarding || [], c.me, c.employees),
       weekStart: Number.isFinite(s.weekStart) ? s.weekStart : 1,
       refLinks: s.refLinks || [],
+      skills: skillCatalog(s),
       flags: s.flags || {},
       approvers: { ...NO_APPROVERS, ...(s.approvers || {}) },
     } };
@@ -97,6 +107,11 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const isWeekStart = input.section === 'weekStart';
   const isFlags = input.section === 'flags';
   const isApprovers = input.section === 'approvers';
+  const isSkills = input.section === 'skills';
+  if (isSkills) {
+    if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can change the skills list');
+    input.value = cleanSkills(input.value);
+  }
   if (isApprovers) {
     if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can set approvers');
     input.value = cleanApprovers(input.value, c.employees);
@@ -120,6 +135,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const norm = (v) => (isWeekStart ? (Number.isFinite(Number(v)) ? Number(v) : 1)
       : isFlags ? { ...FEATURE_DEFAULTS, ...(v && typeof v === 'object' ? v : {}) }
       : isApprovers ? { ...NO_APPROVERS, ...(v && typeof v === 'object' ? v : {}) }
+      : isSkills ? (Array.isArray(v) ? v : DEFAULT_SKILLS)   // never saved yet reads as the standing list
       : (Array.isArray(v) ? v : []));
     const stored = raw ? raw[input.section] : undefined;
     if (JSON.stringify(norm(stored)) !== JSON.stringify(norm(input.previous))) throw new HttpError(409, 'Someone else just saved. Reload and try again.');
