@@ -191,10 +191,66 @@ function ApproversEditor({ canEdit }) {
   );
 }
 
+/* People whose manager is recorded two different ways. The profile shows a name, but requests
+   go to whoever the manager's email points at — so the two being different means a request
+   goes to someone the person does not think is their manager. Each row shows both and fixes it
+   in one click, or lets you pick the right person. */
+const RL_WHY = {
+  disagree: (r) => `Profile says ${r.shown}, but requests go to ${r.emailName}`,
+  nowhere: (r) => `Requests go to ${r.email}, who is not an active person on the roster${r.shown ? '; profile says ' + r.shown : ''}`,
+  noEmail: (r) => `Profile says ${r.shown}, but no manager is set, so requests have nowhere to go`,
+  unnamed: (r) => `Requests go to ${r.emailName}, but the profile shows no manager name`,
+};
+function ReportingLinesEditor({ canEdit }) {
+  const [tick, setTick] = useState(0);
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState({});
+  const [picked, setPicked] = useState({});
+  const issues = useMemo(() => window.PD_ACCESS_RULES.reportingIssues(EMPLOYEES), [tick]);
+  const fix = async (r, email) => {
+    setBusy(r.id); setErr(e => ({ ...e, [r.id]: '' }));
+    try {
+      const saved = await saveEmpRecord({ action: 'update', id: r.id, patch: { managerEmail: email } });
+      const emp = EMPLOYEES.find(e => e.id === r.id) || {};
+      applyEmpToRoster(deriveEmp({ ...emp, ...saved }));
+      setTick(t => t + 1);
+    } catch (e) { setErr(x => ({ ...x, [r.id]: e.message || 'Not saved' })); }
+    setBusy('');
+  };
+  return (
+    <div>
+      <p style={{ fontSize: 13.5, color: 'var(--ink-2)', margin: '0 0 var(--gap)', maxWidth: 680 }}>Who someone reports to is set by their manager’s email — it decides who approves their requests and whose team they are on. These people have a manager name on their profile that doesn’t match it. Requests already waiting stay with the person they were sent to.</p>
+      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        {issues.length === 0 && <div style={{ padding: 32, textAlign: 'center', color: 'var(--ink-3)', fontSize: 13.5 }}>Everyone’s manager name matches their manager email.</div>}
+        {issues.map((r, i) => {
+          const sel = picked[r.id] || '';
+          return (
+            <div key={r.id} style={{ padding: '13px var(--pad)', borderTop: i ? '1px solid var(--line-soft)' : 'none' }}>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>{r.name}</div>
+              <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2 }}>{RL_WHY[r.kind](r)}</div>
+              {canEdit && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 9 }}>
+                  {r.suggestion && <button className="btn btn-primary" style={{ padding: '6px 12px', fontSize: 12.5 }} disabled={!!busy} onClick={() => fix(r, r.suggestion.email)}>Use {r.suggestion.name}</button>}
+                  {r.emailName && <button className="btn btn-ghost" style={{ padding: '6px 12px', fontSize: 12.5 }} disabled={!!busy} onClick={() => fix(r, r.email)}>{r.kind === 'unnamed' ? 'Show ' + r.emailName : 'Keep ' + r.emailName}</button>}
+                  <ManagerSelect value={sel} selfId={r.id} style={{ ..._oeFld, maxWidth: 260, padding: '6px 10px', fontSize: 12.5 }} onChange={v => setPicked(p => ({ ...p, [r.id]: v }))} />
+                  <button className="btn btn-ghost" style={{ padding: '6px 12px', fontSize: 12.5 }} disabled={!sel || !!busy} onClick={() => fix(r, sel)}>Set</button>
+                  {busy === r.id && <span className="mono" style={{ fontSize: 12, color: 'var(--ink-3)' }}>Saving…</span>}
+                </div>
+              )}
+              {err[r.id] && <div style={{ fontSize: 12.5, color: 'var(--danger)', marginTop: 6 }}>{err[r.id]}</div>}
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ marginTop: 10, fontSize: 12, color: 'var(--ink-3)' }}>{issues.length} {issues.length === 1 ? 'person' : 'people'} to check</div>
+    </div>
+  );
+}
+
 function OrgEditor({ access }) {
   const canEdit = access.caps.manageUsers || access.caps.viewAll;
   const [tab, setTab] = useState('Departments');
-  const TABS = ['Departments', 'Titles', 'Managers', 'Approvers', 'Skills'];
+  const TABS = ['Departments', 'Titles', 'Managers', 'Approvers', 'Skills', 'Reporting lines'];
 
   return (
     <div className="fade-in">
@@ -210,6 +266,7 @@ function OrgEditor({ access }) {
       {tab === 'Titles' && <NameListEditor section="titles" singular="title" canEdit={canEdit} />}
       {tab === 'Managers' && <ManagersEditor canEdit={canEdit} />}
       {tab === 'Approvers' && <ApproversEditor canEdit={!!access.flags.isAdmin} />}
+      {tab === 'Reporting lines' && <ReportingLinesEditor canEdit={canEdit} />}
       {tab === 'Skills' && (
         <div>
           <p style={{ fontSize: 13.5, color: 'var(--ink-2)', margin: '0 0 var(--gap)', maxWidth: 640 }}>The skills a manager can mark on a person’s Skills tab. A shift someone offers for a swap goes only to people who hold every skill that person holds. Only an administrator changes this list.</p>
