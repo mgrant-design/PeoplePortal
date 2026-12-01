@@ -332,7 +332,7 @@ function Reviews({ me, access, list, flash }) {
   const isHR = access.caps.viewAll;
   const isMgr = access.caps.viewTeam;
   const isLeader = isHR || isMgr;
-  const editsQuestions = access.flags.isHR || access.flags.isExec;
+  const editsQuestions = access.flags.isAdmin || access.flags.isHR || access.flags.isExec;
   const [tab, setTab] = useState('Reviews');
 
   const load = () => Promise.all([

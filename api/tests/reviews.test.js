@@ -30,7 +30,7 @@ function world() {
     return undefined;
   };
   const ep = (who) => loadEndpoint('reviews', { identity: { email: who.workEmail }, employees, support: { users: [], managers: [] }, cosmos });
-  return { store, act: (who, body) => ep(who).call({ method: 'POST', body }), get: (who, query = {}) => ep(who).call({ method: 'GET', query }) };
+  return { store, cosmos, act: (who, body) => ep(who).call({ method: 'POST', body }), get: (who, query = {}) => ep(who).call({ method: 'GET', query }) };
 }
 const side = (rating, extra = {}) => ({ ratings: { q1: rating }, comments: { q1: 'note ' + rating }, overall: 'overall ' + rating, done: false, ...extra });
 
@@ -193,4 +193,14 @@ test('a set for another organization does not reach this one, and years list new
   assert.equal(R.pickQuestionSet(sets, { workEmail: 'a@foureversmile.com' }, 2026).id, 'f');
   const ys = R.reviewYears([{ year: 2024 }, { year: 2026 }], 2027);
   assert.deepEqual(ys, [...ys].sort((a, b) => b - a)); assert.ok(ys.includes(2024) && ys.includes(2027));
+});
+
+test('an administrator can set the review questions and question sets', async () => {
+  const adminUser = P('a1', 'Ada', { department: 'IT', jobTitle: 'Systems' });
+  const emps = [...employees, adminUser];
+  const w = world();
+  w.store.appState['roster-support'] = { id: 'roster-support', type: 'roster-support', users: [{ email: adminUser.workEmail, admin: true }], managers: [] };
+  const ep = () => loadEndpoint('reviews', { identity: { email: adminUser.workEmail }, employees: emps, support: { users: [{ email: adminUser.workEmail, admin: true }], managers: [] }, cosmos: w.cosmos });
+  assert.equal((await ep().call({ method: 'POST', body: { action: 'questionSets', sets: [qset('all')] } })).status, 200);
+  assert.equal((await ep().call({ method: 'POST', body: { action: 'questions', questions: [{ id: 'q1', category: 'c', text: 't' }] } })).status, 200);
 });

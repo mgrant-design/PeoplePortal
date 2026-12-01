@@ -122,7 +122,7 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
   if (input.year !== undefined) year = yearFrom(input.year);
 
   if (input.action === 'questions') {
-    if (!(access.flags.isHR || access.flags.isExec)) throw new HttpError(403, 'HR and leadership set the review questions');
+    if (!(access.flags.isAdmin || access.flags.isHR || access.flags.isExec)) throw new HttpError(403, 'Administrators, HR and leadership set the review questions');
     const questions = cleanQuestionList(Array.isArray(input.questions) ? input.questions : null);
     if (!questions) throw new HttpError(400, 'Each question needs a category and its words');
     await writeQuestionDoc({ questions });
@@ -130,7 +130,7 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
   }
 
   if (input.action === 'questionSets') {
-    if (!(access.flags.isHR || access.flags.isExec)) throw new HttpError(403, 'HR and leadership set the review questions');
+    if (!(access.flags.isAdmin || access.flags.isHR || access.flags.isExec)) throw new HttpError(403, 'Administrators, HR and leadership set the review questions');
     const sets = cleanSets(input.sets, thisYear);
     if (!sets) throw new HttpError(400, 'Each set needs a name, a year, who it is for (an organization from the list, and departments), and questions with a category and their words');
     await writeQuestionDoc({ sets });
