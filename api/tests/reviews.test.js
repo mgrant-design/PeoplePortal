@@ -204,3 +204,25 @@ test('an administrator can set the review questions and question sets', async ()
   assert.equal((await ep().call({ method: 'POST', body: { action: 'questionSets', sets: [qset('all')] } })).status, 200);
   assert.equal((await ep().call({ method: 'POST', body: { action: 'questions', questions: [{ id: 'q1', category: 'c', text: 't' }] } })).status, 200);
 });
+
+/* ---- the 2026 questions: fourteen scored with a written response, four written only ---- */
+test('the standard 2026 questions are fourteen scored and four written-only', () => {
+  const vm = require('vm');
+  const box = {}; vm.createContext(box);
+  vm.runInContext(read('data.jsx').match(/const REVIEW_QUESTIONS = \[[\s\S]*?\n\];/)[0] + '\n;this.q = REVIEW_QUESTIONS;', box);
+  const q = box.q;
+  assert.equal(q.length, 18);
+  assert.deepEqual(q.filter(x => x.rated !== false).map(x => x.id), Array.from({ length: 14 }, (_, i) => 'q' + (i + 1)));
+  assert.deepEqual(q.filter(x => x.rated === false).map(x => x.id), ['q15', 'q16', 'q17', 'q18']);
+  assert.equal(q[0].category, 'Time Management'); assert.equal(q[0].text, 'Manages time and attendance well.');
+  assert.equal(q[17].category, 'Overall Assessment'); assert.equal(q[17].text, 'Describe areas of performance that need improvement.');
+  assert.equal(new Set(q.map(x => x.id)).size, 18);
+});
+test('a written-only question keeps its flag when saved; a scored one carries none', async () => {
+  const w = world();
+  const qs = [{ id: 'q1', category: 'Teamwork', text: 'Scored.' }, { id: 'q2', category: 'Overall Assessment', text: 'Written only.', rated: false }];
+  assert.equal((await w.act(hal, { action: 'questions', questions: qs })).status, 200);
+  assert.deepEqual((await w.get(eli)).body.questions, qs);
+  assert.equal((await w.act(hal, { action: 'questionSets', sets: [qset('a', { questions: qs })] })).status, 200);
+  assert.deepEqual((await w.get(eli)).body.sets[0].questions, qs);
+});

@@ -4,12 +4,27 @@
 const REVIEW_SCALE = [
   { v: 1, label: 'Needs improvement' }, { v: 2, label: 'Developing' }, { v: 3, label: 'Meets expectations' }, { v: 4, label: 'Exceeds' }, { v: 5, label: 'Outstanding' },
 ];
+/* The 2026 review. The first fourteen are scored 1 to 5 with a written response; the last
+   four (rated: false) take a written response only. */
 const REVIEW_QUESTIONS = [
-  { id: 'q1', category: 'Role excellence', text: 'Demonstrates competency and quality in their role.' },
-  { id: 'q2', category: 'Patient experience', text: 'Delivers a caring, professional patient experience.' },
-  { id: 'q3', category: 'Teamwork', text: 'Communicates and collaborates well with the team.' },
-  { id: 'q4', category: 'Reliability', text: 'Punctual, dependable, and accountable for their work.' },
-  { id: 'q5', category: 'Growth', text: 'Seeks feedback and pursues professional development.' },
+  { id: 'q1', category: 'Time Management', text: 'Manages time and attendance well.' },
+  { id: 'q2', category: 'Time Management', text: 'Reliably meets deadlines.' },
+  { id: 'q3', category: 'Job Knowledge', text: 'Demonstrates proficiency in the necessary common and technical knowledge areas required for the position.' },
+  { id: 'q4', category: 'Job Knowledge', text: 'Maintains the skills, certifications, or licenses necessary for the position.' },
+  { id: 'q5', category: 'Quality of Work', text: 'Exhibits strong judgement and problem-solving skills.' },
+  { id: 'q6', category: 'Quality of Work', text: 'Adapts to challenging situations.' },
+  { id: 'q7', category: 'Quality of Work', text: 'Exhibits good organizational skills.' },
+  { id: 'q8', category: 'Quality of Work', text: 'Exhibits good customer service skills.' },
+  { id: 'q9', category: 'Teamwork', text: 'Takes ownership of successes and failures.' },
+  { id: 'q10', category: 'Teamwork', text: 'Communicates and interacts well with others.' },
+  { id: 'q11', category: 'Professionalism', text: 'Is professional and courteous in challenging situations.' },
+  { id: 'q12', category: 'Professionalism', text: 'Displays a positive attitude.' },
+  { id: 'q13', category: 'Company', text: "Understands and aligns to the organization's values and vision." },
+  { id: 'q14', category: 'Company', text: "Drives the organization's initiatives." },
+  { id: 'q15', category: 'Goals & Development', text: 'Describe opportunities for growth.', rated: false },
+  { id: 'q16', category: 'Overall Assessment', text: 'Provide an overall assessment of performance during the review period.', rated: false },
+  { id: 'q17', category: 'Overall Assessment', text: 'Describe principal strengths.', rated: false },
+  { id: 'q18', category: 'Overall Assessment', text: 'Describe areas of performance that need improvement.', rated: false },
 ];
 
 /* ---- server calls, all through pdApi (request.js) ---- */

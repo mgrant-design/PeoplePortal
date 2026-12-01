@@ -28,7 +28,8 @@ const ID = /^[\w-]{1,40}$/;
 /* questions as HR wrote them, checked and trimmed; null when the list or any question is not usable */
 function cleanQuestionList(list) {
   if (!Array.isArray(list)) return null;
-  const questions = list.slice(0, 100).map(x => ({ id: String((x && x.id) || '').slice(0, 40), category: String((x && x.category) || '').trim().slice(0, 80), text: String((x && x.text) || '').trim().slice(0, 500) }));
+  // rated: false marks a question that takes a written response only; a rated one is the default and carries no flag
+  const questions = list.slice(0, 100).map(x => ({ id: String((x && x.id) || '').slice(0, 40), category: String((x && x.category) || '').trim().slice(0, 80), text: String((x && x.text) || '').trim().slice(0, 500), ...(x && x.rated === false ? { rated: false } : {}) }));
   return questions.some(x => !ID.test(x.id) || !x.category || !x.text) ? null : questions;
 }
 /* question sets: { id, name, year, org: '' | one of ORGS, departments: [names], questions } */
