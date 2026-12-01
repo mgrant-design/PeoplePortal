@@ -117,7 +117,7 @@ function ChatIcon() {
    logging out. Mirrors the login-screen dev picker; sets the same override the app
    reads in <App>. Opened by long-pressing the user chip. */
 const VIEW_LEVELS = [
-  ['', 'My access', 'Your real permissions'],
+  ['', 'My access', 'Your real permissions (developers: every role at once)'],
   ['admin', 'Admin', 'Everything except pay'],
   ['hr', 'HR & Payroll', 'Company-wide people + payroll'],
   ['leadership', 'Leadership', 'Company-wide view'],
@@ -614,6 +614,13 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, onLogou
           <Icon name="bell" />
           {notifN > 0 && <span style={{ position: 'absolute', top: 5, right: 6, minWidth: 15, height: 15, padding: '0 3px', borderRadius: 99, background: 'var(--warn)', color: '#3a2a00', fontSize: 9.5, fontWeight: 800, display: 'grid', placeItems: 'center', border: '1.5px solid var(--surface)' }}>{notifN}</span>}
         </button>
+        {canSwitchView && (
+          <button className="btn btn-quiet" style={{ padding: '8px 11px', fontSize: 12.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6, ...(viewOverride ? { background: 'var(--accent-softer)', color: 'var(--accent-strong)' } : {}) }}
+            onClick={() => setViewSwitchOpen(true)} title="Switch which role you are looking at the portal as">
+            <Icon name="shield" style={{ width: 15, height: 15 }} />
+            <span>{viewOverride ? 'As ' + ((VIEW_LEVELS.find(v => v[0] === viewOverride) || [])[1] || viewOverride) : 'View as'}</span>
+          </button>
+        )}
         <button className="userchip" onClick={chipClick}
           onPointerDown={chipDown} onPointerMove={chipMove} onPointerUp={chipUp} onPointerLeave={chipUp}
           onContextMenu={canSwitchView ? (e) => e.preventDefault() : undefined}

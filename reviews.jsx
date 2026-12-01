@@ -339,6 +339,7 @@ function Reviews({ me, access, list, flash }) {
   const isLeader = isHR || isMgr;
   const editsQuestions = access.flags.isAdmin || access.flags.isHR || access.flags.isExec;
   const [tab, setTab] = useState('Reviews');
+  const [find, setFind] = useState('');
 
   const load = () => Promise.all([
     pdApi('/api/reviews', { query: { year } }).then(d => { if (d.questions) setQuestions(d.questions); setSets(d.sets || []); setReviews(r => ({ ...r, [me.id]: d.review })); }),
@@ -357,6 +358,9 @@ function Reviews({ me, access, list, flash }) {
       .catch(e => setErr(e.message))
       .finally(() => setBusy(false));
   };
+  /* search by name: every word typed must appear in the name, in any order */
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = words.length ? list.filter(e => { const n = String(e.name || '').toLowerCase(); return words.every(w => n.includes(w)); }) : list;
   const personFor = (empId) => (empId === me.id ? me : list.find(e => e.id === empId));
   const save = (empId, side, data) => send({ action: 'save', empId, side, data, year, setId: setIdFor(personFor(empId)) }, data.done ? 'Review submitted.' : 'Draft saved.');
   const share = (empId) => send({ action: 'share', empId, year }, 'Shared with the employee.');
@@ -379,6 +383,13 @@ function Reviews({ me, access, list, flash }) {
       </div>
 
       {err && <div style={{ fontSize: 13, color: 'var(--danger)', marginBottom: 12 }}>{err}</div>}
+      {tab === 'Reviews' && (
+        <div style={{ position: 'relative', maxWidth: 420, marginBottom: 12 }}>
+          <Icon name="search" style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', width: 16, height: 16, color: 'var(--ink-3)' }} />
+          <input value={find} onChange={e => setFind(e.target.value)} placeholder="Search by name…" aria-label="Search reviews by name"
+            style={{ width: '100%', padding: '10px 12px 10px 36px', borderRadius: 'var(--r-pill)', fontSize: 14, border: '1.5px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', outline: 'none' }} />
+        </div>
+      )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
         <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)' }}>Cycle</label>
         <select value={year} onChange={e => setYear(Number(e.target.value))} className="dir-select">{years.map(y => <option key={y} value={y}>{y}</option>)}</select>
@@ -398,7 +409,7 @@ function Reviews({ me, access, list, flash }) {
             <div className="card" style={{ border: 'none', borderRadius: 0, padding: '11px var(--pad)', background: 'var(--surface-2)', display: 'flex', alignItems: 'center', gap: 12, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)' }}>
               <span style={{ flex: 1 }}>Employee</span><span style={{ flex: 'none', width: 130 }} className="dir-loc">Status</span><span style={{ flex: 'none', width: 20 }}></span>
             </div>
-            {list.map((e, i) => {
+            {shown.map((e, i) => {
               const st = reviewStatus(reviews[e.id]);
               return (
                 <button key={e.id} onClick={() => setSel(e.id)} style={{ width: '100%', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 14, padding: '11px var(--pad)', border: 'none', borderTop: '1px solid var(--line-soft)', background: 'var(--surface)', cursor: 'pointer' }}
@@ -414,6 +425,7 @@ function Reviews({ me, access, list, flash }) {
               );
             })}
             {list.length === 0 && <div style={{ padding: 40, textAlign: 'center', color: 'var(--ink-3)' }}>No team members to review.</div>}
+            {list.length > 0 && shown.length === 0 && <div style={{ padding: 40, textAlign: 'center', color: 'var(--ink-3)' }}>No one matches “{find.trim()}”.</div>}
           </div>
         )}
     </div>

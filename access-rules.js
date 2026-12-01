@@ -117,6 +117,14 @@
     return COMPANY_DOMAINS.includes(String(email || '').toLowerCase().split('@')[1] || '');
   }
 
+  /* DEVELOPERS — until the portal goes live, the people building it hold every role at
+     once (administrator, HR & Payroll, leadership, accounting and manager), here and on the
+     server, so each part can be seen and tried end to end. The Switch view control (long-press
+     the profile picture, or the View as button beside it) narrows what the page shows to any
+     one role. REMOVE THIS LIST BEFORE GO LIVE: with it empty, nothing here changes anyone's access. */
+  const DEVELOPERS = ['mgrant@puredental.com', 'ryan.grant@puredental.com'];
+  const isDeveloper = (me) => DEVELOPERS.includes(String((me && (me.workEmail || me.email)) || '').trim().toLowerCase());
+
   /* viewAs: an admin preview level ('leadership', 'hr', 'accounting', 'supervisor',
      'manager', 'admin', or 'employee'); applied before capabilities are derived. */
   function deriveAccessCore({ me, perms, hasReports, isListedManager, viewAs }) {
@@ -131,6 +139,8 @@
     let isManager = (!!perms.manager || !!me.isManager || !!isListedManager || !!hasReports
       || /\b(manager|director)\b/.test(title)) && !isSupervisor;
     let isAdmin = !!perms.admin;
+    const developer = isDeveloper(me);
+    if (developer) { isExec = isHR = isAccounting = isAdmin = isManager = true; isSupervisor = false; }
 
     if (viewAs) {
       isExec = viewAs === 'leadership'; isHR = viewAs === 'hr'; isAccounting = viewAs === 'accounting';
@@ -162,7 +172,7 @@
       recruiting: isAdmin || isHR || isExec || isManager,
       feedbackView: isAdmin || isHR || isExec || isManager,
     };
-    return { level, label: LEVEL_LABELS[level], seeAll, flags: { isExec, isHR, isAccounting, isManager, isSupervisor, isAdmin }, caps, perms };
+    return { level, label: LEVEL_LABELS[level], seeAll, flags: { isExec, isHR, isAccounting, isManager, isSupervisor, isAdmin, isDeveloper: developer }, caps, perms };
   }
 
   /* a birth date as month and day only ("03-14"), from "1990-03-14" or "3/14/1990"; managers
@@ -182,7 +192,7 @@
     return m && MONTH_NAMES[+m[1] - 1] ? MONTH_NAMES[+m[1] - 1] + ' ' + (+m[2]) : (v || '');
   }
 
-  const api = { monthDay, birthdayLabel, COMPANY_DOMAINS, LEVEL_LABELS, FEATURE_DEFAULTS, isActive, seesAllOn, scheduleLevel, editableOfficeNames, canScheduleTeam, reportingTree, offboardingInTree, domainForOffice, workEmailFor, normLoc, schedulableOffices, domainAllowed, deriveAccessCore };
+  const api = { monthDay, birthdayLabel, COMPANY_DOMAINS, LEVEL_LABELS, FEATURE_DEFAULTS, isActive, seesAllOn, scheduleLevel, editableOfficeNames, canScheduleTeam, reportingTree, offboardingInTree, domainForOffice, workEmailFor, normLoc, schedulableOffices, domainAllowed, deriveAccessCore, DEVELOPERS, isDeveloper };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_ACCESS_RULES = api;
 })();

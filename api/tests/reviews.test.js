@@ -226,3 +226,15 @@ test('a written-only question keeps its flag when saved; a scored one carries no
   assert.equal((await w.act(hal, { action: 'questionSets', sets: [qset('a', { questions: qs })] })).status, 200);
   assert.deepEqual((await w.get(eli)).body.sets[0].questions, qs);
 });
+
+test('the reviews list can be searched by name, every word in any order', () => {
+  const src = read('reviews.jsx');
+  assert.match(src, /Search by name/); assert.match(src, /words\.every\(w => n\.includes\(w\)\)/);
+  assert.match(src, /\{shown\.map\(\(e, i\) =>/);   // the list shown is the filtered one
+});
+test('a developer has the same powers as an administrator on the review questions', async () => {
+  const d = P('d1', 'Ryan', { workEmail: 'ryan.grant@puredental.com', department: 'IT', jobTitle: 'Developer' });
+  const w = world();
+  const ep = loadEndpoint('reviews', { identity: { email: d.workEmail }, employees: [...employees, d], support: { users: [], managers: [] }, cosmos: w.cosmos });
+  assert.equal((await ep.call({ method: 'POST', body: { action: 'questionSets', sets: [qset('all')] } })).status, 200);
+});
