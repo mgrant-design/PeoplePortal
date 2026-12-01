@@ -16,7 +16,7 @@ const { writeNotice } = require('../_shared/notices');
 const { broadcast } = require('../_shared/push');
 const weeks = require('../_shared/weeks');
 const { cleanShift } = weeks;
-const { reportingTree, offboardingInTree, seesAllOn, scheduleLevel, canScheduleTeam } = require('../_shared/access-rules');
+const { reportingTree, offboardingInTree, seesAllOn, scheduleLevel, canScheduleTeam, skillCatalog, skillsLacking } = require('../_shared/access-rules');
 const { describeApproval, KIND_LABEL, dayLabel, time12 } = require('../_shared/approvals-text');
 const uniforms = require('../_shared/uniform-rules');
 /* "Nov 17 8a–4p" */
@@ -61,6 +61,11 @@ const SUBMIT_CHECKS = {
     if (shift.empId === c.me.id) throw new HttpError(400, 'That is already your shift');
     if (waiting(all, 'swapAccept', shift.id)) throw new HttpError(409, 'Someone already claimed this shift — awaiting manager approval');
     const from = c.employees.find(e => e.id === shift.empId);
+    // a shift a person offered goes only to people who hold every skill that person holds
+    if (shift.offered && from) {
+      const lacking = skillsLacking(c.me, from, skillCatalog(c.support));
+      if (lacking.length) throw new HttpError(403, 'That shift needs a skill you do not have on file yet: ' + lacking.map(s => s.name).join(', ') + '. Ask your manager.');
+    }
     return { office, weekKey, shiftId: shift.id, shift: snapshot(office, shift), fromEmpId: shift.empId || '', fromName: from ? nameOfPerson(from) : '', offered: !!shift.offered };
   },
   /* the server works out the order from the catalog and this year's earlier orders */

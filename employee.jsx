@@ -109,6 +109,70 @@ function Row({ k, v }) {
 
 const REL_FILTERS = ['All', 'Positive', 'Disciplinary', 'Status change'];
 
+/* ---- Skills: what a person is qualified to do, and the day it was last confirmed ----
+   A manager (or HR, leadership, an admin) ticks the skills and sets the as-of date. A shift
+   the person offers for a swap goes only to people who hold every skill they hold. */
+const skillToday = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const skillDay = (iso) => { const d = new Date(String(iso) + 'T12:00:00'); return Number.isNaN(d.getTime()) ? String(iso || '') : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
+function SkillsPanel({ emp, canEdit, onSaved }) {
+  const catalog = (window.HR && Array.isArray(window.HR.skills)) ? window.HR.skills : window.PD_ACCESS_RULES.DEFAULT_SKILLS;
+  const known = new Set(catalog.map(s => s.id));
+  const fromEmp = () => { const m = {}; (Array.isArray(emp.skills) ? emp.skills : []).forEach(h => { if (h && known.has(h.id)) m[h.id] = h.asOf || ''; }); return m; };
+  const [held, setHeld] = useState(fromEmp);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState(false);
+  const stored = JSON.stringify(emp.skills || []);
+  useEffect(() => { setHeld(fromEmp()); }, [stored, emp.id]);
+  const asList = (m) => Object.keys(m).sort().map(id => ({ id, asOf: m[id] || skillToday() }));
+  const dirty = JSON.stringify(asList(held)) !== JSON.stringify(asList(fromEmp()));
+  const toggle = (id) => { setDone(false); setHeld(h => { const n = { ...h }; if (id in n) delete n[id]; else n[id] = skillToday(); return n; }); };
+  const setDate = (id, v) => { setDone(false); setHeld(h => ({ ...h, [id]: v })); };
+  const save = () => {
+    setBusy(true); setErr(''); setDone(false);
+    pdApi('/api/roster', { method: 'POST', body: { action: 'skills', id: emp.id, skills: asList(held) } })
+      .then(r => { if (r && r.employee && onSaved) onSaved(r.employee); setDone(true); })
+      .catch(e => setErr((e && e.message) || 'Couldn’t save'))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="card" style={{ padding: 'var(--pad)' }}>
+      <p style={{ fontSize: 13.5, color: 'var(--ink-2)', margin: '0 0 14px', maxWidth: 640 }}>
+        {canEdit ? 'Tick what ' + (emp.first || 'this person') + ' is qualified to do and set the date you confirmed it. ' : ''}
+        Shifts {emp.first || 'they'} offer for a swap are shown only to staff who hold every skill {emp.first ? 'they hold' : 'listed here'}.
+      </p>
+      {catalog.length === 0 && <div style={{ color: 'var(--ink-3)', fontSize: 13.5 }}>No skills have been set up yet. An administrator adds them under Organization.</div>}
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        {catalog.map((s, i) => {
+          const on = s.id in held;
+          return (
+            <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 0', borderTop: i ? '1px solid var(--line-soft)' : 'none', flexWrap: 'wrap' }}>
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, flex: 1, minWidth: 220, cursor: canEdit ? 'pointer' : 'default' }}>
+                <input type="checkbox" checked={on} disabled={!canEdit || busy} onChange={() => toggle(s.id)} style={{ marginTop: 3, width: 16, height: 16, accentColor: 'var(--accent)' }} />
+                <span><span style={{ display: 'block', fontSize: 14.5, fontWeight: 600 }}>{s.name}</span>{s.note && <span style={{ display: 'block', fontSize: 12.5, color: 'var(--ink-3)', marginTop: 1 }}>{s.note}</span>}</span>
+              </label>
+              {on && (canEdit
+                ? <label style={{ fontSize: 12.5, color: 'var(--ink-3)', display: 'flex', alignItems: 'center', gap: 8 }}>As of
+                    <input type="date" value={held[s.id] || ''} max={skillToday()} disabled={busy} onChange={e => setDate(s.id, e.target.value)}
+                      style={{ padding: '7px 10px', borderRadius: 'var(--r-md)', fontSize: 13, border: '1.5px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', outline: 'none', fontFamily: 'var(--font-body)' }} /></label>
+                : <span className="mono" style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>as of {skillDay(held[s.id])}</span>)}
+            </div>
+          );
+        })}
+      </div>
+      {!canEdit && Object.keys(held).length === 0 && catalog.length > 0 && <div style={{ marginTop: 10, color: 'var(--ink-3)', fontSize: 13 }}>No skills on file.</div>}
+      {canEdit && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 14, flexWrap: 'wrap' }}>
+          <button className="btn btn-primary" disabled={!dirty || busy} onClick={save}><Icon name="check" /> {busy ? 'Saving…' : 'Save skills'}</button>
+          {done && !dirty && <span style={{ fontSize: 12.5, color: 'var(--accent-strong)' }}>Saved</span>}
+          {err && <span style={{ fontSize: 12.5, color: 'var(--danger)' }}>{err}</span>}
+        </div>
+      )}
+      {emp.skillsBy && <div style={{ marginTop: 12, fontSize: 12, color: 'var(--ink-3)' }}>Last set by {emp.skillsBy}{emp.skillsAt ? ' on ' + skillDay(String(emp.skillsAt).slice(0, 10)) : ''}.</div>}
+    </div>
+  );
+}
+
 function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack }) {
   /* the roster is the source of truth — no override layer to fold in. A save returns
      the updated record and setEmp renders it straight away. */
@@ -117,7 +181,7 @@ function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack }) {
   const [editing, setEditing] = useState(false);
   const canEdit = access && (access.caps.viewAll || (access.caps.viewTeam && (canRelations != null ? canRelations : access.caps.relations))) && (access.caps.viewAll || emp.id !== me.id);
   const showRelations = canRelations != null ? canRelations : (access && access.caps.relations);
-  const tabs = ['Overview', ...(showRelations ? ['Employee relations'] : []), ...(showRelations ? ['Performance'] : []), 'Documents', ...(access && access.caps.offboardView ? ['Offboarding'] : [])];
+  const tabs = ['Overview', ...(showRelations ? ['Employee relations'] : []), ...(showRelations ? ['Performance'] : []), 'Skills', 'Documents', ...(access && access.caps.offboardView ? ['Offboarding'] : [])];
   const [tab, setTab] = useState('Overview');
   const [offStarting, setOffStarting] = useState(false);
   const [offSent, setOffSent] = useState('');
@@ -252,6 +316,8 @@ function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack }) {
           </div>
         );
       })()}
+
+      {tab === 'Skills' && <SkillsPanel emp={emp} canEdit={!!canEdit} onSaved={setEmp} />}
 
       {tab === 'Documents' && (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
