@@ -85,3 +85,24 @@ test('a birthday without its year, from either stored form, and how it reads', (
   assert.equal(R.monthDay(''), ''); assert.equal(R.monthDay('not a date'), '');
   assert.equal(R.birthdayLabel('03-14'), 'March 14'); assert.equal(R.birthdayLabel('1990-03-14'), '1990-03-14');
 });
+
+/* ---- developers hold every role until go live ---- */
+const dev = { workEmail: 'Ryan.Grant@PureDental.com' };
+test('a developer holds every role at once, and everyone else is unchanged', () => {
+  const a = R.deriveAccessCore({ me: me(dev), perms: {}, hasReports: false, isListedManager: false });
+  for (const k of ['isAdmin', 'isHR', 'isExec', 'isAccounting', 'isManager', 'isDeveloper']) assert.equal(a.flags[k], true, k);
+  assert.equal(a.caps.payroll, true); assert.equal(a.caps.viewAll, true); assert.equal(a.caps.manageUsers, true);
+  const other = R.deriveAccessCore({ me: me({ workEmail: 'eli@puredental.com' }), perms: {}, hasReports: false, isListedManager: false });
+  assert.equal(other.flags.isDeveloper, false); assert.equal(other.caps.viewAll, false); assert.equal(other.level, 'employee');
+});
+test('a developer can still preview any single role, and the preview really narrows', () => {
+  const as = (viewAs) => R.deriveAccessCore({ me: me(dev), perms: {}, hasReports: false, isListedManager: false, viewAs });
+  assert.equal(as('hr').caps.payroll, true); assert.equal(as('hr').caps.manageUsers, false);
+  assert.equal(as('manager').caps.viewAll, false); assert.equal(as('manager').caps.viewTeam, true);
+  assert.equal(as('employee').caps.viewTeam, false); assert.equal(as('employee').flags.isDeveloper, true);
+});
+test('the developer list holds only the two people building it, and matches the roster address', () => {
+  assert.deepEqual(R.DEVELOPERS, ['mgrant@puredental.com', 'ryan.grant@puredental.com']);
+  assert.equal(R.isDeveloper({ workEmail: ' MGRANT@puredental.com ' }), true);
+  assert.equal(R.isDeveloper({ workEmail: 'someone@puredental.com' }), false); assert.equal(R.isDeveloper(null), false);
+});
