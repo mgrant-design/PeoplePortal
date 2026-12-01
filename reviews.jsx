@@ -86,7 +86,11 @@ function QuestionForm({ draft, setDraft, onSave, onCancel, disabled }) {
   return (
     <div className="card" style={{ padding: 12, marginBottom: 10, borderColor: 'var(--accent)', background: 'var(--accent-softer)' }}>
       <input value={draft.category} onChange={e => setDraft({ ...draft, category: e.target.value })} placeholder="Category (e.g. Teamwork)" style={{ ...qInp, marginBottom: 8, fontWeight: 600 }} />
-      <textarea value={draft.text} onChange={e => setDraft({ ...draft, text: e.target.value })} rows={2} placeholder="Question / competency to rate…" style={{ ...qInp, resize: 'vertical', lineHeight: 1.45 }} />
+      <textarea value={draft.text} onChange={e => setDraft({ ...draft, text: e.target.value })} rows={2} placeholder="The question…" style={{ ...qInp, resize: 'vertical', lineHeight: 1.45 }} />
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: 13, cursor: 'pointer' }}>
+        <input type="checkbox" checked={draft.rated !== false} onChange={e => setDraft({ ...draft, rated: e.target.checked })} />
+        Scored 1 to 5, with a written response <span style={{ color: 'var(--ink-3)' }}>(untick for a written response only)</span>
+      </label>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
         <button className="btn btn-quiet" style={{ padding: '6px 12px', fontSize: 13 }} onClick={onCancel}>Cancel</button>
         <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: 13 }} disabled={disabled} onClick={onSave}><Icon name="check" /> Save</button>
@@ -141,7 +145,7 @@ function ReviewQuestionsEditor({ sets, plain, onChange, year, onYear, years, bus
     if (scopeEdit === 'new') { onChange([...sets, d]); setOpenSet(d.id); } else replaceSet(scopeEdit, d);
     setScopeEdit(null); setScopeDraft(null);
   };
-  const standard = () => { const st = { ...newQuestionSet(year, plain), name: 'Company-wide ' + year }; onChange([...sets, st]); setOpenSet(st.id); };
+  const standard = () => { const st = { ...newQuestionSet(year, REVIEW_QUESTIONS), name: 'Company-wide ' + year }; onChange([...sets, st]); setOpenSet(st.id); };
   const copyFrom = (from) => onChange([...sets, ...sets.filter(st => Number(st.year) === Number(from)).map((st, i) => ({ ...st, id: newQuestionSet(year).id + i, year: Number(year), questions: st.questions.map(q => ({ ...q })) }))]);
   const delSet = (st) => { if (window.confirm('Delete "' + st.name + '" and its ' + st.questions.length + ' questions?')) onChange(sets.filter(x => x.id !== st.id)); };
   const dupSet = (st) => onChange([...sets, { ...st, id: newQuestionSet(year).id, name: st.name + ' (copy)', questions: st.questions.map(q => ({ ...q })) }]);
@@ -150,7 +154,7 @@ function ReviewQuestionsEditor({ sets, plain, onChange, year, onYear, years, bus
   const saveQ = () => {
     const st = sets.find(x => x.id === qEdit.setId);
     if (!st || !qDraft.text.trim()) return;
-    const item = { id: qDraft.id || 'q' + Date.now().toString(36), category: (qDraft.category || '').trim() || 'General', text: qDraft.text.trim() };
+    const item = { id: qDraft.id || 'q' + Date.now().toString(36), category: (qDraft.category || '').trim() || 'General', text: qDraft.text.trim(), ...(qDraft.rated === false ? { rated: false } : {}) };
     replaceSet(st.id, { ...st, questions: qEdit.index === 'new' ? [...st.questions, item] : st.questions.map((q, i) => i === qEdit.index ? item : q) });
     setQEdit(null);
   };
@@ -209,6 +213,7 @@ function ReviewQuestionsEditor({ sets, plain, onChange, year, onYear, years, bus
                       <div key={q.id} className="card" style={{ padding: '12px 14px', display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                         <div style={{ flex: 1 }}>
                           <span className="badge badge-prog" style={{ marginBottom: 6 }}>{q.category}</span>
+                          {q.rated === false && <span className="badge badge-todo" style={{ marginBottom: 6, marginLeft: 6 }}>Written response only</span>}
                           <div style={{ fontSize: 14, fontWeight: 500 }}>{q.text}</div>
                         </div>
                         <button onClick={() => startQ(st, i)} title="Edit" style={{ border: 'none', background: 'none', color: 'var(--ink-3)', cursor: 'pointer', padding: 4 }}><Icon name="pen" style={{ width: 14, height: 14 }} /></button>
@@ -244,7 +249,7 @@ function ReviewDetail({ emp, me, access, questions, year, rec, onSave, onShare, 
   };
 
   const cats = [...new Set(questions.map(q => q.category))];
-  const avg = (s) => { const vals = questions.map(q => s.ratings[q.id]).filter(Boolean); return vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—'; };
+  const avg = (s) => { const vals = questions.filter(q => q.rated !== false).map(q => s.ratings[q.id]).filter(Boolean); return vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—'; };
 
   return (
     <div className="fade-in">
@@ -277,19 +282,19 @@ function ReviewDetail({ emp, me, access, questions, year, rec, onSave, onShare, 
                   {/* self */}
                   <div>
                     <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--ink-3)', marginBottom: 7 }}>Self-assessment</div>
-                    <RatingPicker value={self.ratings[q.id]} onChange={editable === 'self' ? v => setRating(q.id, v) : () => {}} disabled={editable !== 'self'} />
+                    {q.rated !== false && <RatingPicker value={self.ratings[q.id]} onChange={editable === 'self' ? v => setRating(q.id, v) : () => {}} disabled={editable !== 'self'} />}
                     {editable === 'self'
-                      ? <input value={self.comments[q.id] || ''} onChange={e => setComment(q.id, e.target.value)} placeholder="Add a comment…" style={{ width: '100%', marginTop: 8, padding: '8px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line)', fontSize: 13, background: 'var(--surface)', color: 'var(--ink)', outline: 'none' }} />
-                      : self.comments[q.id] && <p style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: 7 }}>{self.comments[q.id]}</p>}
+                      ? <textarea value={self.comments[q.id] || ''} onChange={e => setComment(q.id, e.target.value)} rows={q.rated === false ? 4 : 2} placeholder={q.rated === false ? 'Write your response…' : 'Add a written response…'} style={{ width: '100%', marginTop: q.rated === false ? 0 : 8, padding: '8px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line)', fontSize: 13, background: 'var(--surface)', color: 'var(--ink)', outline: 'none', resize: 'vertical', lineHeight: 1.45, fontFamily: 'var(--font-body)' }} />
+                      : self.comments[q.id] && <p style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: q.rated === false ? 0 : 7, whiteSpace: 'pre-wrap' }}>{self.comments[q.id]}</p>}
                   </div>
                   {/* manager */}
                   {seeManager && (
                     <div>
                       <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--ink-3)', marginBottom: 7 }}>Manager</div>
-                      <RatingPicker value={mgr.ratings[q.id]} onChange={editable === 'manager' ? v => setRating(q.id, v) : () => {}} disabled={editable !== 'manager'} />
+                      {q.rated !== false && <RatingPicker value={mgr.ratings[q.id]} onChange={editable === 'manager' ? v => setRating(q.id, v) : () => {}} disabled={editable !== 'manager'} />}
                       {editable === 'manager'
-                        ? <input value={mgr.comments[q.id] || ''} onChange={e => setComment(q.id, e.target.value)} placeholder="Add a comment…" style={{ width: '100%', marginTop: 8, padding: '8px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line)', fontSize: 13, background: 'var(--surface)', color: 'var(--ink)', outline: 'none' }} />
-                        : mgr.comments[q.id] && <p style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: 7 }}>{mgr.comments[q.id]}</p>}
+                        ? <textarea value={mgr.comments[q.id] || ''} onChange={e => setComment(q.id, e.target.value)} rows={q.rated === false ? 4 : 2} placeholder={q.rated === false ? 'Write your response…' : 'Add a written response…'} style={{ width: '100%', marginTop: q.rated === false ? 0 : 8, padding: '8px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line)', fontSize: 13, background: 'var(--surface)', color: 'var(--ink)', outline: 'none', resize: 'vertical', lineHeight: 1.45, fontFamily: 'var(--font-body)' }} />
+                        : mgr.comments[q.id] && <p style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: q.rated === false ? 0 : 7, whiteSpace: 'pre-wrap' }}>{mgr.comments[q.id]}</p>}
                     </div>
                   )}
                 </div>
