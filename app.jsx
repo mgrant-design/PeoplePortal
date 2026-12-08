@@ -61,6 +61,7 @@ const NAV = [
   { id: 'organization', label: 'Organization', show: a => a.caps.manageUsers },
   { id: 'security', label: 'Permissions', show: a => a.caps.manageUsers },
   { id: 'modules', label: 'Modules', show: a => a.caps.manageUsers },
+  { id: 'outbox', label: 'Outbox', show: a => a.caps.manageUsers },
   { id: 'feedback', label: 'Roadmap', show: a => a.caps.feedbackView },
   { id: 'ask', label: 'Ask Riley', show: () => true, flag: 'ask' },
   { id: 'askhr', label: 'Ask HR', show: a => a.caps.askHR, flag: 'askhr' },
@@ -70,7 +71,7 @@ const NAV = [
    scrollable bar; the management-only pages collapse into an "Admin" dropdown that only
    appears for management-level access (supervisor and up). Built from the same NAV ids. */
 const FLAT_MAIN_IDS = ['dashboard', 'applicants', 'onboarding', 'people', 'timeclock', 'scheduler', 'library', 'reviews', 'reports', 'offboarding', 'scrubs', 'feedback'];
-const FLAT_ADMIN_IDS = ['security', 'modules', 'organization', 'offices', 'rileysettings'];
+const FLAT_ADMIN_IDS = ['security', 'modules', 'organization', 'offices', 'rileysettings', 'outbox'];
 
 /* Grouped/compressed top nav. Direct items render as a single button; grouped items
    render as a dropdown of their visible children. Built from the same ids/flags as NAV. */
@@ -99,6 +100,7 @@ const NAV_GROUPS = [
     { id: 'security', label: 'Permissions', show: a => a.caps.manageUsers },
     { id: 'modules', label: 'Modules', show: a => a.caps.manageUsers },
     { id: 'rileysettings', label: 'Riley settings', show: a => a.flags.isAdmin, flag: 'ask' },
+    { id: 'outbox', label: 'Outbox', show: a => a.caps.manageUsers },
   ] },
 ];
 /* Assistants live in a floating launcher, not the nav bar. */
@@ -470,6 +472,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, onLogou
     if (VIEW_FLAG[view] && !flagOn(VIEW_FLAG[view])) return <ComingSoon label={(NAV.find(n => n.id === VIEW_FLAG[view]) || {}).label || 'This feature'} />;
     // Riley settings is admin-only; Applicants needs the recruiting capability; Onboarding its own.
     let view2 = (!access.flags.isAdmin && view === 'rileysettings') ? 'dashboard'
+      : (!access.caps.manageUsers && view === 'outbox') ? 'dashboard'
       : (!access.caps.recruiting && view === 'applicants') ? 'dashboard'
       : (!access.caps.onboardStatus && (view === 'onboarding' || view === 'onboardingstatus')) ? 'dashboard'
       : (view === 'newhire' && !(access.caps.recruiting && flagOn('applicants'))) ? 'dashboard' : view;
@@ -488,6 +491,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, onLogou
       case 'timeclock': return <TimeClock me={me} access={access} offices={tcOffices} teamList={tcTeam} flash={flash} />;
       case 'offboarding': return <Offboarding me={me} access={access} viewOnly={!access.caps.offboard && access.caps.offboardView} onOpenEmp={openEmp} />;
       case 'offices': return <Offices access={access} />;
+      case 'outbox': return <Outbox flash={flash} />;
       case 'organization': return <OrgEditor access={access} />;
       case 'rileysettings': return <RileySettings knowledge={knowledge} routing={routing} onKnowledge={saveKnowledge} onRouting={saveRouting} canEdit={access.flags.isAdmin} status={agentCfg.status} />;
       case 'applicants': return <Applicants me={me} access={access} paychexOn={flagOn('paychex')} flash={flash} openApplicantId={openApplicantId} onOpenedApplicant={() => setOpenApplicantId(null)} />;

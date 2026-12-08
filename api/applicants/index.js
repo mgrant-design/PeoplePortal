@@ -8,16 +8,14 @@
 
    Admins, HR, leadership and managers can open it. Managers see and write only their own office. */
 
-const https = require('https');
 const crypto = require('crypto');
 const { handler, resolveCaller, accessFor } = require('../_shared/caller');
 const { dayLabel } = require('../_shared/approvals-text');
 const { normLoc, isActive } = require('../_shared/access-rules');
 const { cosmos, listAll, strip, collPath } = require('../_shared/cosmos');
 const { logAudit } = require('../_shared/audit');
-const { sendEmail } = require('../_shared/email');
+const outbound = require('../_shared/outbound');
 const { writeNotice } = require('../_shared/notices');
-const { sendSms } = require('../_shared/sms');
 const { hireSigned } = require('../_shared/hire');
 
 /* The offer approvers are the approvers.offer setting (Organization page, Approvers tab),
@@ -43,32 +41,11 @@ function offerApprover(c, actingEmail) {
   };
 }
 
-/* generic HTTPS POST, used for the Google Chat webhook (same pattern as api/schedule) */
-function httpPost(urlStr, { headers = {}, body = '' } = {}) {
-  return new Promise((resolve, reject) => {
-    let url;
-    try { url = new URL(urlStr); } catch (e) { return reject(new Error('bad url')); }
-    const payload = typeof body === 'string' ? body : JSON.stringify(body);
-    const opts = { hostname: url.hostname, path: url.pathname + url.search, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload), ...headers } };
-    const rq = https.request(opts, (res) => { let data = ''; res.on('data', c => data += c); res.on('end', () => resolve({ status: res.statusCode, body: data })); });
-    rq.on('error', reject);
-    rq.write(payload);
-    rq.end();
-  });
-}
-
-/* One Chat ping to the onboarding team, to the address in the APPLICANTS_GCHAT_WEBHOOK
-   setting; with none set, nothing is posted. Never includes pay. */
-async function notifyChat(text) {
-  const summary = { gchat: false, simulated: false, errors: [] };
-  const webhook = process.env.APPLICANTS_GCHAT_WEBHOOK;
-  if (!webhook) return { ...summary, skipped: 'no Chat address set' };
-  try {
-    const r = await httpPost(webhook, { body: { text } });
-    summary.gchat = r.status >= 200 && r.status < 300;
-    if (!summary.gchat) summary.errors.push('gchat ' + r.status);
-  } catch (e) { summary.errors.push('gchat ' + e.message); }
-  return summary;
+/* One Chat ping to the onboarding team, through the checkpoint in _shared/outbound.js
+   (the Hiring space). Never includes pay. */
+async function notifyChat(text, why) {
+  const r = await outbound.postChat('hiring', text, { why });
+  return { gchat: !!r.posted, simulated: false, errors: r.error ? [r.error] : [], ...(r.skipped ? { skipped: r.skipped } : {}), ...(r.redirected ? { redirected: true } : {}), ...(r.recorded ? { recorded: true } : {}) };
 }
 
 /* Offer-step notice: submitted for approval, approved & sent, or declined. */
@@ -79,7 +56,7 @@ async function notifyOfferEvent(rec, kind, approverName, many) {
     : kind === 'submitted'
     ? `\ud83d\udcdd *Offer submitted for approval* \u2014 ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) is awaiting ${many ? `review from ${approverName}` : `${approverName}'s review`}.`
     : `\ud83d\udce8 *Offer sent* \u2014 ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) approved by ${approverName} and sent to the candidate for signature.`;
-  return notifyChat(text);
+  return notifyChat(text, kind === 'declined' ? 'Offer declined' : kind === 'submitted' ? 'Offer submitted for approval' : 'Offer approved and sent');
 }
 
 /* Pipeline-phase notice: a new applicant entering the pool, or moving stage (screening,
@@ -91,15 +68,15 @@ async function notifyOfferEvent(rec, kind, approverName, many) {
 const STAGE_LABEL = { applied: 'Applied', screening: 'Screening', interview: 'Interview', working: 'Working interview', offer: 'Offer', hired: 'Hired', rejected: 'Archived' };
 async function notifyStageEvent(rec, prevRec) {
   if (!prevRec) {
-    return notifyChat(`\ud83c\udf1f *New applicant* \u2014 ${rec.name || 'Applicant'} entered the pipeline for ${rec.role || 'role TBD'} (${rec.office || 'office TBD'}).`);
+    return notifyChat(`\ud83c\udf1f *New applicant* \u2014 ${rec.name || 'Applicant'} entered the pipeline for ${rec.role || 'role TBD'} (${rec.office || 'office TBD'}).`, 'New applicant');
   }
   if (rec.rejected && !prevRec.rejected) {
-    return notifyChat(`\ud83d\udcc1 *Archived* \u2014 ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) was archived from ${STAGE_LABEL[rec.rejectedFrom] || rec.rejectedFrom || 'the pipeline'}.`);
+    return notifyChat(`\ud83d\udcc1 *Archived* \u2014 ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) was archived from ${STAGE_LABEL[rec.rejectedFrom] || rec.rejectedFrom || 'the pipeline'}.`, 'Applicant archived');
   }
   if ((prevRec.stage || null) !== (rec.stage || null)) {
     const from = STAGE_LABEL[prevRec.stage] || prevRec.stage || '\u2014';
     const to = STAGE_LABEL[rec.stage] || rec.stage || '\u2014';
-    return notifyChat(`\ud83d\udccc *${rec.name || 'Applicant'}* moved: ${from} \u2192 ${to} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}).`);
+    return notifyChat(`\ud83d\udccc *${rec.name || 'Applicant'}* moved: ${from} \u2192 ${to} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}).`, 'Applicant moved stage');
   }
 }
 
@@ -117,7 +94,7 @@ function offerLink(rec, req) {
 
 /* Text the candidate the same link. The text never carries pay. */
 function textOfferToCandidate(rec, req) {
-  return sendSms({ to: rec.phone, body: `Pure Dental: your offer for the ${rec.offer.role || rec.role || 'position'} role is ready. Review and respond here: ${offerLink(rec, req)}` });
+  return outbound.sendText({ to: rec.phone, name: rec.name, why: 'Offer sent to the candidate', body: `Pure Dental: your offer for the ${rec.offer.role || rec.role || 'position'} role is ready. Review and respond here: ${offerLink(rec, req)}` });
 }
 
 /* Email the candidate a one-time link to review and sign/decline the offer themselves —
@@ -139,7 +116,7 @@ async function emailOfferToCandidate(rec, req, approver) {
   // CC the manager who requested this hire, so they see the offer go out without being
   // on the candidate-facing thread's reply-all by default.
   const cc = rec.requestedByEmail && rec.requestedByEmail !== approver.email ? rec.requestedByEmail : undefined;
-  return sendEmail({ to: rec.email, cc, subject: `Your offer from Pure Dental — ${rec.offer.role || rec.role || ''}`, html, fromName: approver.name });
+  return outbound.sendEmail({ to: rec.email, cc, why: 'Offer sent to the candidate', subject: `Your offer from Pure Dental — ${rec.offer.role || rec.role || ''}`, html, fromName: approver.name });
 }
 
 /* Pay is for HR and Accounting only (caps.payroll): the offer's pay and the working
@@ -349,7 +326,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
           await writeNotice(context, { to: (who.workEmail || '').toLowerCase(), from: { email: identity.email, name: nameOf(me) }, recipient: who,
             title: 'Offer ready for approval — ' + (rec.name || 'Applicant'),
             body: `${rec.name || 'Applicant'} (${(rec.offer && rec.offer.role) || rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) has an offer ready for your review.`,
-            deepLink: { view: 'applicants', applicantId: rec.id } });
+            deepLink: { view: 'applicants', applicantId: rec.id }, why: 'Offer submitted for approval' });
         } catch (e) { context.log.warn('offer notice failed', e); }
       }
     }
@@ -366,7 +343,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
           await writeNotice(context, { to: person.workEmail, from: { email: identity.email, name: nameOf(me) }, recipient: person,
             title: 'Working interview hours — ' + (rec.name || 'Applicant'),
             body: `${rec.name || 'Applicant'} worked ${hours} hour${hours === 1 ? '' : 's'} on ${dayLabel(wi.date)} at ${rec.office || 'office TBD'}.`,
-            deepLink: { view: 'applicants', applicantId: rec.id } });
+            deepLink: { view: 'applicants', applicantId: rec.id }, why: 'Working interview hours sent' });
           sent++;
         } catch (e) { context.log.warn('hours notice failed', e); }
       }

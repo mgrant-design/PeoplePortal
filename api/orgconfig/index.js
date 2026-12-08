@@ -52,7 +52,7 @@ async function rerouteWaiting(context, c, before, after) {
     for (const to of steps[i].who.filter(e => !r.steps[i].who.includes(e))) {
       try {
         await writeNotice(context, { to, from, recipient: c.employees.find(e => (e.workEmail || '').toLowerCase() === to), title: `${KIND_LABEL[next.kind] || 'Request'} needs your approval`,
-          body: [d.who, d.what, d.when].filter(Boolean).join(' · '), category: 'action', deepLink: { view: 'approvals', approvalId: next.id } });
+          body: [d.who, d.what, d.when].filter(Boolean).join(' · '), category: 'action', deepLink: { view: 'approvals', approvalId: next.id }, why: 'Approvers changed' });
       } catch (e) { context.log.warn('approval notice failed', e); }
     }
   }

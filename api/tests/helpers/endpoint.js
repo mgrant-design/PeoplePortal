@@ -31,7 +31,10 @@ const recordedGet = (...args) => { const rq = recordedRequest(...args); rq.end()
 for (const mod of [require('https'), require('http')]) { mod.request = recordedRequest; mod.get = recordedGet; }
 globalThis.fetch = async () => { throw new Error('tests do not reach the network'); };
 /* settings that switch on real sending never come in from the shell */
-for (const k of Object.keys(process.env)) if (/_KEY$|_TOKEN$|_WEBHOOK$|_CONNECTION_STRING$|^TWILIO_|^GMAIL_/.test(k)) delete process.env[k];
+for (const k of Object.keys(process.env)) if (/_KEY$|_TOKEN$|_WEBHOOK$|_CONNECTION_STRING$|^TWILIO_|^GMAIL_|^REDIRECT_/.test(k)) delete process.env[k];
+/* Tests check what a real person would receive, so they run as the live site; the tests
+   of the checkpoint itself (outbound.test.js) switch to Redirect and Record Only. */
+process.env.NOTIFY_MODE = 'live';
 
 function freshApiModules() {
   for (const k of Object.keys(require.cache)) {

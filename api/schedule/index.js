@@ -20,7 +20,6 @@
    and read as empty weeks. Templates live in the same container as
    { id: 'template__...', template: true, office, name, shifts: [{empId,dow,start,end}] }. */
 
-const https = require('https');
 const { handler, resolveCaller } = require('../_shared/caller');
 const { cosmos, listAll, queryAll, strip, collPath } = require('../_shared/cosmos');
 const { scheduleLevel, canScheduleTeam, skillCatalog, skillsLacking } = require('../_shared/access-rules');
@@ -29,46 +28,34 @@ const { writeNotice } = require('../_shared/notices');
 const { mergeWeek } = require('../_shared/weekmerge');
 const weeks = require('../_shared/weeks');
 const { cleanShift } = weeks;
-const { sendSms, smsConfigured, normPhone } = require('../_shared/sms');
+const outbound = require('../_shared/outbound');
+const { normPhone } = outbound;
 
 const SCHEDULES = collPath('schedules');
 
 const officeOf = e => e.loc || e.location || 'Unassigned';
 const nameOf = e => e.name || `${e.first || ''} ${e.last || ''}`.trim();
 
-/* ---- generic HTTPS POST (Google Chat webhook) ---- */
-function httpPost(urlStr, { headers = {}, body = '' } = {}) {
-  return new Promise((resolve, reject) => {
-    let url;
-    try { url = new URL(urlStr); } catch (e) { return reject(new Error('bad url')); }
-    const payload = typeof body === 'string' ? body : JSON.stringify(body);
-    const opts = { hostname: url.hostname, path: url.pathname + url.search, method: 'POST', headers: { 'Content-Length': Buffer.byteLength(payload), ...headers } };
-    const rq = https.request(opts, (res) => { let d = ''; res.on('data', c => d += c); res.on('end', () => resolve({ status: res.statusCode, body: d })); });
-    rq.on('error', reject);
-    rq.write(payload); rq.end();
-  });
-}
-
-/* ---- publish notifications: Google Chat and, when set up, a text to each person ---- */
+/* ---- publish notifications: Google Chat and a text to each person, both through the
+   checkpoint in _shared/outbound.js. recipients are [{ to, name }]. `simulated` means
+   nothing was sent, redirected or recorded. ---- */
 async function sendPublishNotifications({ office, weekKey, publishedBy, shiftCount, hours, recipients }) {
   const summary = { gchat: false, sms: 0, simulated: true, errors: [] };
-  const webhook = process.env.SCHEDULE_GCHAT_WEBHOOK || '';
-  if (!(webhook || smsConfigured())) return summary;
-  summary.simulated = false;
+  const live = outbound.mode() === 'live';
   const human = `${office} — week of ${weekKey}: ${shiftCount} shift${shiftCount === 1 ? '' : 's'} (${hours} hrs) published by ${publishedBy}. View it under Schedule.`;
-  if (webhook) {
-    try {
-      const r = await httpPost(webhook, { headers: { 'Content-Type': 'application/json' }, body: { text: `📅 *Schedule published* — ${human}` } });
-      summary.gchat = r.status >= 200 && r.status < 300;
-      if (!summary.gchat) summary.errors.push('gchat ' + r.status);
-    } catch (e) { summary.errors.push('gchat ' + e.message); }
+  if (!live || outbound.chatConfigured('schedule')) {
+    const r = await outbound.postChat('schedule', `📅 *Schedule published* — ${human}`, { why: 'Schedule published' });
+    summary.simulated = false;
+    summary.gchat = !!r.posted;
+    if (r.error) summary.errors.push(r.error);
+    if (r.redirected || r.recorded) summary.test = true;
   }
-  if (smsConfigured() && Array.isArray(recipients) && recipients.length) {
-    const text = `Your ${office} schedule for the week of ${weekKey} is published. Open the portal → Schedule.`;
-    for (const to of recipients) {
-      const r = await sendSms({ to, body: text });
-      if (r.sent) summary.sms++; else summary.errors.push('sms ' + r.reason);
-    }
+  if ((!live || outbound.textConfigured()) && Array.isArray(recipients) && recipients.length) {
+    const r = await outbound.sendTexts({ recipients, body: `Your ${office} schedule for the week of ${weekKey} is published. Open the portal → Schedule.`, why: 'Schedule published' });
+    summary.simulated = false;
+    summary.sms = r.sent;
+    summary.errors.push(...r.errors);
+    if (r.redirected || r.recorded) summary.test = true;
   }
   return summary;
 }
@@ -99,7 +86,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     try {
       if (!toEmail || toEmail === identity.email) return;
       const recip = employees.find(e => (e.workEmail || '').toLowerCase() === toEmail);
-      await writeNotice(context, { to: toEmail, from: { email: identity.email, name: nameOf(me) }, recipient: recip, title, body, deepLink });
+      await writeNotice(context, { to: toEmail, from: { email: identity.email, name: nameOf(me) }, recipient: recip, title, body, deepLink, why: 'Schedule' });
     } catch (e) { context.log.warn('schedule notice failed', e); }
   }
 
@@ -233,7 +220,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     /* filter the roster, not the shift list — someone whose only shift was deleted has
        no shift to filter by, and they are exactly who needs telling */
     const scheduled = employees.filter(e => ids.has(e.id));
-    const recipients = scheduled.map(e => normPhone(e.mobile || e.personalPhone || e.phone || e.cell)).filter(Boolean);
+    const recipients = scheduled.map(e => ({ to: normPhone(e.mobile || e.personalPhone || e.phone || e.cell), name: nameOf(e) })).filter(r => r.to);
     let notify = { gchat: false, sms: 0, simulated: true, errors: [] };
     if (scheduled.length) {
       try { notify = await sendPublishNotifications({ office, weekKey, publishedBy: identity.email, shiftCount: shifts.length, hours, recipients }); }

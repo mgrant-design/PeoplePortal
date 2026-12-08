@@ -120,3 +120,34 @@ test('the rule for a work email\'s domain lives only in access-rules.js', () => 
   const hits = files.filter(f => /foureversmile\.com/.test(fs.readFileSync(f, 'utf8')) && !/COMPANY_DOMAINS/.test(path.basename(f)));
   assert.deepEqual(hits.map(f => path.relative(ROOT, f)), []);
 });
+
+/* ---- every message leaves through the checkpoint in _shared/outbound.js ---- */
+const everyEndpoint = fs.readdirSync(API, { withFileTypes: true })
+  .filter(d => d.isDirectory() && fs.existsSync(path.join(API, d.name, 'index.js'))).map(d => d.name);
+test('no endpoint reaches the email, text or Chat services except through the checkpoint', () => {
+  const bad = [];
+  for (const n of everyEndpoint) {
+    const src = fs.readFileSync(path.join(API, n, 'index.js'), 'utf8');
+    if (/require\(['"]\.\.\/_shared\/(email|sms)['"]\)/.test(src)) bad.push(`${n}: loads the email or text file directly`);
+    if (/GCHAT_WEBHOOK|twilio|gmail|googleapis/i.test(src)) bad.push(`${n}: names a message service or its address`);
+    if (/NOTIFY_MODE|REDIRECT_(EMAILS|PHONES|GCHAT)/.test(src)) bad.push(`${n}: reads the sending setting itself`);
+  }
+  assert.deepEqual(bad, []);
+});
+test('among the shared files, only the checkpoint loads the email and text files or reads the sending setting', () => {
+  const dir = path.join(API, '_shared');
+  const shared = fs.readdirSync(dir).filter(f => f.endsWith('.js') && f !== 'outbound.js');
+  const loads = shared.filter(f => /require\(['"]\.\/(email|sms)['"]\)/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
+  assert.deepEqual(loads, []);
+  const reads = shared.filter(f => /NOTIFY_MODE|GCHAT_WEBHOOK/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
+  assert.deepEqual(reads, []);
+});
+test('the notice writer asks the checkpoint where each notice goes', () => {
+  assert.match(fs.readFileSync(path.join(API, '_shared', 'notices.js'), 'utf8'), /await outbound\.noticeRoute\(/);
+});
+test('the checkpoint is Live only for the exact word, and the built-in test inboxes are the developers', () => {
+  const src = fs.readFileSync(path.join(API, '_shared', 'outbound.js'), 'utf8');
+  assert.match(src, /if \(raw === 'live'\) return 'live';/);
+  assert.match(src, /return 'redirect';\n\}/);
+  assert.equal(/@puredental\.com|\+1\d{10}|\d{3}-\d{3}-\d{4}/.test(src), false);   // no address or phone number lives in the code
+});
