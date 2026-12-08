@@ -206,9 +206,6 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, onLogou
     }).finally(() => setFlagSaving(false));
   };
   const flagOn = (id) => flags[id] !== false;
-  const [tourOpen, setTourOpen] = useState(() => { try { return !localStorage.getItem('pd_tour_done'); } catch (e) { return false; } });
-  const endTour = () => { setTourOpen(false); try { localStorage.setItem('pd_tour_done', '1'); } catch (e) {} };
-  const startTour = () => { setHelpOpen(false); setTourOpen(true); };
   const [celebs, setCelebs] = useState([]);
   useEffect(() => {
     try {
@@ -466,7 +463,6 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, onLogou
       if (raf) cancelAnimationFrame(raf);
     };
   }, [navMode, access, flags, view]);
-  const tourSteps = (typeof TOUR_STEPS_ALL !== 'undefined' ? TOUR_STEPS_ALL : []).filter(s => { if (['dashboard', 'me'].includes(s.view)) return true; const n = NAV.find(x => x.id === s.view); return n && n.show(access) && (!n.flag || flagOn(n.flag)); });
 
   const renderView = () => {
     if (VIEW_FLAG[view] && !flagOn(VIEW_FLAG[view])) return <ComingSoon label={(NAV.find(n => n.id === VIEW_FLAG[view]) || {}).label || 'This feature'} />;
@@ -729,11 +725,10 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, onLogou
         </div>
       )}
 
-      {helpOpen && <HelpPanel view={view} onClose={closeHelp} onStartTour={startTour} />}
+      {helpOpen && <HelpPanel view={view} onClose={closeHelp} />}
       {notifOpen && <NotificationsPanel me={me} access={access} flash={flash} notices={notices} onSend={(body) => sendNotice(body)} onMarkRead={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, read: true } : n)); if (typeof markNoticeRead === 'function') markNoticeRead(id).catch(() => {}); }} onDelete={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: true } : n)); if (typeof deleteNotice === 'function') deleteNotice(id).catch(() => {}); }} onRestore={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: false } : n)); if (typeof restoreNotice === 'function') restoreNotice(id).catch(() => {}); }} onOpenDeepLink={(dl) => { if (dl && dl.view === 'applicants' && dl.applicantId) { setOpenApplicantId(dl.applicantId); go('applicants'); } else if (dl && (dl.view === 'scheduler' || dl.view === 'myschedule')) { go(dl.view); } else if (dl && dl.view === 'feedback') { go('feedback'); } setNotifOpen(false); }} onClose={() => { setNotifOpen(false); refreshNotifs(); }} />}
       {appearanceOpen && <AppearanceMenu me={me} onClose={() => setAppearanceOpen(false)} onNav={setNavMode} />}
       {viewSwitchOpen && canSwitchView && <ViewSwitcher current={viewOverride || ''} onPick={applyViewOverride} onClose={() => setViewSwitchOpen(false)} mobileView={mobileView} onToggleMobile={setMobileView} />}
-      {tourOpen && tourSteps.length > 0 && <GuidedTour steps={tourSteps} onNavigate={go} onClose={endTour} />}
       {celebs.length > 0 && <CelebrationOverlay emp={me} celebrations={celebs} onClose={() => setCelebs([])} />}
       <main className="main">{(modulesAllReady || view === 'dashboard') ? renderView() : (
         <div className="fade-in" style={{ display: 'grid', placeItems: 'center', minHeight: '50vh' }}>

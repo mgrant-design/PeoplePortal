@@ -31,7 +31,7 @@ const I18N = {
       'Search name, title, email…': 'Buscar nombre, puesto, correo…', 'All offices': 'Todas las oficinas', 'All departments': 'Todos los departamentos',
       'Edit my info': 'Editar mi información', 'View record': 'Ver expediente',
      
-      'Take the tour': 'Hacer el recorrido interactivo', 'Resume where you left off': 'Continuar donde lo dejaste',
+      'Resume where you left off': 'Continuar donde lo dejaste',
       'All locations': 'Todas las ubicaciones', 'Smart fill': 'Relleno inteligente', 'Copy': 'Copiar', 'Remove': 'Quitar',
       'Manager': 'Gerente', 'Supervisor': 'Supervisor', 'Employee': 'Empleado', 'Leadership': 'Dirección', 'Administrator': 'Administrador',
       'HR & Payroll': 'RR. HH. y Nómina', 'Provider': 'Profesional', 'Open shifts': 'Turnos abiertos', 'Coverage': 'Cobertura',
@@ -60,7 +60,7 @@ const I18N = {
       'Search name, title, email…': 'Пошук імені, посади, пошти…', 'All offices': 'Усі офіси', 'All departments': 'Усі відділи',
       'Edit my info': 'Редагувати мої дані', 'View record': 'Переглянути запис',
      
-      'Take the tour': 'Пройти інтерактивний тур', 'Resume where you left off': 'Продовжити з того місця',
+      'Resume where you left off': 'Продовжити з того місця',
       'All locations': 'Усі локації', 'Smart fill': 'Розумне заповнення', 'Copy': 'Копіювати', 'Remove': 'Видалити',
       'Manager': 'Менеджер', 'Supervisor': 'Керівник', 'Employee': 'Працівник', 'Leadership': 'Керівництво', 'Administrator': 'Адміністратор',
       'HR & Payroll': 'Кадри та зарплата', 'Provider': 'Лікар', 'Open shifts': 'Відкриті зміни', 'Coverage': 'Покриття',

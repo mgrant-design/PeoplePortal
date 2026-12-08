@@ -17,7 +17,7 @@ const HELP_PAGES = [
 ];
 const VIEW_TO_HELP = { emprecord: 'people', };
 
-function HelpPanel({ view, onClose, onStartTour }) {
+function HelpPanel({ view, onClose }) {
   const [q, setQ] = useState('');
   const curId = VIEW_TO_HELP[view] || view;
   const cur = HELP_PAGES.find(p => p.id === curId);
@@ -37,7 +37,6 @@ function HelpPanel({ view, onClose, onStartTour }) {
         <div style={{ flex: 1, overflowY: 'auto', padding: 20 }}>
           {/* AI walkthrough video */}
           <div style={{ marginBottom: 14 }}><AIWalkthrough /></div>
-          {onStartTour && <button className="btn btn-ghost" style={{ width: '100%', justifyContent: 'center', marginBottom: 18 }} onClick={onStartTour}><Icon name="bolt" /> Take the tour</button>}
 
           {/* current page */}
           {cur && (
