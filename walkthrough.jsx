@@ -1,5 +1,4 @@
-/* walkthrough.jsx — AI-presenter navigation walkthrough ("video") + dismissible
-   interactive guided tour. */
+/* walkthrough.jsx — AI-presenter navigation walkthrough ("video"). */
 
 const WT_SCENES = [
   { icon: 'sparkle', title: 'Welcome to the People Portal', cap: 'Hi there — I’m Riley. Welcome to Pure Dental.', say: '[Warm and welcoming] Hi there... I’m Riley. Welcome to Pure Dental. Let me show you around. It’ll only take a minute.' },
@@ -86,50 +85,4 @@ function AIWalkthrough() {
   );
 }
 
-/* ---------- Interactive guided tour ---------- */
-function GuidedTour({ steps, onNavigate, onClose }) {
-  const [i, setI] = useState(0);
-  const s = steps[i];
-  useEffect(() => { if (s && s.view) onNavigate(s.view); }, [i]);
-  useEffect(() => { const h = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
-  if (!s) return null;
-  const last = i === steps.length - 1;
-
-  return (
-    <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 95, display: 'flex', justifyContent: 'center', padding: 'clamp(12px,3vw,24px)', pointerEvents: 'none' }}>
-      <div className="fade-in" style={{ pointerEvents: 'auto', width: 'min(520px, 96vw)', background: 'var(--surface)', borderRadius: 'var(--r-lg)', boxShadow: 'var(--shadow-lg)', border: '1px solid var(--line)', padding: 'var(--pad)' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 13 }}>
-          <div style={{ width: 40, height: 40, borderRadius: '50%', flex: 'none', display: 'grid', placeItems: 'center', background: 'linear-gradient(150deg, var(--accent), var(--accent-strong))', color: '#fff' }}><Icon name={s.icon || 'sparkle'} style={{ width: 20, height: 20 }} /></div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span className="eyebrow">Step {i + 1} of {steps.length}</span></div>
-            <h3 style={{ fontSize: 17, marginTop: 4 }}>{s.title}</h3>
-            <p style={{ fontSize: 13.5, color: 'var(--ink-2)', marginTop: 5, lineHeight: 1.5 }}>{s.body}</p>
-          </div>
-          <button className="btn btn-quiet" style={{ padding: 7 }} onClick={onClose}><Icon name="x" /></button>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16 }}>
-          <div style={{ flex: 1, display: 'flex', gap: 4 }}>
-            {steps.map((_, k) => <div key={k} style={{ width: k === i ? 22 : 6, height: 6, borderRadius: 99, background: k <= i ? 'var(--accent)' : 'var(--line)', transition: 'all .2s' }} />)}
-          </div>
-          <button className="btn btn-quiet" onClick={onClose} style={{ fontSize: 13 }}>Skip</button>
-          {i > 0 && <button className="btn btn-ghost" onClick={() => setI(i - 1)}>Back</button>}
-          <button className="btn btn-primary" onClick={() => last ? onClose() : setI(i + 1)}>{last ? 'Finish' : 'Next'} {!last && <Icon name="arrowRight" />}</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const TOUR_STEPS_ALL = [
-  { view: 'dashboard', icon: 'grid', title: 'Your dashboard', body: 'This is home. It adapts to your role — quick actions for staff, team stats and shortcuts for managers and leadership.' },
-  { view: 'people', icon: 'users', title: 'Directory', body: 'Search any colleague and see their role and work contact. Managers & HR can open full records from here.' },
-  { view: 'ask', icon: 'sparkle', title: 'Ask Riley', body: 'Your AI assistant. Ask about pay, benefits, logins or time off and get instant answers — or it routes you to the right person.' },
-  { view: 'timeclock', icon: 'clock', title: 'Time clock', body: 'Clock in and out by location, take breaks, and view your timesheet. It’s matched to your scheduled shift.' },
-  { view: 'scheduler', icon: 'calendar', title: 'Scheduling', body: 'Managers build the week, fill it from regular hours, and publish — staff see their shifts here.' },
-  { view: 'reviews', icon: 'star', title: 'Performance reviews', body: 'Complete your self-review and see your manager’s feedback once it’s shared.' },
-  { view: 'reports', icon: 'list', title: 'Reports', body: 'Build reports by dragging data elements, and track scheduled vs. worked hours and overtime.' },
-  { view: 'scrubs', icon: 'shirt', title: 'Scrub orders', body: 'Clinical staff order scrubs here — the company covers your allowance, and anything over is an easy payroll deduction. Managers approve, batch to the vendor (CID Resources), and track delivery.' },
-  { view: 'me', icon: 'users', title: 'Your profile', body: 'Add a photo and review your details anytime. You can reopen this tour from the Help menu.' },
-];
-
-Object.assign(window, { AIWalkthrough, GuidedTour, TOUR_STEPS_ALL });
+Object.assign(window, { AIWalkthrough });
