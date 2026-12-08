@@ -25,25 +25,13 @@ const OFFER_DECLINE_REASONS = [
   'Stayed at current job', 'Personal or family reasons', 'Other',
 ];
 
-/* Same Chat ping used by api/applicants, kept local to avoid a circular require. */
-const https = require('https');
-function httpPost(urlStr, { body = '' } = {}) {
-  return new Promise((resolve, reject) => {
-    let url; try { url = new URL(urlStr); } catch (e) { return reject(new Error('bad url')); }
-    const payload = JSON.stringify(body);
-    const rq = https.request({ hostname: url.hostname, path: url.pathname + url.search, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } }, (res) => { let data = ''; res.on('data', c => data += c); res.on('end', () => resolve({ status: res.statusCode, body: data })); });
-    rq.on('error', reject);
-    rq.write(payload);
-    rq.end();
-  });
-}
+/* The same Chat ping api/applicants sends, through the checkpoint in _shared/outbound.js. */
+const outbound = require('../_shared/outbound');
 async function notifyOfferEvent(rec, kind) {
-  const webhook = process.env.APPLICANTS_GCHAT_WEBHOOK;   // with none set, nothing is posted
-  if (!webhook) return;
   const text = kind === 'declined'
     ? `❌ *Offer declined (by candidate)* — ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) declined via the emailed offer link${rec.offer && rec.offer.declineReason ? `: ${rec.offer.declineReason}` : ''}.`
     : `✅ *Offer signed (by candidate)* — ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) accepted &amp; e-signed via the emailed offer link. Ready for onboarding (orientation, Paychex, schedule).`;
-  try { await httpPost(webhook, { body: { text } }); } catch (e) { /* best-effort */ }
+  await outbound.postChat('hiring', text, { why: kind === 'declined' ? 'Candidate declined the offer' : 'Candidate signed the offer' });   // best-effort, never throws
 }
 
 module.exports = async function (context, req) {

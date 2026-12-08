@@ -2,14 +2,38 @@ name: Daily Retention Cleanup
 on:
   schedule:
     - cron: '0 6 * * *'
-  workflow_dispatch: {}
+  # Run it by hand from the Actions tab. A hand run is a dry run unless you untick the box:
+  # it reports what WOULD be deleted and deletes nothing. A dry run can also pretend it is
+  # another day (as_of), to see what a future date would remove.
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run: only report what would be deleted'
+        type: boolean
+        default: true
+      as_of:
+        description: 'Pretend it is this date (YYYY-MM-DD). Dry runs only.'
+        type: string
+        default: ''
 jobs:
   run_cleanup:
     runs-on: ubuntu-latest
     steps:
       - name: Call retentionCleanup
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          AS_OF: ${{ inputs.as_of }}
         run: |
-          code=$(curl -s -o answer.json -w "%{http_code}" -X POST "https://nice-mud-064dd7610.7.azurestaticapps.net/api/retentionCleanup" \
+          url="https://nice-mud-064dd7610.7.azurestaticapps.net/api/retentionCleanup"
+          if [ "$DRY_RUN" = "true" ]; then
+            url="$url?dryRun=1"
+            case "$AS_OF" in
+              "") ;;
+              [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) url="$url&asOf=$AS_OF" ;;
+              *) echo "as_of must be a date like 2027-03-01"; exit 1 ;;
+            esac
+          fi
+          code=$(curl -s -o answer.json -w "%{http_code}" -X POST "$url" \
             -H "X-Retention-Secret: ${{ secrets.RETENTION_JOB_SECRET }}")
           echo "The cleanup answered HTTP $code"
           head -c 2000 answer.json; echo

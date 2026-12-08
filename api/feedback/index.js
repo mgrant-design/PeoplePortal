@@ -18,7 +18,7 @@ async function notifyRecipient(context, { toEmail, toName, fromEmail, fromName, 
   const to = (toEmail || '').toLowerCase();
   if (!to || to === (fromEmail || '').toLowerCase()) return;
   try {
-    await writeNotice(context, { id, to, from: { email: fromEmail, name: fromName }, toName, title, body, category: category || 'mention', deepLink: { view: 'feedback', feedbackId } });
+    await writeNotice(context, { id, to, from: { email: fromEmail, name: fromName }, toName, title, body, category: category || 'mention', deepLink: { view: 'feedback', feedbackId }, why: 'Roadmap activity' });
   } catch (e) { context.log.warn('feedback notice failed', e); }
 }
 

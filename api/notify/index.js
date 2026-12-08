@@ -63,7 +63,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const notice = await writeNotice(context, {
     to: toEmail, from: { email, name: nameOf(c.me) }, recipient: recip,
     title: input.title, body: input.body, deepLink: input.deepLink,
-    category: input.category || 'message', urgent: input.urgent,
+    category: input.category || 'message', urgent: input.urgent, why: 'Notice sent from the Notifications panel',
   });
   return { status: 200, body: { ok: true, notice } };
 });

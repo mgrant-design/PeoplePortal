@@ -344,10 +344,11 @@ function Scheduler({ me, access, onBack }) {
         try {
           const res = await schedAction({ action: 'publish', office, weekKey, notify: notifyMode });
           const n = res.notify; const parts = [];
-          if (n && !n.simulated) { if (n.gchat) parts.push('Google Chat'); if (n.sms) parts.push(`${n.sms} text${n.sms === 1 ? '' : 's'}`); }
+          // on a test site the Chat post and texts are held back from staff (see the Outbox page)
+          if (n && !n.simulated && !n.test) { if (n.gchat) parts.push('Google Chat'); if (n.sms) parts.push(`${n.sms} text${n.sms === 1 ? '' : 's'}`); }
           const who = res.notified === 0 ? 'nobody to notify'
             : `${res.notified} ${res.notified === 1 ? 'person' : 'people'} notified${res.mode === 'updates' ? ' (changes only)' : ''}`;
-          notes.push({ m: `${office} week published — ${who}${parts.length ? ' via ' + parts.join(' + ') : ''}.`, ok: true });
+          notes.push({ m: `${office} week published — ${who}${parts.length ? ' via ' + parts.join(' + ') : ''}.${n && n.test ? ' TEST: texts, Chat and notices were held back from staff. See the Outbox.' : ''}`, ok: true });
         } catch (e) { notes.push({ m: office + ' publish failed: ' + e.message, ok: false }); }
       }
       /* write the held repeat copies into their future weeks (saved, not published —

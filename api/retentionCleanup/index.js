@@ -11,7 +11,12 @@
       place the log shrinks, and it prunes strictly by age, never by subject.
 
    Both sweeps are independent: a failure in one doesn't block the other, and a failure
-   on one record doesn't stop the sweep for the rest. */
+   on one record doesn't stop the sweep for the rest.
+
+   Testing it without touching anything: add ?dryRun=1 and the job only counts what it
+   WOULD delete — nothing is removed and nothing is written to the audit log. A dry run
+   can also pretend it is another day with ?asOf=YYYY-MM-DD ("what would go on this date?").
+   asOf is refused without dryRun, so a pretend date can never delete a real record. */
 
 const { cosmos, listAll, strip, collPath, cosmosConfigured } = require('../_shared/cosmos');
 const { logAudit } = require('../_shared/audit');
@@ -39,16 +44,17 @@ async function deleteResumeBlobs(container, resumes) {
   }
 }
 
-async function sweepExpiredApplicants(context, resumeBlobs) {
+async function sweepExpiredApplicants(context, resumeBlobs, { now, dryRun }) {
   const result = { checked: 0, deleted: 0, errors: [] };
   let docs;
   try { docs = (await listAll(APPLICANTS)).map(strip); }
   catch (e) { result.errors.push('list applicants: ' + e.message); return result; }
 
-  const cutoff = Date.now() - THREE_YEARS_MS;
+  const cutoff = now - THREE_YEARS_MS;
   const expired = docs.filter(d => d.rejected && d.rejectedAt && Number(d.rejectedAt) <= cutoff);
   result.checked = expired.length;
 
+  if (dryRun) { result.wouldDelete = expired.map(d => d.id); return result; }
   for (const doc of expired) {
     try {
       await deleteResumeBlobs(resumeBlobs, doc.resumes);
@@ -65,16 +71,17 @@ async function sweepExpiredApplicants(context, resumeBlobs) {
   return result;
 }
 
-async function sweepExpiredAuditEntries() {
+async function sweepExpiredAuditEntries({ now, dryRun }) {
   const result = { checked: 0, deleted: 0, errors: [] };
   let docs;
   try { docs = (await listAll(AUDIT)).map(strip); }
   catch (e) { result.errors.push('list auditLog: ' + e.message); return result; }
 
-  const cutoff = Date.now() - SEVEN_YEARS_MS;
+  const cutoff = now - SEVEN_YEARS_MS;
   const expired = docs.filter(d => d.ts && new Date(d.ts).getTime() <= cutoff);
   result.checked = expired.length;
 
+  if (dryRun) return result;
   for (const doc of expired) {
     try {
       const del = await cosmos({ verb: 'DELETE', resId: `${AUDIT}/docs/${doc.id}`, path: `/${AUDIT}/docs/${doc.id}`, partitionKey: doc.subjectId });
@@ -88,7 +95,7 @@ async function sweepExpiredAuditEntries() {
 }
 
 /* profile photos of people who have left: terminated, or no longer on the roster */
-async function sweepDepartedPhotos() {
+async function sweepDepartedPhotos({ dryRun }) {
   const result = { checked: 0, deleted: 0, errors: [] };
   if (!process.env.AZURE_STORAGE_CONNECTION_STRING) return result;
   let staying;
@@ -99,6 +106,7 @@ async function sweepDepartedPhotos() {
     for await (const b of container.listBlobsFlat()) {
       result.checked++;
       if (staying.has(b.name)) continue;
+      if (dryRun) { result.would = (result.would || 0) + 1; continue; }
       try { await container.getBlockBlobClient(b.name).deleteIfExists(); result.deleted++; }
       catch (e) { result.errors.push(`photo ${b.name}: ${e.message}`); }
     }
@@ -119,15 +127,31 @@ module.exports = async function (context, req) {
 
   if (!cosmosConfigured()) { context.res = { status: 500, headers, body: JSON.stringify({ error: 'Missing Cosmos config' }) }; return; }
 
+  const q = req.query || {};
+  const dryRun = /^(1|true|yes)$/i.test(String(q.dryRun || ''));
+  let now = Date.now();
+  if (q.asOf) {
+    const t = /^\d{4}-\d{2}-\d{2}$/.test(String(q.asOf)) ? Date.parse(q.asOf + 'T12:00:00Z') : NaN;
+    if (!dryRun) { context.res = { status: 400, headers, body: JSON.stringify({ error: 'asOf only works together with dryRun=1' }) }; return; }
+    if (Number.isNaN(t)) { context.res = { status: 400, headers, body: JSON.stringify({ error: 'asOf must be a date like 2027-03-01' }) }; return; }
+    now = t;
+  }
+
   const resumeBlobs = resumeContainerOrNull();
   if (!resumeBlobs) context.log.warn('retentionCleanup: no AZURE_STORAGE_CONNECTION_STRING — résumé blobs will not be deleted this run');
 
-  const applicantSweep = await sweepExpiredApplicants(context, resumeBlobs);
-  const auditSweep = await sweepExpiredAuditEntries();
-  const photoSweep = await sweepDepartedPhotos();
+  const applicantSweep = await sweepExpiredApplicants(context, resumeBlobs, { now, dryRun });
+  const auditSweep = await sweepExpiredAuditEntries({ now, dryRun });
+  const photoSweep = await sweepDepartedPhotos({ dryRun });
 
-  const summary = `applicants ${applicantSweep.deleted}/${applicantSweep.checked} deleted, audit ${auditSweep.deleted}/${auditSweep.checked} pruned, photos ${photoSweep.deleted}/${photoSweep.checked} removed`;
   const errors = [...applicantSweep.errors, ...auditSweep.errors, ...photoSweep.errors];
+  if (dryRun) {
+    const summary = `DRY RUN as of ${new Date(now).toISOString().slice(0, 10)}, nothing was deleted: would delete ${applicantSweep.checked} applicant${applicantSweep.checked === 1 ? '' : 's'}, prune ${auditSweep.checked} audit entr${auditSweep.checked === 1 ? 'y' : 'ies'}, remove ${photoSweep.would || 0} photo${photoSweep.would === 1 ? '' : 's'}`;
+    context.log(`retentionCleanup: ${summary}`);
+    context.res = { status: errors.length ? 207 : 200, headers, body: JSON.stringify({ ok: errors.length === 0, dryRun: true, asOf: new Date(now).toISOString().slice(0, 10), summary, applicantIds: applicantSweep.wouldDelete || [], errors }) };
+    return;
+  }
+  const summary = `applicants ${applicantSweep.deleted}/${applicantSweep.checked} deleted, audit ${auditSweep.deleted}/${auditSweep.checked} pruned, photos ${photoSweep.deleted}/${photoSweep.checked} removed`;
   context.log(`retentionCleanup: ${summary}` + (errors.length ? ` — errors: ${JSON.stringify(errors)}` : ''));
   context.res = { status: errors.length ? 207 : 200, headers, body: JSON.stringify({ ok: errors.length === 0, summary, errors }) };
 };

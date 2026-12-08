@@ -147,7 +147,7 @@ const EFFECTS = {
           ...(p.offered
             ? { title: 'Your offered shift was taken', body: `${record.submittedName} now covers your ${shiftWhen(p.shift)} shift at ${p.office}.` }
             : { title: 'Your shift was reassigned', body: `Your ${shiftWhen(p.shift)} shift at ${p.office} was up for grabs, and ${record.submittedName} now covers it.` }),
-          deepLink: { view: 'myschedule' } });
+          deepLink: { view: 'myschedule' }, why: 'Shift swap approved' });
       } catch (e) { context.log.warn('swap notice failed', e); }
     }
     return { body: `The ${shiftWhen(p.shift)} shift at ${p.office} is now yours.` };
@@ -209,7 +209,7 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
   /* 'action' asks someone to decide; 'message' reports a result */
   const tell = async (to, title, text, record, category = 'action') => {
     if (to === email) return;
-    try { await writeNotice(context, { to, from, recipient: person(to), title, body: text, category, deepLink: { view: 'approvals', approvalId: record.id } }); }
+    try { await writeNotice(context, { to, from, recipient: person(to), title, body: text, category, deepLink: { view: 'approvals', approvalId: record.id }, why: 'Approval request' }); }
     catch (e) { context.log.warn('approval notice failed', e); }
   };
   const label = (r) => KIND_LABEL[r.kind] || 'Request';
