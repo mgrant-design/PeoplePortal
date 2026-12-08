@@ -521,8 +521,8 @@ function OfferLetter({ a, canPay, isApprover, onOffer, onDraftOffer, onSubmit, o
               {a._emailResult && (
                 <div style={{ fontSize: 12, marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, color: a._emailResult.sent && !a._emailResult.redirected ? 'var(--ok)' : 'oklch(0.55 0.15 25)' }}>
                   <Icon name={a._emailResult.sent ? 'check' : 'bell'} style={{ width: 12, height: 12 }} />
-                  {a._emailResult.redirected ? 'TEST: the candidate’s email went to the test inbox, not to the candidate. See the Outbox.'
-                    : a._emailResult.recorded ? 'TEST: the candidate’s email was recorded in the Outbox, not sent.'
+                  {a._emailResult.redirected ? 'Email redirected'
+                    : a._emailResult.recorded ? 'Email recorded'
                     : a._emailResult.sent ? 'Candidate email delivered to Gmail for sending.' : 'Candidate email NOT sent — ' + (a._emailResult.reason || 'unknown error') + '.'}
                 </div>
               )}
@@ -871,7 +871,7 @@ function Applicants({ me, access, paychexOn, flash, openApplicantId, onOpenedApp
     try {
       const data = await pdApi('/api/applicants', { method: 'POST', body: { ...next, _offerAction: 'submit' } });
       const n = data.notify;
-      if (flash) flash(n && (n.redirected || n.recorded) ? 'Sent to ' + offerApprover().name + ' for approval — TEST: the Chat post was held back, see the Outbox'
+      if (flash) flash(n && (n.redirected || n.recorded) ? 'Sent to ' + offerApprover().name + ' for approval · Test mode'
         : n && n.gchat ? 'Sent to ' + offerApprover().name + ' for approval — onboarding team notified in Chat' : 'Sent to ' + offerApprover().name + ' for approval');
     } catch (e) {
       setList(cur => cur.map(x => x.id === r.id ? { ...x, offer: r.offer } : x));
@@ -896,15 +896,15 @@ function Applicants({ me, access, paychexOn, flash, openApplicantId, onOpenedApp
       // a test site holds messages back from real people (see the Outbox page)
       const held = (x) => !!(x && (x.redirected || x.recorded));
       const base = held(n) ? 'Offer approved.' : n && n.gchat ? 'Offer approved — onboarding team notified in Chat.' : 'Offer approved.';
-      const emailNote = em && em.redirected ? ' TEST: the candidate’s email went to the test inbox, not to the candidate.'
-        : em && em.recorded ? ' TEST: the candidate’s email was recorded in the Outbox, not sent.'
+      const emailNote = em && em.redirected ? ' Email: redirected.'
+        : em && em.recorded ? ' Email: recorded.'
         : em && em.sent ? ' Emailed to the candidate to review & sign.'
         : em && em.reason === 'not configured' ? ' Candidate email not sent — email sending isn’t set up yet.'
         : em && em.reason === 'applicant has no email on file' ? ' Candidate email not sent — no email address on file for them.'
         : em ? ' Candidate email failed to send (' + em.reason + ').' : '';
       const tx = data.textResult;
-      const textNote = tx && tx.redirected ? ' TEST: their text went to the test phones.'
-        : tx && tx.recorded ? ' TEST: their text was recorded in the Outbox, not sent.'
+      const textNote = tx && tx.redirected ? ' Text: redirected.'
+        : tx && tx.recorded ? ' Text: recorded.'
         : tx && tx.sent ? ' Texted to them as well.'
         : tx && tx.reason === 'not configured' ? ' No text sent — text messages aren’t set up yet.'
         : tx && tx.reason === 'no mobile number on file' ? ' No text sent — no mobile number on file for them.'

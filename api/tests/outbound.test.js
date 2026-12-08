@@ -86,8 +86,8 @@ test('Redirect with no test phone or Chat space set: nothing is sent anywhere, a
     const { ep } = await publish();
     assert.equal(ep.net.length, 0);
     const box = outbox(ep);
-    assert.equal(box.find(b => b.channel === 'text').reason, 'no test mobile number is set');
-    assert.equal(box.find(b => b.channel === 'chat').reason, 'no test Chat space is set');
+    assert.equal(box.find(b => b.channel === 'text').reason, 'No test number');
+    assert.equal(box.find(b => b.channel === 'chat').reason, 'No test Chat space');
     assert.ok(box.filter(b => b.channel !== 'notice').every(b => b.outcome === 'recorded'));
   }));
 

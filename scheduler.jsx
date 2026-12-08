@@ -348,7 +348,7 @@ function Scheduler({ me, access, onBack }) {
           if (n && !n.simulated && !n.test) { if (n.gchat) parts.push('Google Chat'); if (n.sms) parts.push(`${n.sms} text${n.sms === 1 ? '' : 's'}`); }
           const who = res.notified === 0 ? 'nobody to notify'
             : `${res.notified} ${res.notified === 1 ? 'person' : 'people'} notified${res.mode === 'updates' ? ' (changes only)' : ''}`;
-          notes.push({ m: `${office} week published — ${who}${parts.length ? ' via ' + parts.join(' + ') : ''}.${n && n.test ? ' TEST: texts, Chat and notices were held back from staff. See the Outbox.' : ''}`, ok: true });
+          notes.push({ m: `${office} week published — ${who}${parts.length ? ' via ' + parts.join(' + ') : ''}.${n && n.test ? ' Test mode.' : ''}`, ok: true });
         } catch (e) { notes.push({ m: office + ' publish failed: ' + e.message, ok: false }); }
       }
       /* write the held repeat copies into their future weeks (saved, not published —

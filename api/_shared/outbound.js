@@ -122,9 +122,9 @@ async function sendEmail({ to, cc, subject, html, fromName, why }) {
   const entry = { channel: 'email', why: why || '', intended: [to, ...ccList.map(a => 'cc ' + a)], subject, body: html };
   const targets = m === 'redirect' ? (await testTargets()).emails : [];
   if (!targets.length) {
-    const reason = m === 'record' ? 'Record Only' : 'no test email address is set';
+    const reason = m === 'record' ? 'Record Only' : 'No test email';
     await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
-    return { sent: false, recorded: true, reason: 'recorded in the Outbox, not sent (' + reason + ')' };
+    return { sent: false, recorded: true, reason };
   }
   const banner = `<p style="padding:10px 14px;background:#fff4d6;border:1px solid #e2c36b;border-radius:6px;font-size:13px;"><b>TEST</b> — this would have gone to ${escapeHtml(to)}${ccList.length ? ', with a copy to ' + escapeHtml(people(ccList)) : ''}.</p>`;
   const r = await email.sendEmail({ to: targets.join(', '), subject: '[TEST] ' + subject, html: banner + html, fromName });
@@ -153,7 +153,7 @@ async function sendTexts({ recipients, body, why }) {
   const entry = { channel: 'text', why: why || '', intended, subject: '', body };
   const targets = m === 'redirect' ? (await testTargets()).phones : [];
   if (!targets.length) {
-    const reason = m === 'record' ? 'Record Only' : 'no test mobile number is set';
+    const reason = m === 'record' ? 'Record Only' : 'No test number';
     await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
     return { ...out, recorded: true, reason };
   }
@@ -173,7 +173,7 @@ async function sendText({ to, name, body, why }) {
   if (!sms.normPhone(to)) return { sent: false, reason: 'no mobile number on file' };
   const r = await sendTexts({ recipients: [{ to, name }], body, why });
   if (r.redirected) return { sent: true, redirected: true, sentTo: r.sentTo };
-  if (r.recorded) return { sent: false, recorded: true, reason: r.reason ? 'recorded in the Outbox, not sent (' + r.reason + ')' : 'recorded in the Outbox, not sent' };
+  if (r.recorded) return { sent: false, recorded: true, reason: r.reason || 'Recorded' };
   return { sent: false, reason: 'not sent' };
 }
 
@@ -210,9 +210,9 @@ async function postChat(space, text, { why } = {}) {
   const entry = { channel: 'chat', why: why || '', intended: [`${def.label} space${real ? '' : ' (no address set yet)'}`], subject: '', body: text };
   const target = m === 'redirect' ? (await testTargets()).chat : '';
   if (!target) {
-    const reason = m === 'record' ? 'Record Only' : 'no test Chat space is set';
+    const reason = m === 'record' ? 'Record Only' : 'No test Chat space';
     await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
-    return { posted: false, recorded: true, skipped: 'recorded in the Outbox, not posted (' + reason + ')' };
+    return { posted: false, recorded: true, skipped: reason };
   }
   const r = await post(target, `🧪 *TEST* — this would have been posted in the ${def.label} space:\n${text}`);
   await record({ ...entry, outcome: r.posted ? 'redirected' : 'recorded', reason: r.posted ? '' : r.error, sentTo: r.posted ? ['the test Chat space'] : [] });
@@ -228,7 +228,7 @@ async function noticeRoute(toEmail, toName) {
   if (m === 'record') return { deliverTo: [], label: '', recorded: true, reason: 'Record Only' };
   const testers = (await testTargets()).emails;
   if (testers.includes(to)) return { deliverTo: [to], label: '' };          // already a tester: theirs as written
-  if (!testers.length) return { deliverTo: [], label: '', recorded: true, reason: 'no test email address is set' };
+  if (!testers.length) return { deliverTo: [], label: '', recorded: true, reason: 'No test email' };
   return { deliverTo: testers, label: `[TEST for ${toName || to}] `, redirected: true };
 }
 const recordNotice = ({ to, toName, title, body, route, why }) => record({
