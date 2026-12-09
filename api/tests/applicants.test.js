@@ -13,7 +13,7 @@ const stored = () => [
   { id: 'c1', office: 'Manorville', name: 'Cal Cand', role: 'Hygienist', stage: 'offer', offer: { status: 'draft', role: 'Hygienist', payType: 'Hourly', pay: '$41.50' }, workingInterview: { status: 'scheduled', hours: '4', rate: '$38.00' } },
   { id: 'c2', office: 'Totowa', name: 'Tia Cand', role: 'Assistant', stage: 'applied' },
 ];
-const as = (email, docs = stored()) => loadEndpoint('applicants', { identity: { email }, employees, support,
+const as = (email, docs = stored()) => loadEndpoint('applicants', { identity: { email }, employees, support, optIns: ['+16315550123'],
   cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/applicants') ? { status: 200, body: { Documents: docs } } : undefined) });
 const saved = (ep) => ep.calls.find(c => c.verb === 'POST' && c.resId.endsWith('/applicants'));
 const c1 = (patch = {}) => ({ ...stored()[0], ...patch });
@@ -237,9 +237,11 @@ const withTexts = (fn) => async () => {
   try { await fn(); } finally { for (const k of ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM']) delete process.env[k]; }
 };
 const texts = (ep) => ep.net.filter(c => c.hostname === 'api.twilio.com').map(c => Object.fromEntries(new URLSearchParams(c.body)));
+/* the offer email goes out, so the text that says "we also emailed it to you" may follow */
+const emailGoes = () => { require(require('path').join(__dirname, '..', '_shared', 'email.js')).sendEmail = async () => ({ sent: true }); };
 test('approving texts the candidate the same signing link, with no pay in the text', withTexts(async () => {
-  const ep = as(hal.workEmail);
-  const r = await approve(ep, { phone: '(631) 555-0123' });
+  const ep = as(hal.workEmail); emailGoes();
+  const r = await approve(ep, { email: 'cal@example.com', phone: '(631) 555-0123' });
   assert.equal(r.status, 200); assert.deepEqual(r.body.textResult, { sent: true });
   const t = texts(ep);
   assert.equal(t.length, 1); assert.equal(t[0].To, '+16315550123');
@@ -248,14 +250,14 @@ test('approving texts the candidate the same signing link, with no pay in the te
   assert.equal(t[0].Body.includes('41.50'), false);
 }));
 test('with no text settings, the offer still goes out and the answer says no text was sent', async () => {
-  const ep = as(hal.workEmail);
-  const r = await approve(ep, { phone: '(631) 555-0123' });
+  const ep = as(hal.workEmail); emailGoes();
+  const r = await approve(ep, { email: 'cal@example.com', phone: '(631) 555-0123' });
   assert.equal(r.status, 200); assert.deepEqual(r.body.textResult, { sent: false, reason: 'not configured' });
   assert.equal(texts(ep).length, 0);
 });
 test('a candidate with no mobile number gets no text, and the answer says why', withTexts(async () => {
-  const ep = as(hal.workEmail);
-  const r = await approve(ep);
+  const ep = as(hal.workEmail); emailGoes();
+  const r = await approve(ep, { email: 'cal@example.com' });
   assert.deepEqual(r.body.textResult, { sent: false, reason: 'no mobile number on file' });
 }));
 

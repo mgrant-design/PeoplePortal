@@ -52,4 +52,39 @@ async function sendSms({ to, body }) {
   } catch (e) { return { sent: false, reason: e.message }; }
 }
 
-module.exports = { sendSms, smsConfigured, normPhone };
+/* GET a JSON answer from the text service → the parsed body, or null on any failure */
+function getJson(url, headers) {
+  return new Promise((resolve) => {
+    const u = new URL(url);
+    const rq = https.request({ hostname: u.hostname, path: u.pathname + u.search, method: 'GET', headers }, (res) => {
+      let raw = '';
+      res.on('data', (d) => { raw += d; });
+      res.on('end', () => { try { resolve(res.statusCode === 200 ? JSON.parse(raw) : null); } catch (e) { resolve(null); } });
+    });
+    rq.on('error', () => resolve(null));
+    rq.setTimeout(8000, () => rq.destroy(new Error('timeout')));
+    rq.end();
+  });
+}
+
+/* Where the portal's registration stands with the text service ('VERIFIED' once approved,
+   'IN_PROGRESS' while it is reviewed, 'FAILED' if it is turned down), asked of the service
+   itself, so nothing has to be switched on by hand the day it is approved. Until then the
+   carriers block every text from the number. The answer is kept for five minutes while
+   waiting and six hours once approved. '' when the service could not be asked. */
+let registration = { at: 0, status: '' };
+async function registrationStatus() {
+  const { sid, login } = settings();
+  const service = process.env.TWILIO_MESSAGING_SERVICE_SID || '';
+  if (!(sid && login && service)) return '';
+  if (Date.now() - registration.at < (registration.status === 'VERIFIED' ? 6 * 60 : 5) * 60 * 1000) return registration.status;
+  const body = await getJson(`https://messaging.twilio.com/v1/Services/${encodeURIComponent(service)}/Compliance/Usa2p`, { Authorization: 'Basic ' + Buffer.from(login).toString('base64') });
+  if (!body || !Array.isArray(body.compliance)) return '';
+  const all = body.compliance.map(c => String((c && c.campaign_status) || ''));
+  registration = { at: Date.now(), status: all.includes('VERIFIED') ? 'VERIFIED' : (all[0] || 'NONE') };
+  return registration.status;
+}
+/* approved? A failed check counts as not approved, which can only make the portal send less. */
+const approved = async () => (await registrationStatus()) === 'VERIFIED';
+
+module.exports = { sendSms, smsConfigured, approved, registrationStatus, normPhone };

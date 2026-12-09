@@ -30,7 +30,34 @@ function usPhone(p) {
 const idFor = (phone) => 'txt-' + phone.replace(/[^\d]/g, '');
 const recent = (times, now) => (times || []).filter(t => now - Date.parse(t) < DAY);
 
-const listOptIns = async () => (await db.listAll(NOTICES, { partitionKey: OPTIN_KEY })).filter(d => d.kind === 'text-optin').map(db.strip);
+const listAnswers = async () => (await db.listAll(NOTICES, { partitionKey: OPTIN_KEY })).map(db.strip);
+const listOptIns = async () => (await listAnswers()).filter(d => d.kind === 'text-optin');
+
+/* ---- an employee's answer in the portal's pop-up ----
+   One record per employee: { id: 'emp-' + email, kind: 'text-pref', email, answer: 'yes' | 'no',
+   at, phone }. A yes also records the number above, like every other yes. A no is asked
+   again after ASK_AGAIN_MONTHS. */
+const ASK_AGAIN_MONTHS = 2;
+const prefId = (email) => 'emp-' + String(email || '').toLowerCase();
+async function prefOf(email) {
+  const id = prefId(email);
+  return (await listAnswers()).find(d => d.kind === 'text-pref' && d.id === id) || null;
+}
+/* is it time to ask this person? never answered, or said no ASK_AGAIN_MONTHS ago or more */
+function dueToAsk(pref, now = Date.now()) {
+  if (!pref) return true;
+  if (pref.answer !== 'no') return false;
+  const again = new Date(pref.at); again.setMonth(again.getMonth() + ASK_AGAIN_MONTHS);
+  return now >= again.getTime();
+}
+/* → true when saved */
+async function savePref(email, answer, phone, now = Date.now()) {
+  const doc = { id: prefId(email), kind: 'text-pref', toEmail: OPTIN_KEY, email: String(email || '').toLowerCase(), answer, at: new Date(now).toISOString(), phone: answer === 'yes' ? usPhone(phone) : '' };
+  try {
+    const r = await db.cosmos({ verb: 'POST', resId: NOTICES, path: `/${NOTICES}/docs`, body: doc, partitionKey: OPTIN_KEY, upsert: true });
+    return r.status === 200 || r.status === 201;
+  } catch (e) { return false; }
+}
 
 /* has this number said yes? (for the code that sends texts) */
 async function optedIn(phone) {
@@ -65,4 +92,4 @@ async function recordYes(phone, source, now = Date.now()) {
   return { saved: true, phone: p, sendConfirmation };
 }
 
-module.exports = { usPhone, optedIn, recordYes, listOptIns, CONFIRM_TEXT, OPTIN_KEY, PER_NUMBER_A_DAY, ALL_NUMBERS_A_DAY };
+module.exports = { usPhone, optedIn, recordYes, listOptIns, listAnswers, prefOf, dueToAsk, savePref, ASK_AGAIN_MONTHS, CONFIRM_TEXT, OPTIN_KEY, PER_NUMBER_A_DAY, ALL_NUMBERS_A_DAY };

@@ -177,8 +177,29 @@ async function loadRoster() {
   return data;
 }
 
+/* A link in a text message opens the portal on the page it is about: /schedule on the
+   Schedule page, /requests on the panel that lists the person's requests. The address goes
+   back to the portal's own once it is read, and the page is remembered through sign-in.
+   (api/_shared/texts.js writes these links.) */
+let pdLinkPage = (() => {
+  const m = /^\/(schedule|requests)\/?$/.exec(location.pathname);
+  let page = m ? m[1] : null;
+  try {
+    if (page) { sessionStorage.setItem('pd_link_page', page); history.replaceState(null, '', '/'); }
+    else page = sessionStorage.getItem('pd_link_page');
+  } catch (e) {}
+  return page === 'schedule' || page === 'requests' ? page : null;
+})();
+/* the page a text's link asked for, handed out once */
+function takeLinkPage() {
+  const page = pdLinkPage; pdLinkPage = null;
+  try { sessionStorage.removeItem('pd_link_page'); } catch (e) {}
+  return page;
+}
+
 function Portal({ me, access, realAccess, viewOverride, setViewOverride, onLogout, t, setTweak }) {
-  const [view, setView] = useState('dashboard');
+  const [linkPage] = useState(takeLinkPage);
+  const [view, setView] = useState(linkPage === 'schedule' ? 'scheduler' : 'dashboard');
   const [selectedEmp, setSelectedEmp] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileGroup, setMobileGroup] = useState(null);
@@ -216,6 +237,11 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, onLogou
     } catch (e) {}
   }, [me]);
   const [notifOpen, setNotifOpen] = useState(false);
+  // after sign-in, ask about notifications by text when it is time to (the server decides)
+  useEffect(() => {
+    if (typeof pdApi !== 'function' || !window.PD_TEXT_POPUP) return;
+    pdApi('/api/textprefs').then(r => { if (r && r.ask) window.PD_TEXT_POPUP.open({ mobile: r.mobile }); }).catch(() => {});
+  }, []);
   const [openApplicantId, setOpenApplicantId] = useState(null);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [viewSwitchOpen, setViewSwitchOpen] = useState(false);
@@ -228,6 +254,8 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, onLogou
     (window.__PD_MODULES_ALL_READY || Promise.resolve()).then(() => { if (live) { window.__PD_ALL_DONE = true; setModulesAllReady(true); } });
     return () => { live = false; };
   }, []);
+  // a text's link to the person's requests opens the panel that lists them, once that panel has loaded
+  useEffect(() => { if (modulesAllReady && linkPage === 'requests') setNotifOpen(true); }, [modulesAllReady]);
   // Only a real admin may preview other access levels (independent of any active preview,
   // so you can always switch back). Long-press the user chip to open the switcher.
   const canSwitchView = !!(realAccess && realAccess.caps && realAccess.caps.manageUsers);

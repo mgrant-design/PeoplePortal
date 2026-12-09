@@ -46,4 +46,28 @@ async function putWeek(doc, etag, by) {
   return db.strip(r.body);
 }
 
-module.exports = { cleanShift, getWeekRaw, putWeek, SCHEDULES };
+/* What each person was last told about a week: stored on the week at publish as
+   `pubShifts` { shift id: { empId, date, start, end } }. */
+const told = (s) => ({ empId: s.empId, date: s.date, start: s.start, end: s.end });
+const toldShifts = (shifts) => Object.fromEntries((shifts || []).filter(s => s.empId).map(s => [s.id, told(s)]));
+
+/* What changed for each person since they were last told: empId → { added, removed, moved }.
+   `moved` is a shift still theirs with a new day or time; a shift handed to someone else is
+   removed for one person and added for the other. */
+function weekChanges(pubShifts, shifts) {
+  const out = new Map();
+  const put = (empId, kind, s) => { if (!out.has(empId)) out.set(empId, { added: [], removed: [], moved: [] }); out.get(empId)[kind].push(s); };
+  const now = new Map((shifts || []).filter(s => s.empId).map(s => [s.id, s]));
+  now.forEach((s, id) => {
+    const was = pubShifts[id];
+    if (!was) put(s.empId, 'added', s);
+    else if (was.empId !== s.empId) { put(s.empId, 'added', s); put(was.empId, 'removed', was); }
+    else if (was.date !== s.date || was.start !== s.start || was.end !== s.end) put(s.empId, 'moved', s);
+  });
+  Object.keys(pubShifts).forEach(id => { if (!now.has(id)) put(pubShifts[id].empId, 'removed', pubShifts[id]); });
+  return out;
+}
+/* the one shift a "shift changed" text is about: the only thing that changed for the person */
+const onlyMove = (c) => (c && c.moved.length === 1 && !c.added.length && !c.removed.length ? c.moved[0] : null);
+
+module.exports = { cleanShift, getWeekRaw, putWeek, toldShifts, weekChanges, onlyMove, SCHEDULES };
