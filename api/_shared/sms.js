@@ -1,5 +1,8 @@
 /* api/_shared/sms.js — text messages through the text service, using the settings
-   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM. With none set, nothing is sent. */
+   TWILIO_ACCOUNT_SID and TWILIO_FROM, plus a sign-in: the portal's own key
+   (TWILIO_API_KEY_SID and TWILIO_API_KEY_SECRET), or else the account's main token
+   (TWILIO_AUTH_TOKEN). The key is used when both are set, because it can be switched off
+   without touching anything else on the account. With no sign-in set, nothing is sent. */
 
 const https = require('https');
 
@@ -14,8 +17,15 @@ function normPhone(p) {
   return '';
 }
 
-const settings = () => ({ sid: process.env.TWILIO_ACCOUNT_SID || '', tok: process.env.TWILIO_AUTH_TOKEN || '', from: process.env.TWILIO_FROM || '' });
-const smsConfigured = () => { const s = settings(); return !!(s.sid && s.tok && s.from); };
+/* login is "name:password" for the text service: the key and its secret, else the account and its token */
+const settings = () => {
+  const e = process.env;
+  const sid = e.TWILIO_ACCOUNT_SID || '';
+  const login = (e.TWILIO_API_KEY_SID && e.TWILIO_API_KEY_SECRET) ? `${e.TWILIO_API_KEY_SID}:${e.TWILIO_API_KEY_SECRET}`
+    : (e.TWILIO_AUTH_TOKEN ? `${sid}:${e.TWILIO_AUTH_TOKEN}` : '');
+  return { sid, login, from: e.TWILIO_FROM || '' };
+};
+const smsConfigured = () => { const s = settings(); return !!(s.sid && s.login && s.from); };
 
 function post(url, headers, body) {
   return new Promise((resolve, reject) => {
@@ -30,13 +40,13 @@ function post(url, headers, body) {
 
 /* → { sent: true } or { sent: false, reason }. Never throws. */
 async function sendSms({ to, body }) {
-  const { sid, tok, from } = settings();
-  if (!(sid && tok && from)) return { sent: false, reason: 'not configured' };
+  const { sid, login, from } = settings();
+  if (!(sid && login && from)) return { sent: false, reason: 'not configured' };
   const phone = normPhone(to);
   if (!phone) return { sent: false, reason: 'no mobile number on file' };
   try {
     const status = await post(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`,
-      { Authorization: 'Basic ' + Buffer.from(`${sid}:${tok}`).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
+      { Authorization: 'Basic ' + Buffer.from(login).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
       new URLSearchParams({ To: phone, From: from, Body: String(body || '') }).toString());
     return status >= 200 && status < 300 ? { sent: true } : { sent: false, reason: 'the text service answered ' + status };
   } catch (e) { return { sent: false, reason: e.message }; }
