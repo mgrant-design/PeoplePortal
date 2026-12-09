@@ -46,13 +46,13 @@ test('with no setting, or one that is misspelled, the portal redirects; only "li
 /* ---- publishing a schedule ---- */
 const weeks = [{ id: '2026-11-02__Manorville', office: 'Manorville', weekKey: '2026-11-02', published: true, shifts: [{ id: 's1', empId: 'e1', date: '2026-11-03', start: '08:00', end: '16:00' }] }];
 const publish = async () => {
-  const ep = loadEndpoint('schedule', { identity: { email: sam.workEmail }, employees: [sam, eli], support: { users: [], managers: [] },
+  const ep = loadEndpoint('schedule', { identity: { email: sam.workEmail }, employees: [sam, eli], support: { users: [], managers: [] }, optIns: ['+16315550199'],
     cosmos: async (c) => {
       if (c.verb === 'GET' && c.resId.endsWith('/schedules')) return { status: 200, body: { Documents: weeks } };
       if (c.verb === 'GET' && c.resId.includes('/schedules/docs/')) return { status: 200, body: weeks[0] };
       return undefined;
     } });
-  const r = await ep.call({ method: 'POST', body: { action: 'publish', office: 'Manorville', weekKey: '2026-11-02' } });
+  const r = await ep.call({ method: 'POST', headers: { host: 'portal.test' }, body: { action: 'publish', office: 'Manorville', weekKey: '2026-11-02' } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   return { ep, r };
 };
@@ -62,7 +62,7 @@ test('Redirect: publishing texts only the test phones, names who it was for, and
     const { ep, r } = await publish();
     const t = texts(ep);
     assert.deepEqual(t.map(x => x.To), ['+16315550001', '+16315550002']);
-    assert.ok(t.every(x => x.Body.startsWith('[TEST for Eli Emp (+16315550199)] Your Manorville schedule')));
+    assert.ok(t.every(x => x.Body.startsWith('[TEST for Eli Emp (+16315550199)] Your Pure Dental schedule for the week of Nov 2 is published. View your shifts: https://portal.test/schedule')));
     assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
     assert.match(JSON.parse(chats(ep)[0].body).text, /TEST.*would have been posted in the Schedule space[\s\S]*Schedule published/);
     assert.equal(r.body.notify.test, true);
@@ -114,14 +114,14 @@ test('Live: publishing texts the employee, posts to the real Chat space, and wri
 
 test('a failed Outbox write never turns a redirected message into a real one',
   withSettings({ NOTIFY_MODE: 'redirect', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
-    const ep = loadEndpoint('schedule', { identity: { email: sam.workEmail }, employees: [sam, eli], support: { users: [], managers: [] },
+    const ep = loadEndpoint('schedule', { identity: { email: sam.workEmail }, employees: [sam, eli], support: { users: [], managers: [] }, optIns: ['+16315550199'],
       cosmos: async (c) => {
         if (c.verb === 'POST' && c.body && c.body.kind === 'outbox') return { status: 500, body: {} };
         if (c.verb === 'GET' && c.resId.endsWith('/schedules')) return { status: 200, body: { Documents: weeks } };
         if (c.verb === 'GET' && c.resId.includes('/schedules/docs/')) return { status: 200, body: weeks[0] };
         return undefined;
       } });
-    const r = await ep.call({ method: 'POST', body: { action: 'publish', office: 'Manorville', weekKey: '2026-11-02' } });
+    const r = await ep.call({ method: 'POST', headers: { host: 'portal.test' }, body: { action: 'publish', office: 'Manorville', weekKey: '2026-11-02' } });
     assert.equal(r.status, 200);
     assert.deepEqual(texts(ep).map(x => x.To), ['+16315550001', '+16315550002']);
     assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
@@ -131,7 +131,7 @@ test('a failed Outbox write never turns a redirected message into a real one',
 const candidate = () => ({ id: 'c1', office: 'Manorville', name: 'Cal Cand', role: 'Hygienist', stage: 'offer', email: 'cal@example.com', phone: '(631) 555-0123', requestedByEmail: 'sam@puredental.com',
   offer: { status: 'draft', role: 'Hygienist', payType: 'Hourly', pay: '$41.50' } });
 const approveOffer = async () => {
-  const ep = loadEndpoint('applicants', { identity: { email: hal.workEmail }, employees: [hal, sam, ada], support,
+  const ep = loadEndpoint('applicants', { identity: { email: hal.workEmail }, employees: [hal, sam, ada], support, optIns: ['+16315550123'],
     cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/applicants') ? { status: 200, body: { Documents: [candidate()] } } : undefined) });
   const emails = fakeGmail();
   const r = await ep.call({ method: 'POST', headers: { host: 'portal.test' }, body: { ...candidate(), _offerAction: 'approve', offer: { ...candidate().offer, status: 'sent' } } });
@@ -148,7 +148,7 @@ test('Redirect: the candidate\'s offer email and text go to the testers, with th
     assert.match(emails[0].html, /TEST<\/b> — this would have gone to cal@example\.com, with a copy to sam@puredental\.com/);
     assert.deepEqual(r.body.emailResult, { sent: true, redirected: true, sentTo: DEVS });
     assert.deepEqual(texts(ep).map(x => x.To), ['+16315550001', '+16315550002']);
-    assert.ok(texts(ep)[0].Body.startsWith('[TEST for Cal Cand ((631) 555-0123)] Pure Dental: your offer'));
+    assert.ok(texts(ep)[0].Body.startsWith('[TEST for Cal Cand (+16315550123)] Your offer from Pure Dental for the Hygienist position is ready, and we also emailed it to you. Review it here: https://portal.test/offersign.html?id=c1&token='));
     assert.equal(r.body.textResult.redirected, true);
     assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
     assert.deepEqual(outbox(ep).map(b => b.channel).sort(), ['chat', 'email', 'text']);
@@ -247,14 +247,14 @@ test('saving phones alone keeps the saved Chat link', async () => {
 });
 test('the saved test addresses are where a redirected publish goes, ahead of the settings',
   withSettings({ NOTIFY_MODE: 'redirect', ...TWILIO, ...TEST_PHONES, ...TEST_CHAT }, async () => {
-    const ep = loadEndpoint('schedule', { identity: { email: sam.workEmail }, employees: [sam, eli], support: { users: [], managers: [] },
+    const ep = loadEndpoint('schedule', { identity: { email: sam.workEmail }, employees: [sam, eli], support: { users: [], managers: [] }, optIns: ['+16315550199'],
       cosmos: async (c) => {
         if (c.verb === 'GET' && c.resId.endsWith('/appState/docs/outbound-test')) return { status: 200, body: { id: 'outbound-test', type: 'outbound-test', emails: [], phones: ['+16315550777'], chat: 'https://savedchat.test/space' } };
         if (c.verb === 'GET' && c.resId.endsWith('/schedules')) return { status: 200, body: { Documents: weeks } };
         if (c.verb === 'GET' && c.resId.includes('/schedules/docs/')) return { status: 200, body: weeks[0] };
         return undefined;
       } });
-    const r = await ep.call({ method: 'POST', body: { action: 'publish', office: 'Manorville', weekKey: '2026-11-02' } });
+    const r = await ep.call({ method: 'POST', headers: { host: 'portal.test' }, body: { action: 'publish', office: 'Manorville', weekKey: '2026-11-02' } });
     assert.equal(r.status, 200);
     assert.deepEqual(texts(ep).map(x => x.To), ['+16315550777']);
     assert.deepEqual(chats(ep).map(c => c.hostname), ['savedchat.test']);

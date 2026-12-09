@@ -30,6 +30,7 @@ const weeks = require('../_shared/weeks');
 const { cleanShift } = weeks;
 const outbound = require('../_shared/outbound');
 const { normPhone } = outbound;
+const texts = require('../_shared/texts');
 
 const SCHEDULES = collPath('schedules');
 
@@ -37,9 +38,10 @@ const officeOf = e => e.loc || e.location || 'Unassigned';
 const nameOf = e => e.name || `${e.first || ''} ${e.last || ''}`.trim();
 
 /* ---- publish notifications: Google Chat and a text to each person, both through the
-   checkpoint in _shared/outbound.js. recipients are [{ to, name }]. `simulated` means
-   nothing was sent, redirected or recorded. ---- */
-async function sendPublishNotifications({ office, weekKey, publishedBy, shiftCount, hours, recipients }) {
+   checkpoint in _shared/outbound.js. `published` are the people told their week is
+   published and `moved` the people with one shift at a new day or time, each [{ to, name }]
+   (moved also carries the shift). `simulated` means nothing was sent, redirected or recorded. ---- */
+async function sendPublishNotifications({ office, weekKey, publishedBy, shiftCount, hours, published, moved, link }) {
   const summary = { gchat: false, sms: 0, simulated: true, errors: [] };
   const live = outbound.mode() === 'live';
   const human = `${office} — week of ${weekKey}: ${shiftCount} shift${shiftCount === 1 ? '' : 's'} (${hours} hrs) published by ${publishedBy}. View it under Schedule.`;
@@ -50,13 +52,16 @@ async function sendPublishNotifications({ office, weekKey, publishedBy, shiftCou
     if (r.error) summary.errors.push(r.error);
     if (r.redirected || r.recorded) summary.test = true;
   }
-  if ((!live || outbound.textConfigured()) && Array.isArray(recipients) && recipients.length) {
-    const r = await outbound.sendTexts({ recipients, body: `Your ${office} schedule for the week of ${weekKey} is published. Open the portal → Schedule.`, why: 'Schedule published' });
+  if (!(published.length || moved.length) || !(!live || outbound.textConfigured())) return summary;
+  if (!link) { summary.errors.push('no site address'); return summary; }   // the link in the text would not open
+  const count = (r) => {
     summary.simulated = false;
-    summary.sms = r.sent;
+    summary.sms += r.sent;
     summary.errors.push(...r.errors);
     if (r.redirected || r.recorded) summary.test = true;
-  }
+  };
+  if (published.length) count(await outbound.sendTexts({ recipients: published, body: texts.schedulePublished({ weekKey, link }), why: 'Schedule published' }));
+  for (const m of moved) count(await outbound.sendTexts({ recipients: [{ to: m.to, name: m.name, email: m.email }], body: texts.shiftChanged({ ...m.shift, office, link }), why: 'Shift changed' }));
   return summary;
 }
 
@@ -204,11 +209,16 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const onlyUpdates = String(input.notify || 'all') === 'updates';
     const before = new Set(doc.pubEmpIds || []);
     const nowIds = new Set((doc.shifts || []).filter(s => s.empId).map(s => s.empId));
-    const changedIds = new Set();
-    (doc.shifts || []).forEach(s => { if (s.empId && !s.pub) changedIds.add(s.empId); });
-    before.forEach(id => { if (!nowIds.has(id)) changedIds.add(id); });
+    /* A week that stored what each person was last told (pubShifts) is compared with that,
+       shift by shift. A week published before that was stored falls back to the stamps. */
+    const changes = doc.pubShifts ? weeks.weekChanges(doc.pubShifts, doc.shifts) : null;
+    const changedIds = new Set(changes ? changes.keys() : []);
+    if (!changes) {
+      (doc.shifts || []).forEach(s => { if (s.empId && !s.pub) changedIds.add(s.empId); });
+      before.forEach(id => { if (!nowIds.has(id)) changedIds.add(id); });
+    }
 
-    const saved = await putWeek({ ...doc, shifts: (doc.shifts || []).map(s => ({ ...s, pub: true })), published: true, pubEmpIds: [...nowIds], publishedBy: identity.email, publishedAt: new Date().toISOString() }, rawWeek._etag);
+    const saved = await putWeek({ ...doc, shifts: (doc.shifts || []).map(s => ({ ...s, pub: true })), published: true, pubEmpIds: [...nowIds], pubShifts: weeks.toldShifts(doc.shifts), publishedBy: identity.email, publishedAt: new Date().toISOString() }, rawWeek._etag);
     if (!saved) return send(409, { error: 'The week changed just now. Review it and publish again.' });
     const shifts = saved.shifts || [];
     const ids = onlyUpdates ? changedIds : new Set(shifts.filter(s => s.empId).map(s => s.empId));
@@ -220,10 +230,17 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     /* filter the roster, not the shift list — someone whose only shift was deleted has
        no shift to filter by, and they are exactly who needs telling */
     const scheduled = employees.filter(e => ids.has(e.id));
-    const recipients = scheduled.map(e => ({ to: normPhone(e.mobile || e.personalPhone || e.phone || e.cell), name: nameOf(e) })).filter(r => r.to);
+    /* One text per person. With "Publish updates", a person whose only change is one shift
+       at a new day or time gets the shift-changed text; everyone else gets the published one. */
+    const published = [], moved = [];
+    scheduled.forEach(e => {
+      const who = { to: normPhone(texts.mobileOf(e)), name: nameOf(e), email: (e.workEmail || '').toLowerCase() };
+      const shift = onlyUpdates && changes ? weeks.onlyMove(changes.get(e.id)) : null;
+      if (shift) moved.push({ ...who, shift }); else published.push(who);
+    });
     let notify = { gchat: false, sms: 0, simulated: true, errors: [] };
     if (scheduled.length) {
-      try { notify = await sendPublishNotifications({ office, weekKey, publishedBy: identity.email, shiftCount: shifts.length, hours, recipients }); }
+      try { notify = await sendPublishNotifications({ office, weekKey, publishedBy: identity.email, shiftCount: shifts.length, hours, published, moved, link: texts.pageLink(req, 'schedule') }); }
       catch (e) { notify.errors = [e.message]; }
     }
     for (const e of scheduled) {

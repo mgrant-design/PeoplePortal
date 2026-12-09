@@ -32,13 +32,13 @@ test('publishing texts each scheduled person through the shared text file', asyn
   Object.assign(process.env, { TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'tok', TWILIO_FROM: '+15550000000' });
   try {
     const week = weeks[0];
-    const ep = loadEndpoint('schedule', { identity: { email: sam.workEmail }, employees: [sam, { ...eli, mobile: '631-555-0199' }], support: { users: [], managers: [] },
+    const ep = loadEndpoint('schedule', { identity: { email: sam.workEmail }, employees: [sam, { ...eli, mobile: '631-555-0199' }], support: { users: [], managers: [] }, optIns: ['+16315550199'],
       cosmos: async (c) => {
         if (c.verb === 'GET' && c.resId.endsWith('/schedules')) return { status: 200, body: { Documents: weeks } };
         if (c.verb === 'GET' && c.resId.includes('/schedules/docs/')) return { status: 200, body: week };
         return undefined;
       } });
-    const r = await ep.call({ method: 'POST', body: { action: 'publish', office: 'Manorville', weekKey: '2026-11-02' } });
+    const r = await ep.call({ method: 'POST', headers: { host: 'portal.test' }, body: { action: 'publish', office: 'Manorville', weekKey: '2026-11-02' } });
     assert.equal(r.status, 200);
     const sent = ep.net.filter(c => c.hostname === 'api.twilio.com').map(c => new URLSearchParams(c.body).get('To'));
     assert.deepEqual(sent, ['+16315550199']);

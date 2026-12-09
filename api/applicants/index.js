@@ -15,6 +15,8 @@ const { normLoc, isActive } = require('../_shared/access-rules');
 const { cosmos, listAll, strip, collPath } = require('../_shared/cosmos');
 const { logAudit } = require('../_shared/audit');
 const outbound = require('../_shared/outbound');
+const texts = require('../_shared/texts');
+const { siteOrigin } = texts;
 const { writeNotice } = require('../_shared/notices');
 const { hireSigned } = require('../_shared/hire');
 
@@ -80,21 +82,19 @@ async function notifyStageEvent(rec, prevRec) {
   }
 }
 
-/* Base URL for the candidate-facing offer link. Derived from the request rather than a
-   new env var — req.headers.host is the Static Web Apps front door, same for every env. */
-function siteOrigin(req) {
-  const host = (req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || '';
-  return process.env.PORTAL_URL || (host ? `https://${host}` : '');
-}
-
 /* the candidate's one-time page for reviewing and signing or declining the offer */
 function offerLink(rec, req) {
   return `${siteOrigin(req)}/offersign.html?id=${encodeURIComponent(rec.id)}&token=${encodeURIComponent(rec.offer.signToken)}`;
 }
 
-/* Text the candidate the same link. The text never carries pay. */
-function textOfferToCandidate(rec, req) {
-  return outbound.sendText({ to: rec.phone, name: rec.name, why: 'Offer sent to the candidate', body: `Pure Dental: your offer for the ${rec.offer.role || rec.role || 'position'} role is ready. Review and respond here: ${offerLink(rec, req)}` });
+/* Text the candidate the same link. The text never carries pay. It says the offer was also
+   emailed, so it goes only when the email went. */
+function textOfferToCandidate(rec, req, emailResult) {
+  if (!(emailResult && (emailResult.sent || emailResult.recorded))) return { sent: false, reason: 'the offer email was not sent' };
+  // the candidate's own answer on the sign-up page decides: a no sends nothing, a yes goes to the number they gave there
+  const ask = rec.textAsk || {};
+  if (ask.answer === 'no') return { sent: false, reason: 'not signed up for texts' };
+  return outbound.sendText({ to: (ask.answer === 'yes' && ask.phone) || rec.phone, name: rec.name, why: 'Offer sent to the candidate', body: texts.offerReady({ position: rec.offer.role || rec.role || 'open', link: offerLink(rec, req) }) });
 }
 
 /* Email the candidate a one-time link to review and sign/decline the offer themselves —
@@ -157,6 +157,33 @@ function withStoredLink(rec, stored) {
   if (so && so.signatureImage && offer.status === 'signed') offer.signatureImage = so.signatureImage;
   return { ...rec, offer };
 }
+/* Asking the candidate about texts (textAsk) is the server's: { pending } until they can be
+   asked, then { key, askedAt } once the link is emailed, then their answer, saved by
+   api/textsignup. A save from a browser never sets or changes it. */
+function withStoredTextAsk(rec, stored) {
+  const { textAsk: _fromBrowser, ...rest } = rec;
+  return stored && stored.textAsk ? { ...rest, textAsk: stored.textAsk } : rest;
+}
+/* the key in the candidate's link stays out of what browsers receive */
+function withoutTextKey(rec) {
+  if (!rec.textAsk || !rec.textAsk.key) return rec;
+  const { key, ...textAsk } = rec.textAsk;
+  return { ...rec, textAsk };
+}
+/* The email that asks a new applicant whether they want texts, with their own link to the
+   sign-up page. Their answer is theirs to give there; the email only asks. */
+function emailTextQuestion(rec, req) {
+  const link = `${siteOrigin(req)}/text-updates?id=${encodeURIComponent(rec.id)}&t=${encodeURIComponent(rec.textAsk.key)}`;
+  const firstName = (rec.name || '').split(' ')[0] || 'there';
+  const html = `
+    <p>Hi ${firstName},</p>
+    <p>Thank you for applying to Pure Dental.</p>
+    <p>Would you like to receive updates on your application via text?</p>
+    <p><a href="${link}" style="display:inline-block;padding:10px 18px;background:#3f82b4;color:#fff;border-radius:6px;text-decoration:none;font-weight:600;">Yes or no, answer here</a></p>
+    <p>Texts are optional. You do not have to sign up for them to apply.</p>
+    <p>Pure Dental</p>`;
+  return outbound.sendEmail({ to: rec.email, why: 'New applicant asked about texts', subject: 'Text updates on your Pure Dental application', html, fromName: 'Pure Dental' });
+}
 const LOCKED = ['sent', 'signed', 'declined'];
 /* the drawn signature stays in the database and is left out of what browsers receive */
 function withoutSignatureImage(rec) {
@@ -185,7 +212,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       // Never hand the candidate's self-service sign token to anyone browsing the pipeline —
       // it's effectively a bearer credential for accepting/declining that one offer.
       docs = docs.map(d => d.offer && d.offer.signToken ? { ...d, offer: { ...d.offer, signToken: undefined, signTokenExpires: undefined } } : d);
-      docs = docs.map(withoutSignatureImage);
+      docs = docs.map(withoutSignatureImage).map(withoutTextKey);
       if (!seesPay) docs = docs.map(withoutPay);
       // One audit entry per view request (not per record) — enough to answer "who looked
       // at the pool and when" without a write per row on every page load.
@@ -239,6 +266,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (!seesPay) doc = newHireSubmission ? withoutPayMarker(doc) : withStoredPay(doc, prevRec);
     if (draftPay) doc = { ...doc, offer: { ...doc.offer, pay: draftPay } };
     doc = withStoredLink(doc, prevRec);
+    doc = withStoredTextAsk(doc, prevRec);
 
     // Both offer-flow transitions (submit-for-approval, approve-and-send) are tagged by the
     // client with _offerAction so we know to fire the matching Chat message. Approve is further
@@ -297,8 +325,18 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (isApproveAction && rec.offer) {
       rec.offer = { ...rec.offer, signToken: crypto.randomBytes(24).toString('hex'), signTokenExpires: Date.now() + 14 * 24 * 60 * 60 * 1000 };
     }
+    // A new applicant is asked once, by email, whether they want texts. One who cannot be
+    // asked yet (no email on file, or the text service has not approved the registration)
+    // is marked pending and asked on a later save.
+    const toAsk = !prevRec || !!(rec.textAsk && rec.textAsk.pending);
+    let askByEmail = false;
+    if (toAsk) {
+      askByEmail = !!rec.email && !!siteOrigin(req) && await outbound.textingOpen();
+      rec.textAsk = askByEmail ? { key: crypto.randomBytes(24).toString('hex'), askedAt: new Date().toISOString() } : { pending: true };
+    }
     const up = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: rec, partitionKey: rec.office, upsert: true });
     if (up.status !== 200 && up.status !== 201) throw new Error('applicant save failed: ' + up.status);
+    if (askByEmail) { try { await emailTextQuestion(rec, req); } catch (e) { context.log.warn('text question email failed', e); } }
     for (const old of copies.filter(d => d.office !== rec.office)) {
       const dl = await cosmos({ verb: 'DELETE', resId: `${coll}/docs/${old.id}`, path: `/${coll}/docs/${old.id}`, partitionKey: old.office });
       if (dl.status !== 200 && dl.status !== 204 && dl.status !== 404) context.log.warn('old applicant copy not removed', old.id, old.office, dl.status);
@@ -314,7 +352,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       if (!siteOrigin(req)) emailResult = textResult = { sent: false, reason: 'no site address' };   // the link would not open
       else {
         emailResult = await emailOfferToCandidate(rec, req, { name: approver.actorName, email: String(identity.email || '').toLowerCase() });
-        textResult = await textOfferToCandidate(rec, req);
+        textResult = await textOfferToCandidate(rec, req, emailResult);
       }
     }
     else if (submitted) {
@@ -368,7 +406,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     // a signed offer with no employee yet: create the employee (also the retry after a failure)
     let stored = strip(up.body);
     if (stored.hirePending && !stored.employeeId) stored = await hireSigned(context, stored, identity.email);
-    const outApplicant = withoutSignatureImage(seesPay ? stored : withoutPay(stored));
+    const outApplicant = withoutTextKey(withoutSignatureImage(seesPay ? stored : withoutPay(stored)));
     if (outApplicant.offer && outApplicant.offer.signToken) outApplicant.offer = { ...outApplicant.offer, signToken: undefined, signTokenExpires: undefined };
     return { status: 200, body: { ok: true, applicant: outApplicant, notify, emailResult, textResult, hoursNotice } };
 });

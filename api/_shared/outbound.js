@@ -25,6 +25,7 @@ const https = require('https');
 const db = require('./cosmos');
 const email = require('./email');
 const sms = require('./sms');
+const optin = require('./textoptin');
 const rules = require('./access-rules');
 
 const NOTICES = db.collPath('notices');
@@ -133,24 +134,62 @@ async function sendEmail({ to, cc, subject, html, fromName, why }) {
 }
 
 /* ---- text messages ---- */
-/* One text each to a list of people: recipients are [{ to, name }]. In Redirect the testers
-   get ONE text naming who it would have gone to, not one per person.
-   → { sent: how many real people were texted, errors: [], redirected?, recorded? }. Never throws. */
-async function sendTexts({ recipients, body, why }) {
-  const list = (recipients || []).map(r => (typeof r === 'string' ? { to: r } : r)).filter(r => r && r.to);
-  const out = { sent: 0, errors: [] };
-  if (!list.length) return out;
+/* Who may be texted, read fresh for each send. A text goes only to a number that has said
+   yes: that is what the registration with the text service allows. An employee's own answer
+   in the portal's pop-up decides for them: a yes sends to the number they confirmed there,
+   a no sends nothing. A failed read counts as nobody, which can only make the portal send less. */
+async function consent() {
+  let docs = [];
+  try { docs = await optin.listAnswers(); } catch (e) { /* nobody */ }
+  const yes = new Set(docs.filter(d => d.kind === 'text-optin' && d.status === 'yes').map(d => d.phone));
+  const prefs = new Map(docs.filter(d => d.kind === 'text-pref').map(d => [d.email, d]));
+  /* the number to text this person at, or '' when they have not agreed */
+  return (r) => {
+    const pref = r.email ? prefs.get(String(r.email).toLowerCase()) : null;
+    const phone = pref ? (pref.answer === 'yes' ? pref.phone : '') : optin.usPhone(r.to);
+    return phone && yes.has(phone) ? phone : '';
+  };
+}
+const NO_YES = 'not signed up for texts';
+const NOT_APPROVED = 'waiting for the text service to approve';
+
+/* May the portal ask people whether they want texts (the pop-up after sign-in, the email to
+   a new applicant)? Once the text service has approved the registration, which the portal
+   checks for itself, so the asking starts on its own that day and never before. */
+const textingOpen = () => sms.approved();
+/* where the registration stands, for the sign-up page's status answer */
+const textingStatus = () => sms.registrationStatus();
+
+/* One text each to a list of people: recipients are [{ to, name, email? }] (email for an
+   employee). Only people who have said yes get it; `noYes` counts the rest. In Redirect the testers get ONE text naming
+   who it would have gone to, not one per person. `sample` is the Outbox page's sample text,
+   which is for a made-up person and only ever reaches the testers.
+   → { sent: how many real people were texted, noYes, errors: [], redirected?, recorded? }. Never throws. */
+async function sendTexts({ recipients, body, why, sample }) {
+  const all = (recipients || []).map(r => (typeof r === 'string' ? { to: r } : r)).filter(r => r && (r.to || r.email));
+  const out = { sent: 0, noYes: 0, errors: [] };
+  if (!all.length) return out;
   const m = mode();
+  const numberFor = sample && m !== 'live' ? null : await consent();
+  const list = numberFor ? all.map(r => ({ ...r, to: numberFor(r) })).filter(r => r.to) : all;
+  out.noYes = all.length - list.length;
   if (m === 'live') {
+    if (!list.length) return out;
     if (!sms.smsConfigured()) return { ...out, skipped: 'not configured' };
+    if (!(await sms.approved())) return { ...out, skipped: NOT_APPROVED };
     for (const r of list) {
       const res = await sms.sendSms({ to: r.to, body });
       if (res.sent) out.sent++; else out.errors.push('sms ' + res.reason);
     }
     return out;
   }
-  const intended = list.map(r => (r.name ? `${r.name} (${r.to})` : String(r.to)));
-  const entry = { channel: 'text', why: why || '', intended, subject: '', body };
+  const naming = (rs) => rs.map(r => (r.name ? `${r.name} (${r.to || r.email})` : String(r.to || r.email)));
+  if (!list.length) {
+    await record({ channel: 'text', why: why || '', intended: naming(all), subject: '', body, outcome: 'recorded', reason: NO_YES, sentTo: [] });
+    return { ...out, recorded: true, reason: NO_YES };
+  }
+  const intended = naming(list);
+  const entry = { channel: 'text', why: why || '', intended, subject: '', body, ...(out.noYes ? { notSignedUp: naming(all.filter(r => !numberFor(r))) } : {}) };
   const targets = m === 'redirect' ? (await testTargets()).phones : [];
   if (!targets.length) {
     const reason = m === 'record' ? 'Record Only' : 'No test number';
@@ -168,10 +207,11 @@ async function sendTexts({ recipients, body, why }) {
 }
 
 /* one text to one person → { sent, reason?, redirected?, recorded? } */
-async function sendText({ to, name, body, why }) {
-  if (mode() === 'live') return sms.sendSms({ to, body });
-  if (!sms.normPhone(to)) return { sent: false, reason: 'no mobile number on file' };
-  const r = await sendTexts({ recipients: [{ to, name }], body, why });
+async function sendText({ to, name, email, body, why, sample }) {
+  if (!sms.normPhone(to) && !email) return { sent: false, reason: 'no mobile number on file' };
+  const r = await sendTexts({ recipients: [{ to, name, email }], body, why, sample });
+  if (r.noYes) return { sent: false, reason: NO_YES };
+  if (mode() === 'live') return r.sent ? { sent: true } : { sent: false, reason: r.skipped || String(r.errors[0] || 'not sent').replace(/^sms /, '') };
   if (r.redirected) return { sent: true, redirected: true, sentTo: r.sentTo };
   if (r.recorded) return { sent: false, recorded: true, reason: r.reason || 'Recorded' };
   return { sent: false, reason: 'not sent' };
@@ -257,4 +297,4 @@ async function status() {
   };
 }
 
-module.exports = { mode, status, sendEmail, sendText, sendTexts, postChat, chatConfigured, noticeRoute, recordNotice, saveTestTargets, listOutbox, clearOutbox, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, MODE_LABEL };
+module.exports = { mode, status, textingOpen, textingStatus, sendEmail, sendText, sendTexts, postChat, chatConfigured, noticeRoute, recordNotice, saveTestTargets, listOutbox, clearOutbox, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, MODE_LABEL };

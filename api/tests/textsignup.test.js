@@ -107,9 +107,10 @@ test('outside Live, the confirmation goes to the test phone and not to the numbe
     assert.equal(sent.length, 1); assert.equal(sent[0].To, '+15550002222'); assert.match(sent[0].Body, /^\[TEST for \+16315550123\] You are signed up/);
   } finally { process.env.NOTIFY_MODE = 'live'; delete process.env.REDIRECT_PHONES; }
 });
-test('anything but a POST is refused', async () => {
+test('anything but a POST or the status read is refused', async () => {
   const p = page();
-  assert.equal((await p.ep.call({ method: 'GET', token: '' })).status, 405);
+  assert.equal((await p.ep.call({ method: 'PUT', token: '' })).status, 405);
+  assert.equal((await p.ep.call({ method: 'DELETE', token: '' })).status, 405);
   assert.equal((await p.ep.call({ method: 'OPTIONS', token: '' })).status, 204);
 });
 test('the sign-up page needs no sign-in', async () => {

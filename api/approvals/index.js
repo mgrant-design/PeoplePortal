@@ -19,6 +19,8 @@ const { cleanShift } = weeks;
 const { reportingTree, offboardingInTree, seesAllOn, scheduleLevel, canScheduleTeam, skillCatalog, skillsLacking } = require('../_shared/access-rules');
 const { describeApproval, KIND_LABEL, dayLabel, time12 } = require('../_shared/approvals-text');
 const uniforms = require('../_shared/uniform-rules');
+const outbound = require('../_shared/outbound');
+const texts = require('../_shared/texts');
 /* "Nov 17 8a–4p" */
 const shiftWhen = (s) => `${dayLabel(s.date)} ${time12(s.start)}–${time12(s.end)}`;
 
@@ -119,6 +121,21 @@ async function editWeek(record, by, context, edit) {
   broadcast(context, 'schedule-changed', { office: p.office, weekKey: p.weekKey });
 }
 
+/* One shift has a new day or time for the person already on it: they get a portal notice and
+   the shift-changed text. Never throws — telling them must not undo the change. */
+async function tellShiftMoved({ context, caller: c, req }, emp, office, before, shift) {
+  const to = (emp.workEmail || '').toLowerCase();
+  if (to === c.identity.email) return;   // they made the decision themselves
+  try {
+    if (to) await writeNotice(context, { to, from: { email: c.identity.email, name: nameOfPerson(c.me) }, recipient: emp, category: 'message',
+      title: 'Your shift changed', body: `Your ${shiftWhen(before)} shift at ${office} is now ${shiftWhen(shift)}.`, deepLink: { view: 'myschedule' }, why: 'Shift changed' });
+  } catch (e) { context.log.warn('shift change notice failed', e); }
+  try {
+    const link = texts.pageLink(req, 'schedule');
+    if (link) await outbound.sendText({ to: texts.mobileOf(emp), name: nameOfPerson(emp), email: to, body: texts.shiftChanged({ ...shift, office, link }), why: 'Shift changed' });
+  } catch (e) { context.log.warn('shift change text failed', e); }
+}
+
 /* kind → async (record, ctx) run once when a flow is approved; may return
    { patch: fields to store on the record, body: the submitter's notice text } */
 const EFFECTS = {
@@ -139,6 +156,8 @@ const EFFECTS = {
       const s = doc.shifts.find(x => x.id === p.shiftId);
       if (!s || !claimer || (!s.offered && !s.open) || (s.empId || '') !== p.fromEmpId) throw new StaleWeek('the shift changed before the approval');
       s.empId = claimer.id; delete s.offered; delete s.offeredBy; delete s.open;
+      // both people are told here, so the next publish does not tell them again
+      if (doc.pubShifts && doc.pubShifts[s.id]) doc.pubShifts[s.id] = weeks.toldShifts([s])[s.id];
     });
     const from = c.employees.find(e => e.id === p.fromEmpId);
     if (from && from.workEmail) {
@@ -152,8 +171,13 @@ const EFFECTS = {
     }
     return { body: `The ${shiftWhen(p.shift)} shift at ${p.office} is now yours.` };
   },
-  async schedEdit(record, { context, caller: c }) {
+  async schedEdit(record, ctx) {
+    const { context, caller: c } = ctx;
     const p = record.payload;
+    /* a new day or time for the person already on the shift is told to them now */
+    const to = p.change.op === 'update' ? p.change.shift : null, was = p.before;
+    const mover = to && was && to.empId && to.empId === was.empId && (to.date !== was.date || to.start !== was.start || to.end !== was.end)
+      ? c.employees.find(e => e.id === to.empId) : null;
     await editWeek(record, c.identity.email, context, (doc) => {
       const at = doc.shifts.findIndex(s => s.id === p.shiftId);
       const op = p.change.op;
@@ -169,7 +193,10 @@ const EFFECTS = {
       // a new time or note does not take back an offer, unless the shift is handed to someone else
       if (doc.shifts[at].offered && next.empId === doc.shifts[at].empId) { next.offered = true; next.offeredBy = doc.shifts[at].offeredBy; }
       doc.shifts[at] = next;
+      // they are told below, so the next publish does not tell them again
+      if (mover && doc.pubShifts) doc.pubShifts[p.shiftId] = weeks.toldShifts([next])[p.shiftId];
     });
+    if (mover) await tellShiftMoved(ctx, mover, p.office, was, to);
     return { body: `Your change to the ${p.office} week of ${dayLabel(p.weekKey)} was approved and applied.` };
   },
   async offboarding(record) {
@@ -297,7 +324,7 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
       let finalText = `${summary(record)} — ${out.outcome}.`;
       if (hasEffect) {
         let effect = 'done', patch = {};
-        try { const res = (await EFFECTS[record.kind](record, { context, caller: c })) || {}; patch = res.patch || {}; if (res.body) finalText = res.body; }
+        try { const res = (await EFFECTS[record.kind](record, { context, caller: c, req })) || {}; patch = res.patch || {}; if (res.body) finalText = res.body; }
         catch (e) {
           effect = 'failed'; context.log.error('approval effect failed', e);
           finalText = e instanceof StaleWeek
@@ -308,6 +335,13 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
         catch (e) { record = { ...record, ...patch, effect }; context.log.error('approval effect status not saved', e); }
       }
       await tell(record.submittedBy, `${label(record)} ${record.effect === 'failed' ? 'approved, not applied' : out.outcome}`, finalText + (input.note ? ' Note: ' + String(input.note).slice(0, 300) : ''), record, 'message');
+      /* the text for a decided request: time off, a shift offer or a shift swap. Not sent
+         when the approval could not be applied, because "approved" would not be true. */
+      const type = texts.REQUEST_TYPE[record.kind], who = person(record.submittedBy), link = texts.pageLink(req, 'requests');
+      if (type && who && link && record.effect !== 'failed' && record.submittedBy !== email) {
+        try { await outbound.sendText({ to: texts.mobileOf(who), name: nameOf(who), email: record.submittedBy, body: texts.requestDecided({ type, when: texts.requestWhen(record), outcome: out.outcome, link }), why: `${label(record)} ${out.outcome}` }); }
+        catch (e) { context.log.warn('decision text failed', e); }
+      }
     } else {
       for (const to of record.steps[currentStep(record)].who) await tell(to, `${label(record)} needs your approval`, summary(record), record);
     }

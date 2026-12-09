@@ -38,7 +38,7 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
     const sample = { name: 'Sample Employee', email: 'sample.employee@example.com', phone: '+15555550100' };
     const email = await outbound.sendEmail({ to: sample.email, why, fromName: 'People Portal',
       subject: 'Sample message from the People Portal', html: '<p>Hi Sample,</p><p>This is a sample email from the People Portal. If you can read it, redirected emails are reaching the test inbox.</p>' });
-    const text = await outbound.sendText({ to: sample.phone, name: sample.name, why, body: 'Pure Dental: this is a sample text from the People Portal.' });
+    const text = await outbound.sendText({ to: sample.phone, name: sample.name, why, sample: true, body: 'Pure Dental: this is a sample text from the People Portal.' });
     const chat = await outbound.postChat('hiring', 'This is a sample post from the People Portal.', { why });
     return { status: 200, body: { ok: true, email, text, chat } };
   }
