@@ -13,6 +13,10 @@
     "exclude": ["/*.{jsx,js,css,json,png,jpg,jpeg,svg,gif,woff,woff2,ico}"]
   },
   "routes": [
+    { "route": "/text-updates", "rewrite": "/text-updates.html" },
+    { "route": "/terms", "rewrite": "/text-updates.html" },
+    { "route": "/privacy", "rewrite": "/text-updates.html" },
+    { "route": "/text-signup", "rewrite": "/text-signup.html" },
     { "route": "/*.js", "headers": { "Cache-Control": "no-cache, must-revalidate" } },
     { "route": "/*.jsx", "headers": { "Cache-Control": "no-cache, must-revalidate" } },
     { "route": "/*.css", "headers": { "Cache-Control": "no-cache, must-revalidate" } },
