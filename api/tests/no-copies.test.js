@@ -2,7 +2,7 @@ const test = require('node:test'); const assert = require('node:assert');
 const fs = require('fs'); const path = require('path');
 const API = path.join(__dirname, '..');
 const ROOT = path.join(API, '..');
-const EXEMPT = ['retentionCleanup', 'version', 'offersign'];
+const EXEMPT = ['retentionCleanup', 'version', 'offersign', 'textsignup'];
 const PENDING = [];
 
 const endpoints = fs.readdirSync(API, { withFileTypes: true })
@@ -29,9 +29,10 @@ test('no screen calls the removed staffing-targets endpoint', () => {
 });
 
 test('only request.js sends the sign-in token or calls the server directly', () => {
-  // offersign.js runs on the candidate's signing page, which has no Google sign-in;
-  // version.jsx reads version.json and deferred-loader.js loads screen files.
-  const allowed = ['request.js', 'offersign.js', 'version.jsx', 'deferred-loader.js'];
+  // offersign.js and text-updates.js run on the candidate's signing page and text sign-up
+  // page, which have no Google sign-in; version.jsx reads version.json and
+  // deferred-loader.js loads screen files.
+  const allowed = ['request.js', 'offersign.js', 'text-updates.js', 'version.jsx', 'deferred-loader.js'];
   const screens = fs.readdirSync(ROOT).filter(f => /\.(jsx|js|html)$/.test(f) && !allowed.includes(f) && f !== 'offersign.html');
   const hits = screens.filter(f => /X-Google-Token|\bfetch\(/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
   assert.deepEqual(hits, []);
