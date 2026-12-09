@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Text notification sign-up — Pure Dental</title>
+<link rel="stylesheet" href="/styles.css" />
+<script>(function(){var a={"lang": "en", "data-accent-tone": "normal", "data-accent": "custom", "data-font": "modern", "data-density": "regular", "data-tint": "subtle", "data-corners": "rounded", "data-contrast": "normal", "data-textsize": "m", "data-motion": "normal", "data-style": "clinical", "style": "--accent-hue: 245; --accent-l: 0.56; --accent-chroma: 0.130; --on-accent: #fff; --accent-sat: 1.000; --accent-edge: transparent; --neutral-hue: 240; --tint-mult: 1; --ink-tint: 0; --paper-l: 0; --font-display: 'IBM Plex Sans', system-ui, sans-serif; --font-body: 'IBM Plex Sans', system-ui, sans-serif;"},h=document.documentElement;for(var k in a){if(k==="style"){h.style.cssText+=";"+a[k];}else if(k!=="lang"&&k!=="data-theme"){h.setAttribute(k,a[k]);}}})();</script>
+<style>
+[hidden] { display: none !important; }
+.ck { appearance:none; -webkit-appearance:none; flex:none; width:22px; height:22px; margin:0; border:1.5px solid var(--ink-3); border-radius:min(var(--r-md), 7px); background:var(--surface); display:inline-grid; place-content:center; cursor:pointer; }
+.ck::after { content:""; width:6px; height:11px; border:solid var(--on-accent); border-width:0 2.5px 2.5px 0; transform:translateY(-1px) rotate(45deg); opacity:0; }
+.ck:checked { background:var(--accent); border-color:var(--accent); }
+.ck:checked::after { opacity:1; }
+.ck-tile { display:flex; align-items:center; gap:12px; margin-top:10px; padding:13px 14px; border:1.5px solid var(--line); border-radius:var(--r-md); background:var(--surface); font-size:15px; font-weight:600; line-height:1.3; color:var(--ink); cursor:pointer; text-align:left; }
+.ck-tile:has(:checked) { border-color:var(--accent); background:var(--accent-soft); }
+.ck-tile:has(:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
+
+/* overview: every view of both cards, already open, three to a row */
+.ov { background:var(--bg); color:var(--ink); font-family:var(--font-body); padding-block:28px 56px; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); }
+.ov-in { max-width:1500px; margin:0 auto; display:grid; gap:44px; }
+.ov-top { display:grid; gap:10px; justify-items:start; }
+.ov-top .brand { color:var(--ink); }
+.ov-top h1 { font-size:30px; line-height:1.15; margin:6px 0 0; }
+.ov-top p { margin:0; font-size:16px; color:var(--ink-2); }
+.ov-sec { display:grid; gap:18px; }
+.ov-sec h2 { font-size:22px; margin:0; }
+.ov-sec > p { margin:-12px 0 0; font-size:15px; color:var(--ink-2); }
+.ov-row { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap:32px 28px; align-items:start; }
+.ov-fig { margin:0; display:grid; grid-template-columns:minmax(0, 1fr); gap:12px; min-width:0; justify-items:center; }
+.ov-fig figcaption { display:flex; align-items:center; gap:10px; font-size:15px; font-weight:700; color:var(--ink); justify-self:start; }
+.ov-n { flex:none; width:26px; height:26px; border-radius:var(--r-pill); background:var(--accent); color:var(--on-accent); display:grid; place-items:center; font-size:14px; font-variant-numeric:tabular-nums; }
+.ov-slot { width:min(460px, 100%); }
+.ov-slot [data-card] { pointer-events:none; }
+.ov-link { color:var(--accent-strong); font-weight:600; text-decoration:underline; }
+</style>
+</head>
+<body>
+<div class="ov"><div class="ov-in">
+  <header class="ov-top">
+    <div class="brand"><span class="mark"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2c-2.2 0-3.7 1.7-3.7 4 0 1.4.4 2.6.6 4 .3 1.9.2 4 .9 6.2.3 1 .8 1.9 1.6 1.9 1 0 1.1-1.2 1.3-2.4.2-1.1.4-2.3 1.3-2.3s1.1 1.2 1.3 2.3c.2 1.2.3 2.4 1.3 2.4.8 0 1.3-.9 1.6-1.9.7-2.2.6-4.3.9-6.2.2-1.4.6-2.6.6-4 0-2.3-1.5-4-3.7-4-1 0-1.8.4-2 .4s-1-.4-2-.4Z" fill="currentColor" stroke="none"></path></svg></span><span>Pure Dental</span></div>
+    <h1>Text notification sign-up</h1>
+    <p>Every view a person sees when opting in, shown already open.</p>
+  </header>
+  <section class="ov-sec">
+    <h2>Job candidates</h2>
+    <p>Web page, opened from a link Pure Dental emails after they apply. <a class="ov-link" href="/text-updates">Open the live page</a></p>
+    <div class="ov-row">
+      <figure class="ov-fig"><figcaption><span class="ov-n">1</span>First view</figcaption><div class="ov-slot"><div data-card inert style="width: 460px; display: flex; flex-direction: column; position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--shadow-lg); overflow: hidden; text-align: center; height: 604.078px;">
+      <div style="flex:none;height:112px;background:linear-gradient(150deg, var(--accent), var(--accent-strong));position:relative">
+        <div style="position:absolute;inset:0;background:repeating-linear-gradient(135deg, transparent, transparent 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 36px)"></div>
+        <div class="brand" style="position:absolute;top:18px;left:0;right:0;justify-content:center;color:var(--on-accent)"><span class="mark" style="background:color-mix(in oklch, var(--on-accent) 18%, transparent);color:var(--on-accent);box-shadow:none"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2c-2.2 0-3.7 1.7-3.7 4 0 1.4.4 2.6.6 4 .3 1.9.2 4 .9 6.2.3 1 .8 1.9 1.6 1.9 1 0 1.1-1.2 1.3-2.4.2-1.1.4-2.3 1.3-2.3s1.1 1.2 1.3 2.3c.2 1.2.3 2.4 1.3 2.4.8 0 1.3-.9 1.6-1.9.7-2.2.6-4.3.9-6.2.2-1.4.6-2.6.6-4 0-2.3-1.5-4-3.7-4-1 0-1.8.4-2 .4s-1-.4-2-.4Z" fill="currentColor" stroke="none"></path></svg></span><span>Pure Dental</span></div>
+      </div>
+      <div style="flex:none;width:76px;height:76px;border-radius:var(--r-xl);background:var(--surface);box-shadow:var(--shadow-md);display:grid;place-items:center;margin:-38px auto 0;position:relative;color:var(--accent-strong)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:34px;height:34px"><path d="M4 4h12v8H8l-4 3.5V4z"></path></svg></div>
+      <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+      <div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:18px 30px 0">
+        
+        <h1 style="font-size:25px;line-height:1.15;margin-top:10px;text-wrap:balance">Would you like to receive updates on your application via text?</h1>
+        <p style="margin:16px 0 0;font-size:15px;line-height:1.6;color:var(--ink-2)"><span style="display:block;text-wrap:balance">When your application is approved, we send your offer via email.</span><span style="display:block;text-wrap:balance">Optionally, we can also alert you via SMS.</span></p>
+      </div>
+      <div style="padding:22px 30px 0;text-align:left" hidden="">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px"><label style="font-size:12.5px;font-weight:700;color:var(--ink-2);white-space:nowrap">Mobile number</label><div style="font-size:12.5px;font-weight:600;color:var(--accent);text-align:right;text-wrap:balance" hidden="">To receive texts, this field is required:</div></div>
+        <input type="tel" value="" placeholder="(631) 555-0123" style="width:100%;box-sizing:border-box;padding:13px 14px;border-radius:var(--r-md);font-size:16px;font-family:var(--font-body);border:1.5px solid var(--line);background:var(--surface);color:var(--ink);outline:none"><label class="ck-tile"><input type="checkbox" class="ck"><span>I would like to receive text message updates.</span></label>      </div>
+      <div style="margin-top:auto;padding:24px 22px 0">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;"><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 12px 6px; font-size: 16px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center;"><span>No thanks!</span><span style="font-size:12px;font-weight:500;white-space:nowrap">No SMS updates please!</span></button><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 12px 6px; font-size: 16px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center;"><span>Yes!</span><span style="font-size:12px;font-weight:500;white-space:nowrap">You can text me!</span></button></div>
+      </div>
+      <p style="font-size:12px;line-height:1.5;color:var(--ink-3);margin:0;padding:16px 30px 24px">Message frequency varies. Message and data rates may apply.<br>Texts are optional for convenience; you DO NOT have to sign up for them!<br>Reply STOP to opt out, HELP for help.<br><a href="/terms" data-doc="terms" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Terms</a> &nbsp;·&nbsp; <a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+      </div>
+      <div hidden="" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Terms</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text notifications</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">Pure Dental texts employees about schedules, shifts and requests, and texts job candidates about their application.</p>
+          <p style="margin:0">Message frequency varies.</p>
+          <p style="margin:0">Message and data rates may apply.</p>
+          <p style="margin:0"><strong style="color:var(--ink)">Reply STOP to stop texts. Reply HELP for help.</strong></p>
+          <p style="margin:0">Support: technology@puredental.com</p>
+          <p style="margin:0">Carriers are not liable for any delayed or undelivered messages.</p>
+          <p style="margin:0"><a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+      <div hidden="" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Privacy Policy</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text messages</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">We collect your mobile number, your SMS opt-in status, and the date you opted-in.</p>
+          <p style="margin:0">We use them ONLY to send SMS updates about People Portal that pertain to you.</p>
+          <p style="margin:0">We DO NOT sell or share your SMS opt-in data or personal information with third parties for marketing purposes.</p>
+          <p style="margin:0">We DO NOT share your mobile number or your consent with affiliates for marketing or promotional purposes.</p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+    </div></div></figure>
+      <figure class="ov-fig"><figcaption><span class="ov-n">2</span>After “Yes!” is clicked</figcaption><div class="ov-slot"><div data-card inert style="width: 460px; display: flex; flex-direction: column; position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--shadow-lg); overflow: hidden; text-align: center; height: 604.078px;">
+      <div style="flex:none;height:112px;background:linear-gradient(150deg, var(--accent), var(--accent-strong));position:relative">
+        <div style="position:absolute;inset:0;background:repeating-linear-gradient(135deg, transparent, transparent 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 36px)"></div>
+        <div class="brand" style="position:absolute;top:18px;left:0;right:0;justify-content:center;color:var(--on-accent)"><span class="mark" style="background:color-mix(in oklch, var(--on-accent) 18%, transparent);color:var(--on-accent);box-shadow:none"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2c-2.2 0-3.7 1.7-3.7 4 0 1.4.4 2.6.6 4 .3 1.9.2 4 .9 6.2.3 1 .8 1.9 1.6 1.9 1 0 1.1-1.2 1.3-2.4.2-1.1.4-2.3 1.3-2.3s1.1 1.2 1.3 2.3c.2 1.2.3 2.4 1.3 2.4.8 0 1.3-.9 1.6-1.9.7-2.2.6-4.3.9-6.2.2-1.4.6-2.6.6-4 0-2.3-1.5-4-3.7-4-1 0-1.8.4-2 .4s-1-.4-2-.4Z" fill="currentColor" stroke="none"></path></svg></span><span>Pure Dental</span></div>
+      </div>
+      <div style="flex:none;width:76px;height:76px;border-radius:var(--r-xl);background:var(--surface);box-shadow:var(--shadow-md);display:grid;place-items:center;margin:-38px auto 0;position:relative;color:var(--accent-strong)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:34px;height:34px"><path d="M4 4h12v8H8l-4 3.5V4z"></path></svg></div>
+      <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+      <div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:18px 30px 0">
+        
+        <h1 style="font-size:25px;line-height:1.15;margin-top:10px;text-wrap:balance">Would you like to receive updates on your application via text?</h1>
+        <p style="margin:16px 0 0;font-size:15px;line-height:1.6;color:var(--ink-2)" hidden=""><span style="display:block;text-wrap:balance">When your application is approved, we send your offer via email.</span><span style="display:block;text-wrap:balance">Optionally, we can also alert you via SMS.</span></p>
+      </div>
+      <div style="padding:22px 30px 0;text-align:left">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px"><label style="font-size:12.5px;font-weight:700;color:var(--ink-2);white-space:nowrap">Mobile number</label><div style="font-size:12.5px;font-weight:600;color:var(--accent);text-align:right;text-wrap:balance" hidden="">To receive texts, this field is required:</div></div>
+        <input type="tel" value="" placeholder="(631) 555-0123" style="width:100%;box-sizing:border-box;padding:13px 14px;border-radius:var(--r-md);font-size:16px;font-family:var(--font-body);border:1.5px solid var(--line);background:var(--surface);color:var(--ink);outline:none"><label class="ck-tile"><input type="checkbox" class="ck"><span>I would like to receive text message updates.</span></label>      </div>
+      <div style="margin-top:auto;padding:24px 22px 0">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;"><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 12px 6px; font-size: 16px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center;"><span>Nevermind!</span><span style="font-size:12px;font-weight:500;white-space:nowrap">No SMS updates please!</span></button><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 12px 6px; font-size: 16px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center;"><span>Confirm:</span><span style="font-size:12px;font-weight:500">Text me confirmation please!</span></button></div>
+      </div>
+      <p style="font-size:12px;line-height:1.5;color:var(--ink-3);margin:0;padding:16px 30px 24px">Message frequency varies. Message and data rates may apply.<br>Texts are optional for convenience; you DO NOT have to sign up for them!<br>Reply STOP to opt out, HELP for help.<br><a href="/terms" data-doc="terms" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Terms</a> &nbsp;·&nbsp; <a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+      </div>
+      <div hidden="" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Terms</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text notifications</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">Pure Dental texts employees about schedules, shifts and requests, and texts job candidates about their application.</p>
+          <p style="margin:0">Message frequency varies.</p>
+          <p style="margin:0">Message and data rates may apply.</p>
+          <p style="margin:0"><strong style="color:var(--ink)">Reply STOP to stop texts. Reply HELP for help.</strong></p>
+          <p style="margin:0">Support: technology@puredental.com</p>
+          <p style="margin:0">Carriers are not liable for any delayed or undelivered messages.</p>
+          <p style="margin:0"><a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+      <div hidden="" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Privacy Policy</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text messages</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">We collect your mobile number, your SMS opt-in status, and the date you opted-in.</p>
+          <p style="margin:0">We use them ONLY to send SMS updates about People Portal that pertain to you.</p>
+          <p style="margin:0">We DO NOT sell or share your SMS opt-in data or personal information with third parties for marketing purposes.</p>
+          <p style="margin:0">We DO NOT share your mobile number or your consent with affiliates for marketing or promotional purposes.</p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+    </div></div></figure>
+      <figure class="ov-fig"><figcaption><span class="ov-n">3</span>After “Confirm:” is clicked</figcaption><div class="ov-slot"><div data-card inert style="width: 460px; display: flex; flex-direction: column; position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--shadow-lg); overflow: hidden; text-align: center; height: 604.078px;">
+      <div style="flex:none;height:112px;background:linear-gradient(150deg, var(--accent), var(--accent-strong));position:relative">
+        <div style="position:absolute;inset:0;background:repeating-linear-gradient(135deg, transparent, transparent 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 36px)"></div>
+        <div class="brand" style="position:absolute;top:18px;left:0;right:0;justify-content:center;color:var(--on-accent)"><span class="mark" style="background:color-mix(in oklch, var(--on-accent) 18%, transparent);color:var(--on-accent);box-shadow:none"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2c-2.2 0-3.7 1.7-3.7 4 0 1.4.4 2.6.6 4 .3 1.9.2 4 .9 6.2.3 1 .8 1.9 1.6 1.9 1 0 1.1-1.2 1.3-2.4.2-1.1.4-2.3 1.3-2.3s1.1 1.2 1.3 2.3c.2 1.2.3 2.4 1.3 2.4.8 0 1.3-.9 1.6-1.9.7-2.2.6-4.3.9-6.2.2-1.4.6-2.6.6-4 0-2.3-1.5-4-3.7-4-1 0-1.8.4-2 .4s-1-.4-2-.4Z" fill="currentColor" stroke="none"></path></svg></span><span>Pure Dental</span></div>
+      </div>
+      <div style="flex:none;width:76px;height:76px;border-radius:var(--r-xl);background:var(--surface);box-shadow:var(--shadow-md);display:grid;place-items:center;margin:-38px auto 0;position:relative;color:var(--accent-strong)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:34px;height:34px"><path d="M4 4h12v8H8l-4 3.5V4z"></path></svg></div>
+      <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+      <div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:18px 30px 0">
+        
+        <h1 style="font-size:25px;line-height:1.15;margin-top:10px;text-wrap:balance">Would you like to receive updates on your application via text?</h1>
+        <p style="margin:16px 0 0;font-size:15px;line-height:1.6;color:var(--ink-2)"><span style="display:block;text-wrap:balance">When your application is approved, we send your offer via email.</span><span style="display:block;text-wrap:balance">Optionally, we can also alert you via SMS.</span></p>
+      </div>
+      <div style="padding:22px 30px 0;text-align:left" hidden="">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px"><label style="font-size:12.5px;font-weight:700;color:var(--ink-2);white-space:nowrap">Mobile number</label><div style="font-size:12.5px;font-weight:600;color:var(--accent);text-align:right;text-wrap:balance" hidden="">To receive texts, this field is required:</div></div>
+        <input type="tel" value="" placeholder="(631) 555-0123" style="width: 100%; box-sizing: border-box; padding: 13px 14px; border-radius: var(--r-md); font-size: 16px; font-family: var(--font-body); border-color: var(--line); border-top-style: ; border-top-width: ; border-right-style: ; border-right-width: ; border-bottom-style: ; border-bottom-width: ; border-left-style: ; border-left-width: ; border-image-source: ; border-image-slice: ; border-image-width: ; border-image-outset: ; border-image-repeat: ; background: var(--surface); color: var(--ink); outline: none;"><label class="ck-tile"><input type="checkbox" class="ck"><span>I would like to receive text message updates.</span></label>      </div>
+      <div style="margin-top:auto;padding:24px 22px 0">
+        <div style="display: grid; grid-template-columns: 1fr; gap: 10px;"><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 20px 6px; font-size: 17px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center; background: var(--surface); color: var(--ink); border-color: var(--line); box-shadow: color-mix(in oklch, black 38%, transparent 62%) 0px 3px 8px inset; transform: translateY(1px); pointer-events: none;">Confirmation sent to <span style="white-space: nowrap;">631-555-0123!</span></button><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 8px 6px; font-size: 14px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center; background: color-mix(in oklch, var(--accent-strong) 86%, black);" hidden=""><span>Confirm:</span><span style="font-size:12px;font-weight:500">Text me confirmation please!</span></button></div>
+      </div>
+      <p style="font-size:12px;line-height:1.5;color:var(--ink-3);margin:0;padding:16px 30px 24px">Message frequency varies. Message and data rates may apply.<br>Texts are optional for convenience; you DO NOT have to sign up for them!<br>Reply STOP to opt out, HELP for help.<br><a href="/terms" data-doc="terms" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Terms</a> &nbsp;·&nbsp; <a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+      </div>
+      <div hidden="" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Terms</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text notifications</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">Pure Dental texts employees about schedules, shifts and requests, and texts job candidates about their application.</p>
+          <p style="margin:0">Message frequency varies.</p>
+          <p style="margin:0">Message and data rates may apply.</p>
+          <p style="margin:0"><strong style="color:var(--ink)">Reply STOP to stop texts. Reply HELP for help.</strong></p>
+          <p style="margin:0">Support: technology@puredental.com</p>
+          <p style="margin:0">Carriers are not liable for any delayed or undelivered messages.</p>
+          <p style="margin:0"><a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+      <div hidden="" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Privacy Policy</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text messages</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">We collect your mobile number, your SMS opt-in status, and the date you opted-in.</p>
+          <p style="margin:0">We use them ONLY to send SMS updates about People Portal that pertain to you.</p>
+          <p style="margin:0">We DO NOT sell or share your SMS opt-in data or personal information with third parties for marketing purposes.</p>
+          <p style="margin:0">We DO NOT share your mobile number or your consent with affiliates for marketing or promotional purposes.</p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+    </div></div></figure>
+    </div>
+  </section>
+  <section class="ov-sec">
+    <h2>Employees</h2>
+    <p>Pop-up inside People Portal, shown after sign-in.</p>
+    <div class="ov-row">
+      <figure class="ov-fig"><figcaption><span class="ov-n">1</span>First view</figcaption><div class="ov-slot"><div data-card inert style="width: 460px; display: flex; flex-direction: column; position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--shadow-lg); overflow: hidden; text-align: center; height: 604.078px;">
+    <div style="flex:none;height:112px;background:linear-gradient(150deg, var(--accent), var(--accent-strong));position:relative">
+      <div style="position:absolute;inset:0;background:repeating-linear-gradient(135deg, transparent, transparent 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 36px)"></div>
+      <button data-close="" aria-label="Close" style="position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:var(--r-pill);border:none;background:color-mix(in oklch, var(--on-accent) 18%, transparent);color:var(--on-accent);display:grid;place-items:center"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M5 5l10 10M15 5L5 15"></path></svg></button>
+    </div>
+    <div style="flex:none;width:76px;height:76px;border-radius:var(--r-xl);background:var(--surface);box-shadow:var(--shadow-md);display:grid;place-items:center;margin:-38px auto 0;position:relative;color:var(--accent-strong)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:34px;height:34px"><path d="M4 4h12v8H8l-4 3.5V4z"></path></svg></div>
+    <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:18px 30px 0">
+      
+      <h2 style="font-size:25px;line-height:1.15;margin-top:10px;text-wrap:balance">Would you like notifications by text?</h2>
+      <ul style="display:inline-block;align-self:center;text-align:left;margin:16px 0 0;padding-left:22px;font-size:15px;line-height:1.6;color:var(--ink-2)">
+        <li>Schedule published</li>
+        <li>Shift changed</li>
+        <li>Request approved or denied</li>
+      </ul>
+    </div>
+    <div style="padding:22px 30px 0;text-align:left" hidden="">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px"><label style="font-size:12.5px;font-weight:700;color:var(--ink-2);white-space:nowrap">Mobile number</label><div style="font-size:12.5px;font-weight:600;color:var(--accent);text-align:right;text-wrap:balance" hidden="">To receive texts, this field is required:</div></div>
+        <input type="tel" value="(631) 555-0123" style="width:100%;box-sizing:border-box;padding:13px 14px;border-radius:var(--r-md);font-size:16px;font-family:var(--font-body);border:1.5px solid var(--line);background:var(--surface);color:var(--ink);outline:none"><label class="ck-tile"><input type="checkbox" class="ck"><span>I would like to receive text message updates.</span></label>      </div>
+      <div style="margin-top:auto;padding:24px 22px 0">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;"><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 12px 6px; font-size: 16px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center;"><span>No thanks!</span><span style="font-size:12px;font-weight:500;white-space:nowrap">No SMS updates please!</span></button><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 12px 6px; font-size: 16px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center;"><span>Yes!</span><span style="font-size:12px;font-weight:500;white-space:nowrap">You can text me!</span></button></div>
+      </div>
+      <p style="font-size:12px;line-height:1.5;color:var(--ink-3);margin:0;padding:16px 30px 24px">Message frequency varies. Message and data rates may apply.<br>Texts are optional for convenience; you DO NOT have to sign up for them!<br>Reply STOP to opt out, HELP for help.<br><a href="/terms" data-doc="terms" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Terms</a> &nbsp;·&nbsp; <a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+      </div>
+      <div hidden="" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Terms</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text notifications</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">Pure Dental texts employees about schedules, shifts and requests, and texts job candidates about their application.</p>
+          <p style="margin:0">Message frequency varies.</p>
+          <p style="margin:0">Message and data rates may apply.</p>
+          <p style="margin:0"><strong style="color:var(--ink)">Reply STOP to stop texts. Reply HELP for help.</strong></p>
+          <p style="margin:0">Support: technology@puredental.com</p>
+          <p style="margin:0">Carriers are not liable for any delayed or undelivered messages.</p>
+          <p style="margin:0"><a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+      <div hidden="" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Privacy Policy</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text messages</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">We collect your mobile number, your SMS opt-in status, and the date you opted-in.</p>
+          <p style="margin:0">We use them ONLY to send SMS updates about People Portal that pertain to you.</p>
+          <p style="margin:0">We DO NOT sell or share your SMS opt-in data or personal information with third parties for marketing purposes.</p>
+          <p style="margin:0">We DO NOT share your mobile number or your consent with affiliates for marketing or promotional purposes.</p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+  </div></div></figure>
+      <figure class="ov-fig"><figcaption><span class="ov-n">2</span>After “Yes!” is clicked</figcaption><div class="ov-slot"><div data-card inert style="width: 460px; display: flex; flex-direction: column; position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--shadow-lg); overflow: hidden; text-align: center; height: 604.078px;">
+    <div style="flex:none;height:112px;background:linear-gradient(150deg, var(--accent), var(--accent-strong));position:relative">
+      <div style="position:absolute;inset:0;background:repeating-linear-gradient(135deg, transparent, transparent 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 36px)"></div>
+      <button data-close="" aria-label="Close" style="position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:var(--r-pill);border:none;background:color-mix(in oklch, var(--on-accent) 18%, transparent);color:var(--on-accent);display:grid;place-items:center"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M5 5l10 10M15 5L5 15"></path></svg></button>
+    </div>
+    <div style="flex:none;width:76px;height:76px;border-radius:var(--r-xl);background:var(--surface);box-shadow:var(--shadow-md);display:grid;place-items:center;margin:-38px auto 0;position:relative;color:var(--accent-strong)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:34px;height:34px"><path d="M4 4h12v8H8l-4 3.5V4z"></path></svg></div>
+    <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:18px 30px 0">
+      
+      <h2 style="font-size:25px;line-height:1.15;margin-top:10px;text-wrap:balance">Would you like notifications by text?</h2>
+      <ul style="display:inline-block;align-self:center;text-align:left;margin:16px 0 0;padding-left:22px;font-size:15px;line-height:1.6;color:var(--ink-2)" hidden="">
+        <li>Schedule published</li>
+        <li>Shift changed</li>
+        <li>Request approved or denied</li>
+      </ul>
+    </div>
+    <div style="padding:22px 30px 0;text-align:left">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px"><label style="font-size:12.5px;font-weight:700;color:var(--ink-2);white-space:nowrap">Mobile number</label><div style="font-size:12.5px;font-weight:600;color:var(--accent);text-align:right;text-wrap:balance" hidden="">To receive texts, this field is required:</div></div>
+        <input type="tel" value="(631) 555-0123" style="width:100%;box-sizing:border-box;padding:13px 14px;border-radius:var(--r-md);font-size:16px;font-family:var(--font-body);border:1.5px solid var(--line);background:var(--surface);color:var(--ink);outline:none"><label class="ck-tile"><input type="checkbox" class="ck"><span>I would like to receive text message updates.</span></label>      </div>
+      <div style="margin-top:auto;padding:24px 22px 0">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;"><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 12px 6px; font-size: 16px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center;"><span>Nevermind!</span><span style="font-size:12px;font-weight:500;white-space:nowrap">No SMS updates please!</span></button><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 12px 6px; font-size: 16px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center;"><span>Confirm:</span><span style="font-size:12px;font-weight:500">Text me confirmation please!</span></button></div>
+      </div>
+      <p style="font-size:12px;line-height:1.5;color:var(--ink-3);margin:0;padding:16px 30px 24px">Message frequency varies. Message and data rates may apply.<br>Texts are optional for convenience; you DO NOT have to sign up for them!<br>Reply STOP to opt out, HELP for help.<br><a href="/terms" data-doc="terms" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Terms</a> &nbsp;·&nbsp; <a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+      </div>
+      <div hidden="" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Terms</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text notifications</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">Pure Dental texts employees about schedules, shifts and requests, and texts job candidates about their application.</p>
+          <p style="margin:0">Message frequency varies.</p>
+          <p style="margin:0">Message and data rates may apply.</p>
+          <p style="margin:0"><strong style="color:var(--ink)">Reply STOP to stop texts. Reply HELP for help.</strong></p>
+          <p style="margin:0">Support: technology@puredental.com</p>
+          <p style="margin:0">Carriers are not liable for any delayed or undelivered messages.</p>
+          <p style="margin:0"><a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+      <div hidden="" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Privacy Policy</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text messages</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">We collect your mobile number, your SMS opt-in status, and the date you opted-in.</p>
+          <p style="margin:0">We use them ONLY to send SMS updates about People Portal that pertain to you.</p>
+          <p style="margin:0">We DO NOT sell or share your SMS opt-in data or personal information with third parties for marketing purposes.</p>
+          <p style="margin:0">We DO NOT share your mobile number or your consent with affiliates for marketing or promotional purposes.</p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+  </div></div></figure>
+      <figure class="ov-fig"><figcaption><span class="ov-n">3</span>After “Confirm:” is clicked</figcaption><div class="ov-slot"><div data-card inert style="width: 460px; display: flex; flex-direction: column; position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--shadow-lg); overflow: hidden; text-align: center; height: 604.078px;">
+    <div style="flex:none;height:112px;background:linear-gradient(150deg, var(--accent), var(--accent-strong));position:relative">
+      <div style="position:absolute;inset:0;background:repeating-linear-gradient(135deg, transparent, transparent 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 36px)"></div>
+      <button data-close="" aria-label="Close" style="position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:var(--r-pill);border:none;background:color-mix(in oklch, var(--on-accent) 18%, transparent);color:var(--on-accent);display:grid;place-items:center"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M5 5l10 10M15 5L5 15"></path></svg></button>
+    </div>
+    <div style="flex:none;width:76px;height:76px;border-radius:var(--r-xl);background:var(--surface);box-shadow:var(--shadow-md);display:grid;place-items:center;margin:-38px auto 0;position:relative;color:var(--accent-strong)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:34px;height:34px"><path d="M4 4h12v8H8l-4 3.5V4z"></path></svg></div>
+    <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:18px 30px 0">
+      
+      <h2 style="font-size:25px;line-height:1.15;margin-top:10px;text-wrap:balance">Would you like notifications by text?</h2>
+      <ul style="display:inline-block;align-self:center;text-align:left;margin:16px 0 0;padding-left:22px;font-size:15px;line-height:1.6;color:var(--ink-2)">
+        <li>Schedule published</li>
+        <li>Shift changed</li>
+        <li>Request approved or denied</li>
+      </ul>
+    </div>
+    <div style="padding:22px 30px 0;text-align:left" hidden="">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px"><label style="font-size:12.5px;font-weight:700;color:var(--ink-2);white-space:nowrap">Mobile number</label><div style="font-size:12.5px;font-weight:600;color:var(--accent);text-align:right;text-wrap:balance" hidden="">To receive texts, this field is required:</div></div>
+        <input type="tel" value="(631) 555-0123" style="width: 100%; box-sizing: border-box; padding: 13px 14px; border-radius: var(--r-md); font-size: 16px; font-family: var(--font-body); border-color: var(--line); border-top-style: ; border-top-width: ; border-right-style: ; border-right-width: ; border-bottom-style: ; border-bottom-width: ; border-left-style: ; border-left-width: ; border-image-source: ; border-image-slice: ; border-image-width: ; border-image-outset: ; border-image-repeat: ; background: var(--surface); color: var(--ink); outline: none;"><label class="ck-tile"><input type="checkbox" class="ck"><span>I would like to receive text message updates.</span></label>      </div>
+      <div style="margin-top:auto;padding:24px 22px 0">
+        <div style="display: grid; grid-template-columns: 1fr; gap: 10px;"><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 20px 6px; font-size: 17px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center; background: var(--surface); color: var(--ink); border-color: var(--line); box-shadow: color-mix(in oklch, black 38%, transparent 62%) 0px 3px 8px inset; transform: translateY(1px); pointer-events: none;">Confirmation sent to <span style="white-space: nowrap;">631-555-0123!</span></button><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 8px 6px; font-size: 14px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center; background: color-mix(in oklch, var(--accent-strong) 86%, black);" hidden=""><span>Confirm:</span><span style="font-size:12px;font-weight:500">Text me confirmation please!</span></button></div>
+      </div>
+      <p style="font-size:12px;line-height:1.5;color:var(--ink-3);margin:0;padding:16px 30px 24px">Message frequency varies. Message and data rates may apply.<br>Texts are optional for convenience; you DO NOT have to sign up for them!<br>Reply STOP to opt out, HELP for help.<br><a href="/terms" data-doc="terms" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Terms</a> &nbsp;·&nbsp; <a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+      </div>
+      <div hidden="" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Terms</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text notifications</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">Pure Dental texts employees about schedules, shifts and requests, and texts job candidates about their application.</p>
+          <p style="margin:0">Message frequency varies.</p>
+          <p style="margin:0">Message and data rates may apply.</p>
+          <p style="margin:0"><strong style="color:var(--ink)">Reply STOP to stop texts. Reply HELP for help.</strong></p>
+          <p style="margin:0">Support: technology@puredental.com</p>
+          <p style="margin:0">Carriers are not liable for any delayed or undelivered messages.</p>
+          <p style="margin:0"><a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+      <div hidden="" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Privacy Policy</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text messages</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">We collect your mobile number, your SMS opt-in status, and the date you opted-in.</p>
+          <p style="margin:0">We use them ONLY to send SMS updates about People Portal that pertain to you.</p>
+          <p style="margin:0">We DO NOT sell or share your SMS opt-in data or personal information with third parties for marketing purposes.</p>
+          <p style="margin:0">We DO NOT share your mobile number or your consent with affiliates for marketing or promotional purposes.</p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+  </div></div></figure>
+    </div>
+  </section>
+  <section class="ov-sec">
+    <h2>Terms and Privacy Policy</h2>
+    <p>Both open on the same card from the links at the bottom of it.</p>
+    <div class="ov-row">
+      <figure class="ov-fig"><figcaption><span class="ov-n">A</span>Terms</figcaption><div class="ov-slot"><div data-card inert style="width: 460px; display: flex; flex-direction: column; position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--shadow-lg); overflow: hidden; text-align: center; height: 604.078px;">
+      <div style="flex:none;height:112px;background:linear-gradient(150deg, var(--accent), var(--accent-strong));position:relative">
+        <div style="position:absolute;inset:0;background:repeating-linear-gradient(135deg, transparent, transparent 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 36px)"></div>
+        <div class="brand" style="position:absolute;top:18px;left:0;right:0;justify-content:center;color:var(--on-accent)"><span class="mark" style="background:color-mix(in oklch, var(--on-accent) 18%, transparent);color:var(--on-accent);box-shadow:none"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2c-2.2 0-3.7 1.7-3.7 4 0 1.4.4 2.6.6 4 .3 1.9.2 4 .9 6.2.3 1 .8 1.9 1.6 1.9 1 0 1.1-1.2 1.3-2.4.2-1.1.4-2.3 1.3-2.3s1.1 1.2 1.3 2.3c.2 1.2.3 2.4 1.3 2.4.8 0 1.3-.9 1.6-1.9.7-2.2.6-4.3.9-6.2.2-1.4.6-2.6.6-4 0-2.3-1.5-4-3.7-4-1 0-1.8.4-2 .4s-1-.4-2-.4Z" fill="currentColor" stroke="none"></path></svg></span><span>Pure Dental</span></div>
+      </div>
+      <div style="flex:none;width:76px;height:76px;border-radius:var(--r-xl);background:var(--surface);box-shadow:var(--shadow-md);display:grid;place-items:center;margin:-38px auto 0;position:relative;color:var(--accent-strong)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:34px;height:34px"><path d="M4 4h12v8H8l-4 3.5V4z"></path></svg></div>
+      <div style="flex:1;min-height:0;display:flex;flex-direction:column" hidden="">
+      <div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:18px 30px 0">
+        
+        <h1 style="font-size:25px;line-height:1.15;margin-top:10px;text-wrap:balance">Would you like to receive updates on your application via text?</h1>
+        <p style="margin:16px 0 0;font-size:15px;line-height:1.6;color:var(--ink-2)"><span style="display:block;text-wrap:balance">When your application is approved, we send your offer via email.</span><span style="display:block;text-wrap:balance">Optionally, we can also alert you via SMS.</span></p>
+      </div>
+      <div style="padding:22px 30px 0;text-align:left" hidden="">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px"><label style="font-size:12.5px;font-weight:700;color:var(--ink-2);white-space:nowrap">Mobile number</label><div style="font-size:12.5px;font-weight:600;color:var(--accent);text-align:right;text-wrap:balance" hidden="">To receive texts, this field is required:</div></div>
+        <input type="tel" value="" placeholder="(631) 555-0123" style="width:100%;box-sizing:border-box;padding:13px 14px;border-radius:var(--r-md);font-size:16px;font-family:var(--font-body);border:1.5px solid var(--line);background:var(--surface);color:var(--ink);outline:none"><label class="ck-tile"><input type="checkbox" class="ck"><span>I would like to receive text message updates.</span></label>      </div>
+      <div style="margin-top:auto;padding:24px 22px 0">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;"><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 12px 6px; font-size: 16px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center;"><span>No thanks!</span><span style="font-size:12px;font-weight:500;white-space:nowrap">No SMS updates please!</span></button><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 12px 6px; font-size: 16px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center;"><span>Yes!</span><span style="font-size:12px;font-weight:500;white-space:nowrap">You can text me!</span></button></div>
+      </div>
+      <p style="font-size:12px;line-height:1.5;color:var(--ink-3);margin:0;padding:16px 30px 24px">Message frequency varies. Message and data rates may apply.<br>Texts are optional for convenience; you DO NOT have to sign up for them!<br>Reply STOP to opt out, HELP for help.<br><a href="/terms" data-doc="terms" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Terms</a> &nbsp;·&nbsp; <a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+      </div>
+      <div style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Terms</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text notifications</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">Pure Dental texts employees about schedules, shifts and requests, and texts job candidates about their application.</p>
+          <p style="margin:0">Message frequency varies.</p>
+          <p style="margin:0">Message and data rates may apply.</p>
+          <p style="margin:0"><strong style="color:var(--ink)">Reply STOP to stop texts. Reply HELP for help.</strong></p>
+          <p style="margin:0">Support: technology@puredental.com</p>
+          <p style="margin:0">Carriers are not liable for any delayed or undelivered messages.</p>
+          <p style="margin:0"><a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+      <div hidden="" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Privacy Policy</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text messages</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">We collect your mobile number, your SMS opt-in status, and the date you opted-in.</p>
+          <p style="margin:0">We use them ONLY to send SMS updates about People Portal that pertain to you.</p>
+          <p style="margin:0">We DO NOT sell or share your SMS opt-in data or personal information with third parties for marketing purposes.</p>
+          <p style="margin:0">We DO NOT share your mobile number or your consent with affiliates for marketing or promotional purposes.</p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+    </div></div></figure>
+      <figure class="ov-fig"><figcaption><span class="ov-n">B</span>Privacy Policy</figcaption><div class="ov-slot"><div data-card inert style="width: 460px; display: flex; flex-direction: column; position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--shadow-lg); overflow: hidden; text-align: center; height: 604.078px;">
+      <div style="flex:none;height:112px;background:linear-gradient(150deg, var(--accent), var(--accent-strong));position:relative">
+        <div style="position:absolute;inset:0;background:repeating-linear-gradient(135deg, transparent, transparent 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 18px, color-mix(in oklch, var(--on-accent) 6%, transparent) 36px)"></div>
+        <div class="brand" style="position:absolute;top:18px;left:0;right:0;justify-content:center;color:var(--on-accent)"><span class="mark" style="background:color-mix(in oklch, var(--on-accent) 18%, transparent);color:var(--on-accent);box-shadow:none"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2c-2.2 0-3.7 1.7-3.7 4 0 1.4.4 2.6.6 4 .3 1.9.2 4 .9 6.2.3 1 .8 1.9 1.6 1.9 1 0 1.1-1.2 1.3-2.4.2-1.1.4-2.3 1.3-2.3s1.1 1.2 1.3 2.3c.2 1.2.3 2.4 1.3 2.4.8 0 1.3-.9 1.6-1.9.7-2.2.6-4.3.9-6.2.2-1.4.6-2.6.6-4 0-2.3-1.5-4-3.7-4-1 0-1.8.4-2 .4s-1-.4-2-.4Z" fill="currentColor" stroke="none"></path></svg></span><span>Pure Dental</span></div>
+      </div>
+      <div style="flex:none;width:76px;height:76px;border-radius:var(--r-xl);background:var(--surface);box-shadow:var(--shadow-md);display:grid;place-items:center;margin:-38px auto 0;position:relative;color:var(--accent-strong)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="width:34px;height:34px"><path d="M4 4h12v8H8l-4 3.5V4z"></path></svg></div>
+      <div style="flex:1;min-height:0;display:flex;flex-direction:column" hidden="">
+      <div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:18px 30px 0">
+        
+        <h1 style="font-size:25px;line-height:1.15;margin-top:10px;text-wrap:balance">Would you like to receive updates on your application via text?</h1>
+        <p style="margin:16px 0 0;font-size:15px;line-height:1.6;color:var(--ink-2)"><span style="display:block;text-wrap:balance">When your application is approved, we send your offer via email.</span><span style="display:block;text-wrap:balance">Optionally, we can also alert you via SMS.</span></p>
+      </div>
+      <div style="padding:22px 30px 0;text-align:left" hidden="">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px"><label style="font-size:12.5px;font-weight:700;color:var(--ink-2);white-space:nowrap">Mobile number</label><div style="font-size:12.5px;font-weight:600;color:var(--accent);text-align:right;text-wrap:balance" hidden="">To receive texts, this field is required:</div></div>
+        <input type="tel" value="" placeholder="(631) 555-0123" style="width:100%;box-sizing:border-box;padding:13px 14px;border-radius:var(--r-md);font-size:16px;font-family:var(--font-body);border:1.5px solid var(--line);background:var(--surface);color:var(--ink);outline:none"><label class="ck-tile"><input type="checkbox" class="ck"><span>I would like to receive text message updates.</span></label>      </div>
+      <div style="margin-top:auto;padding:24px 22px 0">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;"><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 12px 6px; font-size: 16px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center;"><span>No thanks!</span><span style="font-size:12px;font-weight:500;white-space:nowrap">No SMS updates please!</span></button><button class="btn btn-primary btn-lg" style="justify-content: center; padding: 12px 6px; font-size: 16px; flex-direction: column; gap: 2px; line-height: 1.2; white-space: normal; text-align: center;"><span>Yes!</span><span style="font-size:12px;font-weight:500;white-space:nowrap">You can text me!</span></button></div>
+      </div>
+      <p style="font-size:12px;line-height:1.5;color:var(--ink-3);margin:0;padding:16px 30px 24px">Message frequency varies. Message and data rates may apply.<br>Texts are optional for convenience; you DO NOT have to sign up for them!<br>Reply STOP to opt out, HELP for help.<br><a href="/terms" data-doc="terms" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Terms</a> &nbsp;·&nbsp; <a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+      </div>
+      <div style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left" hidden="">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Terms</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text notifications</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">Pure Dental texts employees about schedules, shifts and requests, and texts job candidates about their application.</p>
+          <p style="margin:0">Message frequency varies.</p>
+          <p style="margin:0">Message and data rates may apply.</p>
+          <p style="margin:0"><strong style="color:var(--ink)">Reply STOP to stop texts. Reply HELP for help.</strong></p>
+          <p style="margin:0">Support: technology@puredental.com</p>
+          <p style="margin:0">Carriers are not liable for any delayed or undelivered messages.</p>
+          <p style="margin:0"><a href="/privacy" data-doc="privacy" style="color:var(--accent-strong);font-weight:600;text-decoration:underline">Privacy Policy</a></p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+      <div style="flex:1;min-height:0;display:flex;flex-direction:column;padding:18px 30px 24px;text-align:left">
+        <h1 style="font-size:27px;line-height:1.15;margin:10px 0 0;text-align:center">Privacy Policy</h1>
+        <p style="margin:8px 0 0;font-size:15px;color:var(--ink-2);text-align:center">Pure Dental text messages</p>
+        <div data-text="" style="flex:1;min-height:0;overflow:hidden;display:grid;align-content:start;gap:var(--g,7px);margin-top:14px;font-size:var(--fs,13px);line-height:1.45;color:var(--ink-2)">
+          <p style="margin:0">We collect your mobile number, your SMS opt-in status, and the date you opted-in.</p>
+          <p style="margin:0">We use them ONLY to send SMS updates about People Portal that pertain to you.</p>
+          <p style="margin:0">We DO NOT sell or share your SMS opt-in data or personal information with third parties for marketing purposes.</p>
+          <p style="margin:0">We DO NOT share your mobile number or your consent with affiliates for marketing or promotional purposes.</p>
+        </div>
+        <button data-back="" class="btn btn-ghost btn-lg" style="flex:none;width:100%;justify-content:center;margin-top:16px">Back</button>
+      </div>
+    </div></div></figure>
+    </div>
+  </section>
+</div></div>
+<script>(function(){function fit(){document.querySelectorAll('.ov-slot').forEach(function(s){var c=s.querySelector('[data-card]');if(c)c.style.zoom=s.clientWidth/460;});}fit();window.addEventListener('resize',fit);window.addEventListener('load',fit);document.addEventListener('click',function(e){if(e.target.closest('a[href="#"]'))e.preventDefault();});})();</script>
+</body>
+</html>
