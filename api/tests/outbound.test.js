@@ -45,8 +45,8 @@ test('with no setting, or one that is misspelled, the portal redirects; only "li
 
 /* ---- publishing a schedule ---- */
 const weeks = [{ id: '2026-11-02__Manorville', office: 'Manorville', weekKey: '2026-11-02', published: true, shifts: [{ id: 's1', empId: 'e1', date: '2026-11-03', start: '08:00', end: '16:00' }] }];
-const publish = async () => {
-  const ep = loadEndpoint('schedule', { identity: { email: sam.workEmail }, employees: [sam, eli], support: { users: [], managers: [] }, optIns: ['+16315550199'],
+const publish = async ({ campaign } = {}) => {
+  const ep = loadEndpoint('schedule', { identity: { email: sam.workEmail }, employees: [sam, eli], support: { users: [], managers: [] }, optIns: ['+16315550199'], ...(campaign ? { campaign } : {}),
     cosmos: async (c) => {
       if (c.verb === 'GET' && c.resId.endsWith('/schedules')) return { status: 200, body: { Documents: weeks } };
       if (c.verb === 'GET' && c.resId.includes('/schedules/docs/')) return { status: 200, body: weeks[0] };
@@ -70,6 +70,15 @@ test('Redirect: publishing texts only the test phones, names who it was for, and
     assert.deepEqual(box.map(b => b.channel).sort(), ['chat', 'notice', 'text']);
     const text = box.find(b => b.channel === 'text');
     assert.equal(text.outcome, 'redirected'); assert.deepEqual(text.intended, ['Eli Emp (+16315550199)']); assert.equal(text.why, 'Schedule published');
+  }));
+
+test('Redirect, before the text service approves: the test phones are not texted either; the text is recorded with the reason',
+  withSettings({ NOTIFY_MODE: undefined, ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
+    const { ep } = await publish({ campaign: 'IN_PROGRESS' });
+    assert.equal(texts(ep).length, 0);
+    const text = outbox(ep).find(b => b.channel === 'text');
+    assert.equal(text.outcome, 'recorded'); assert.equal(text.reason, 'waiting for the text service to approve'); assert.deepEqual(text.sentTo, []);
+    assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
   }));
 
 test('Redirect: the published-schedule notice lands in the testers\' inboxes, labelled, and not in the employee\'s',
