@@ -161,8 +161,8 @@ const textingOpen = () => sms.approved();
 const textingStatus = () => sms.registrationStatus();
 
 /* One text each to a list of people: recipients are [{ to, name, email? }] (email for an
-   employee). Only people who have said yes get it; `noYes` counts the rest. In Redirect the testers get ONE text naming
-   who it would have gone to, not one per person. `sample` is the Outbox page's sample text,
+   employee). Only people who have said yes get it; `noYes` counts the rest. In Redirect the test phones get one text each naming
+   who it would have gone to, not one per person, and only once the text service has approved. `sample` is the Outbox page's sample text,
    which is for a made-up person and only ever reaches the testers.
    → { sent: how many real people were texted, noYes, errors: [], redirected?, recorded? }. Never throws. */
 async function sendTexts({ recipients, body, why, sample }) {
@@ -190,6 +190,12 @@ async function sendTexts({ recipients, body, why, sample }) {
   }
   const intended = naming(list);
   const entry = { channel: 'text', why: why || '', intended, subject: '', body, ...(out.noYes ? { notSignedUp: naming(all.filter(r => !numberFor(r))) } : {}) };
+  /* Until the text service has approved the registration, a text to ANY number, a test phone
+     included, is only turned away by the carriers, so none is attempted: it is recorded. */
+  if (m === 'redirect' && !(await sms.approved())) {
+    await record({ ...entry, outcome: 'recorded', reason: NOT_APPROVED, sentTo: [] });
+    return { ...out, recorded: true, reason: NOT_APPROVED };
+  }
   const targets = m === 'redirect' ? (await testTargets()).phones : [];
   if (!targets.length) {
     const reason = m === 'record' ? 'Record Only' : 'No test number';
