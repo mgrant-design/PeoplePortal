@@ -18,7 +18,7 @@
     var q = function (id) { return o.querySelector('#' + id); };
     var save = function (body) { return window.pdApi('/api/textprefs', { method: 'POST', body: body }); };
     function close() { window.removeEventListener('resize', fit); o.remove(); showing = false; }
-    o.addEventListener('click', function (e) { if (e.target === o || e.target.closest('[data-close]')) close(); });
+    o.addEventListener('click', function (e) { if (e.target.closest('[data-close]')) close(); });
 
     var y = q('yes'), n = q('no'), m = q('mob'), a = q('agree'), r = q('req'), f = q('fields'), g = q('btns'), B = q('blurb'),
       C = '<span>Confirm:</span><span style="font-size:12px;font-weight:500">Text me confirmation please!</span>',

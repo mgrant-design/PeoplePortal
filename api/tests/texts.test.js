@@ -414,3 +414,68 @@ test('a link with the wrong key changes no application, and the page still works
   const r = await s.post({ mobile: '6315550166', agree: true });
   assert.equal(r.status, 200); assert.equal(s.store.notices['txt-16315550166'].status, 'yes'); assert.equal(s.store.applicants.n1.textAsk.answer, undefined);
 });
+
+/* ---- the Outbox page's "send the pop-up again" ---- */
+const ada = P('a1', 'Ada', { department: 'IT', jobTitle: 'Systems' });
+const gone = P('g1', 'Gus', { status: 'Terminated' });
+const adminSupport = { ...support, users: [{ email: 'ada@puredental.com', admin: true }] };
+const optin = (phone) => ({ id: 'txt-' + phone.replace(/\D/g, ''), kind: 'text-optin', toEmail: '~text-optins', phone, status: 'yes' });
+const pref = (p, answer, phone = '') => ({ id: 'emp-' + p.workEmail, kind: 'text-pref', toEmail: '~text-optins', email: p.workEmail, answer, at: new Date().toISOString(), phone: answer === 'yes' ? phone : '' });
+const emp = (p) => 'emp-' + p.workEmail;
+/* the notices store in memory, keyed by each record's id, like the portal's database */
+function askWorld(records = []) {
+  const docs = Object.fromEntries(records.map(d => [d.id, d]));
+  const cosmos = async (c) => {
+    if (!c.resId.includes('/colls/notices')) return undefined;
+    if (c.verb === 'GET') return { status: 200, body: { Documents: Object.values(docs) } };
+    if (c.verb === 'POST') { docs[c.body.id] = c.body; return { status: 200, body: c.body }; }
+    return undefined;
+  };
+  const call = (who, body) => loadEndpoint('outbox', { identity: { email: who.workEmail }, employees: [ada, mia, eli, pat, kim, sue, gone], support: adminSupport, cosmos }).call({ method: 'POST', body });
+  const asked = (who) => loadEndpoint('textprefs', { identity: { email: who.workEmail }, employees, support, cosmos });
+  return { docs, call, asked, list: async () => (await call(ada, { action: 'textAskList' })).body.people.map(p => p.name) };
+}
+
+test('the list is active employees who are not signed up, A to Z, and leaves out anyone who is signed up', live(async () => {
+  const w = askWorld([optin(ELI), optin(PAT)]);   // Eli and Pat have numbers on file that said yes
+  assert.deepEqual(await w.list(), ['Ada Adason', 'Kim Kimson', 'Mia Miason', 'Sue Sueson']);
+  const k = askWorld([pref(kim, 'yes', KIM), optin(KIM)]);   // Kim says yes in the pop-up
+  assert.ok(!(await k.list()).includes('Kim Kimson'));
+}));
+test('someone who said no is in the list, and so is someone whose pop-up yes has no number record', live(async () => {
+  const w = askWorld([optin(PAT), pref(eli, 'no'), pref(kim, 'yes', KIM)]);   // Kim's yes has no matching number record
+  const names = await w.list();
+  assert.ok(names.includes('Eli Elison')); assert.ok(names.includes('Kim Kimson')); assert.ok(!names.includes('Pat Patson')); assert.ok(!names.includes('Gus Guson'));
+}));
+test('"everyone" marks each person who has an answer on record, and someone who is signed up is never marked', live(async () => {
+  const w = askWorld([optin(PAT), pref(eli, 'no'), pref(pat, 'yes', PAT)]);
+  const r = await w.call(ada, { action: 'askAgain', everyone: true });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.asked, 5);   // Ada, Eli, Kim, Mia and Sue; Pat is signed up
+  const b = w.docs[emp(eli)];
+  assert.equal(b.askAgain, true); assert.equal(b.askedAgainBy, 'ada@puredental.com'); assert.equal(b.answer, 'no');
+  assert.equal(w.docs[emp(pat)].askAgain, undefined);
+  assert.equal(Object.keys(w.docs).filter(id => id.startsWith('emp-')).length, 2);   // nobody without an answer gets a record
+}));
+test('a marked "no" is asked at the next sign-in even inside two months, and answering clears the mark', live(async () => {
+  const w = askWorld([pref(eli, 'no')]);
+  assert.equal((await w.asked(eli).call({ method: 'GET' })).body.ask, false);
+  await w.call(ada, { action: 'askAgain', emails: ['ELI@puredental.com'] });
+  assert.equal((await w.asked(eli).call({ method: 'GET' })).body.ask, true);
+  await w.asked(eli).call({ method: 'POST', body: { answer: 'no' } });
+  assert.equal(w.docs[emp(eli)].askAgain, undefined);
+  assert.equal((await w.asked(eli).call({ method: 'GET' })).body.ask, false);
+}));
+test('picked people only: the ones picked are marked, a signed-up person picked anyway is not, and nothing picked is refused', live(async () => {
+  const w = askWorld([pref(eli, 'no'), pref(kim, 'no'), pref(pat, 'yes', PAT), optin(PAT)]);
+  const r = await w.call(ada, { action: 'askAgain', emails: ['eli@puredental.com', 'pat@puredental.com'] });
+  assert.equal(r.status, 200); assert.equal(r.body.asked, 1);
+  assert.equal(w.docs[emp(eli)].askAgain, true); assert.equal(w.docs[emp(kim)].askAgain, undefined); assert.equal(w.docs[emp(pat)].askAgain, undefined);
+  assert.equal((await w.call(ada, { action: 'askAgain' })).status, 400);
+  assert.equal((await w.call(ada, { action: 'askAgain', emails: [] })).status, 400);
+}));
+test('only an administrator can see the list or send the pop-up again', live(async () => {
+  const w = askWorld();
+  assert.equal((await w.call(mia, { action: 'textAskList' })).status, 403);
+  assert.equal((await w.call(eli, { action: 'askAgain', everyone: true })).status, 403);
+}));
