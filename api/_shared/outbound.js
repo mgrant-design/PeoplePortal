@@ -43,6 +43,26 @@ function mode() {
   return 'redirect';
 }
 
+/* The Test mode switch on the Outbox page. Its saved answer decides; until someone has
+   used the switch, the NOTIFY_MODE setting decides, as before. A read that fails counts as
+   Test mode, which can only make the portal send less. Never cached, so a change takes
+   effect on the next message, and turning Test mode on is never late. */
+const MODE_DOC = 'outbound-mode';
+async function currentMode() {
+  let r;
+  try { r = await db.cosmos({ verb: 'GET', resId: `${APP}/docs/${MODE_DOC}`, path: `/${APP}/docs/${MODE_DOC}`, partitionKey: MODE_DOC }); }
+  catch (e) { return 'redirect'; }
+  if (r && r.status === 200 && r.body && r.body.id === MODE_DOC) return r.body.live === true ? 'live' : 'redirect';
+  if (r && (r.status === 404 || r.status === 200)) return mode();   // nobody has used the switch yet
+  return 'redirect';
+}
+/* Turn Test mode off (live: true) or on (live: false). Throws a plain-words Error if it could not be saved. */
+async function setLive(live, by) {
+  const doc = { id: MODE_DOC, type: MODE_DOC, live: live === true, updatedBy: by, updatedAt: new Date().toISOString() };
+  const r = await db.cosmos({ verb: 'POST', resId: APP, path: `/${APP}/docs`, body: doc, partitionKey: MODE_DOC, upsert: true });
+  if (r.status !== 200 && r.status !== 201) throw new Error('Test mode could not be saved');
+}
+
 const listOf = (v) => (Array.isArray(v) ? v : String(v || '').split(/[,;\n]/)).map(x => String(x || '').trim()).filter(Boolean);
 
 /* The saved test addresses, read at most once every 20 seconds. A failed read counts as
@@ -99,7 +119,7 @@ async function saveTestTargets({ emails, phones, chat }, by) {
 async function record(entry) {
   const doc = {
     id: 'ob-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8), kind: 'outbox', toEmail: OUTBOX_KEY,
-    at: new Date().toISOString(), mode: mode(),
+    at: new Date().toISOString(), mode: await currentMode(),
     ...entry,
     subject: String(entry.subject || '').slice(0, 300),
     body: String(entry.body || '').slice(0, 8000),
@@ -117,7 +137,7 @@ const escapeHtml = (s) => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<
 /* → { sent, reason?, redirected?, recorded? }. Never throws. `why` names what set it off. */
 async function sendEmail({ to, cc, subject, html, fromName, why }) {
   if (!to) return { sent: false, reason: 'no recipient' };
-  const m = mode();
+  const m = await currentMode();
   if (m === 'live') return email.sendEmail({ to, cc, subject, html, fromName });
   const ccList = Array.isArray(cc) ? cc.filter(Boolean) : (cc ? [cc] : []);
   const entry = { channel: 'email', why: why || '', intended: [to, ...ccList.map(a => 'cc ' + a)], subject, body: html };
@@ -169,7 +189,7 @@ async function sendTexts({ recipients, body, why, sample }) {
   const all = (recipients || []).map(r => (typeof r === 'string' ? { to: r } : r)).filter(r => r && (r.to || r.email));
   const out = { sent: 0, noYes: 0, errors: [] };
   if (!all.length) return out;
-  const m = mode();
+  const m = await currentMode();
   const numberFor = sample && m !== 'live' ? null : await consent();
   const list = numberFor ? all.map(r => ({ ...r, to: numberFor(r) })).filter(r => r.to) : all;
   out.noYes = all.length - list.length;
@@ -217,7 +237,7 @@ async function sendText({ to, name, email, body, why, sample }) {
   if (!sms.normPhone(to) && !email) return { sent: false, reason: 'no mobile number on file' };
   const r = await sendTexts({ recipients: [{ to, name, email }], body, why, sample });
   if (r.noYes) return { sent: false, reason: NO_YES };
-  if (mode() === 'live') return r.sent ? { sent: true } : { sent: false, reason: r.skipped || String(r.errors[0] || 'not sent').replace(/^sms /, '') };
+  if ((await currentMode()) === 'live') return r.sent ? { sent: true } : { sent: false, reason: r.skipped || String(r.errors[0] || 'not sent').replace(/^sms /, '') };
   if (r.redirected) return { sent: true, redirected: true, sentTo: r.sentTo };
   if (r.recorded) return { sent: false, recorded: true, reason: r.reason || 'Recorded' };
   return { sent: false, reason: 'not sent' };
@@ -251,7 +271,7 @@ async function postChat(space, text, { why } = {}) {
   const def = CHAT_SPACES[space];
   if (!def) return { posted: false, error: 'unknown Chat space ' + space };
   const real = process.env[def.setting] || '';
-  const m = mode();
+  const m = await currentMode();
   if (m === 'live') return real ? post(real, text) : { posted: false, skipped: 'no Chat address set' };
   const entry = { channel: 'chat', why: why || '', intended: [`${def.label} space${real ? '' : ' (no address set yet)'}`], subject: '', body: text };
   const target = m === 'redirect' ? (await testTargets()).chat : '';
@@ -269,7 +289,7 @@ async function postChat(space, text, { why } = {}) {
    → { deliverTo: [emails whose inbox gets it], label: a prefix for the title, redirected, recorded } */
 async function noticeRoute(toEmail, toName) {
   const to = String(toEmail || '').toLowerCase();
-  const m = mode();
+  const m = await currentMode();
   if (m === 'live') return { deliverTo: [to], label: '' };
   if (m === 'record') return { deliverTo: [], label: '', recorded: true, reason: 'Record Only' };
   const testers = (await testTargets()).emails;
@@ -294,7 +314,7 @@ async function clearOutbox() {
 }
 /* the current setup; the Chat address itself is never given out, only whether one is set */
 async function status() {
-  const m = mode();
+  const m = await currentMode();
   const t = await testTargets();
   return {
     mode: m, modeLabel: MODE_LABEL[m],
@@ -303,4 +323,4 @@ async function status() {
   };
 }
 
-module.exports = { mode, status, textingOpen, textingStatus, sendEmail, sendText, sendTexts, postChat, chatConfigured, noticeRoute, recordNotice, saveTestTargets, listOutbox, clearOutbox, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, MODE_LABEL };
+module.exports = { mode, currentMode, setLive, status, textingOpen, textingStatus, sendEmail, sendText, sendTexts, postChat, chatConfigured, noticeRoute, recordNotice, saveTestTargets, listOutbox, clearOutbox, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, MODE_LABEL };

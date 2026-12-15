@@ -1,4 +1,4 @@
-/* outbox.jsx — the Outbox page (administrators): the sending mode, the test destinations,
+/* outbox.jsx — the Outbox page (administrators): the Test mode switch, the test destinations,
    and every message that was redirected or recorded. Server: /api/outbox. */
 
 const OUTBOX_CHANNELS = { email: ['Email', 'mail'], text: ['Text', 'phone'], chat: ['Chat', 'chat'], notice: ['Notice', 'bell'] };
@@ -95,6 +95,15 @@ function Outbox({ flash }) {
     const by = (flag) => [['Email', r.email], ['Text', r.text], ['Chat', r.chat]].filter(x => x[1] && x[1][flag]).map(x => x[0]);
     return [by('redirected').length && 'Redirected: ' + by('redirected').join(', '), by('recorded').length && 'Recorded: ' + by('recorded').join(', ')].filter(Boolean).join(' · ');
   });
+  /* turn Test mode on (true) or off (false); off is the one that sends to real people, so it asks first */
+  const setTestMode = (testMode) => {
+    if (!testMode && !window.confirm('Turn off Test mode? Emails and texts will go to the real recipients.')) return;
+    setBusy('mode');
+    pdApi('/api/outbox', { method: 'POST', body: { action: 'setTestMode', testMode } })
+      .then(() => { say(testMode ? 'Test mode is on' : 'Test mode is off'); return load(); })
+      .catch(e => say(e.message || 'Failed'))
+      .finally(() => setBusy(''));
+  };
   const clear = () => { if (window.confirm('Delete all Outbox messages?')) act('clear', (r) => `Deleted ${r.cleared}`); };
 
   const title = <h1 style={{ fontSize: 'clamp(22px,3vw,28px)' }}>Outbox</h1>;
@@ -124,8 +133,11 @@ function Outbox({ flash }) {
 
       <div className="card" style={{ padding: 'var(--pad)', marginBottom: 'var(--gap)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-2)' }}>Sending mode</span>
-          <span className={'badge ' + (live ? 'badge-warn' : 'badge-ok')}>{st.modeLabel}</span>
+          <span id="test-mode-label" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-2)' }}>Test mode</span>
+          <button role="switch" aria-checked={!live} aria-labelledby="test-mode-label" disabled={!!busy} onClick={() => setTestMode(live)}
+            style={{ position: 'relative', width: 40, height: 22, padding: 0, flex: 'none', border: 'none', borderRadius: 999, cursor: busy ? 'default' : 'pointer', background: live ? 'var(--line)' : 'var(--accent)', transition: 'background .15s' }}>
+            <span style={{ position: 'absolute', top: 2, left: live ? 2 : 20, width: 18, height: 18, borderRadius: '50%', background: 'var(--surface)', boxShadow: 'var(--shadow-sm, 0 1px 2px rgba(0,0,0,.25))', transition: 'left .15s' }} />
+          </button>
         </div>
         {st.mode === 'redirect' && !editing && <>
           <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 12 }}>
