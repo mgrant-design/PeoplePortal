@@ -37,3 +37,11 @@ test('every deploy compiles each screen file, and runs the tests, before anythin
   assert.ok(tests > 0 && tests < deploy, 'test step before the deploy');
   assert.match(wf, /@babel\/core@7/); assert.match(wf, /@babel\/preset-react@7/);
 });
+
+test('the server asks for exactly the live site\'s Node major, so the build cannot choose a newer one', () => {
+  /* A range such as ">=18.0.0" lets the Azure build pick the newest Node it has. On 2026-12-15 that was
+     Node 22, and every /api address answered 500 until the range was pinned. */
+  const lock = JSON.parse(fs.readFileSync(path.join(API, 'package-lock.json'), 'utf8'));
+  assert.equal(pkg.engines.node, `${runtime}.x`);
+  assert.equal(lock.packages[''].engines.node, `${runtime}.x`);
+});
