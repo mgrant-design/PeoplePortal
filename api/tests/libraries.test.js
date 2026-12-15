@@ -39,8 +39,9 @@ test('every deploy compiles each screen file, and runs the tests, before anythin
 });
 
 test('the server asks for exactly the live site\'s Node major, so the build cannot choose a newer one', () => {
-  /* A range such as ">=18.0.0" lets the Azure build pick the newest Node it has. On 2026-12-15 that was
-     Node 22, and every /api address answered 500 until the range was pinned. */
+  /* The Azure build chooses the API's Node itself. On 2026-12-15 it began building with Node 22 while the
+     site's apiRuntime still said node:18, and every /api address answered 500. The runtime setting, the
+     server's engines range and the workflow's Node now all name the same major. */
   const lock = JSON.parse(fs.readFileSync(path.join(API, 'package-lock.json'), 'utf8'));
   assert.equal(pkg.engines.node, `${runtime}.x`);
   assert.equal(lock.packages[''].engines.node, `${runtime}.x`);
