@@ -29,7 +29,7 @@ jobs:
       # Stamps the commit being deployed into version.json, read by the login screen and
       # /api/version. Derived from the commit itself, so it can never drift or be forgotten.
       - name: Run the tests
-        run: cd api && node --test tests/
+        run: cd api && node --test tests/*.test.js
       - name: Compile the screens
         run: |
           mkdir -p "$RUNNER_TEMP/compile" && cd "$RUNNER_TEMP/compile" && npm init -y > /dev/null && npm install --no-audit --no-fund --silent @babel/core@7 @babel/preset-react@7
