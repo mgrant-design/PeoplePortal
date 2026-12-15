@@ -46,6 +46,7 @@ async function prefOf(email) {
 /* is it time to ask this person? never answered, or said no ASK_AGAIN_MONTHS ago or more */
 function dueToAsk(pref, now = Date.now()) {
   if (!pref) return true;
+  if (pref.askAgain === true) return true;   // an administrator sent the pop-up again (askAgain below)
   if (pref.answer !== 'no') return false;
   const again = new Date(pref.at); again.setMonth(again.getMonth() + ASK_AGAIN_MONTHS);
   return now >= again.getTime();
@@ -57,6 +58,35 @@ async function savePref(email, answer, phone, now = Date.now()) {
     const r = await db.cosmos({ verb: 'POST', resId: NOTICES, path: `/${NOTICES}/docs`, body: doc, partitionKey: OPTIN_KEY, upsert: true });
     return r.status === 200 || r.status === 201;
   } catch (e) { return false; }
+}
+
+/* Who may be texted, from the records listAnswers() returned. The function it gives takes a
+   person { email?, to } and returns the number to text them at, or '' when they have not
+   agreed. An employee's own pop-up answer decides for them: a yes goes to the number they
+   confirmed, a no sends nothing. Anyone else, or an employee who never answered, goes by
+   the number in `to`. A number counts only if it has a yes record. */
+function consentFor(docs) {
+  const yes = new Set(docs.filter(d => d.kind === 'text-optin' && d.status === 'yes').map(d => d.phone));
+  const prefs = new Map(docs.filter(d => d.kind === 'text-pref').map(d => [d.email, d]));
+  return (r) => {
+    const pref = r.email ? prefs.get(String(r.email).toLowerCase()) : null;
+    const phone = pref ? (pref.answer === 'yes' ? pref.phone : '') : usPhone(r.to);
+    return phone && yes.has(phone) ? phone : '';
+  };
+}
+
+/* The Outbox page's "send the pop-up again": mark these employees so the pop-up shows at
+   their next sign-in. Someone who never answered is asked at their next sign-in anyway, so
+   only people with an answer on record need the mark. Their answer stays as it is until they
+   answer again, which also clears the mark. Throws if a mark could not be saved. */
+async function askAgain(emails, by, now = Date.now()) {
+  const prefs = new Map((await listAnswers()).filter(d => d.kind === 'text-pref').map(d => [d.email, d]));
+  const marks = (emails || []).map(e => prefs.get(String(e).toLowerCase())).filter(Boolean)
+    .map(pref => ({ ...pref, askAgain: true, askedAgainBy: String(by || ''), askedAgainAt: new Date(now).toISOString() }));
+  for (let i = 0; i < marks.length; i += 10) {
+    const done = await Promise.all(marks.slice(i, i + 10).map(doc => db.cosmos({ verb: 'POST', resId: NOTICES, path: `/${NOTICES}/docs`, body: doc, partitionKey: OPTIN_KEY, upsert: true })));
+    if (done.some(r => r.status !== 200 && r.status !== 201)) throw new Error('The pop-up could not be sent to everyone');
+  }
 }
 
 /* has this number said yes? (for the code that sends texts) */
@@ -92,4 +122,4 @@ async function recordYes(phone, source, now = Date.now()) {
   return { saved: true, phone: p, sendConfirmation };
 }
 
-module.exports = { usPhone, optedIn, recordYes, listOptIns, listAnswers, prefOf, dueToAsk, savePref, ASK_AGAIN_MONTHS, CONFIRM_TEXT, OPTIN_KEY, PER_NUMBER_A_DAY, ALL_NUMBERS_A_DAY };
+module.exports = { usPhone, optedIn, recordYes, listOptIns, listAnswers, consentFor, askAgain, prefOf, dueToAsk, savePref, ASK_AGAIN_MONTHS, CONFIRM_TEXT, OPTIN_KEY, PER_NUMBER_A_DAY, ALL_NUMBERS_A_DAY };

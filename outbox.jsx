@@ -73,12 +73,80 @@ function OutboxTestAddresses({ status, onSaved, onCancel, say }) {
   );
 }
 
+/* the popup behind "Send pop-up again": who should see the text pop-up again at their next sign-in */
+function OutboxAskAgain({ say, onClose }) {
+  const [people, setPeople] = useState(null);
+  const [choice, setChoice] = useState('everyone');
+  const [q, setQ] = useState('');
+  const [picked, setPicked] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    pdApi('/api/outbox', { method: 'POST', body: { action: 'textAskList' } })
+      .then(r => setPeople(r.people || [])).catch(e => setError(e.message || 'Could not load the list'));
+  }, []);
+  const term = q.trim().toLowerCase();
+  const shown = (people || []).filter(p => !term || p.name.toLowerCase().includes(term) || p.email.includes(term));
+  const chosen = Object.keys(picked).filter(k => picked[k]);
+  const ready = choice === 'everyone' ? !!people && people.length > 0 : chosen.length > 0;
+  const send = () => {
+    setBusy(true); setError('');
+    pdApi('/api/outbox', { method: 'POST', body: choice === 'everyone' ? { action: 'askAgain', everyone: true } : { action: 'askAgain', emails: chosen } })
+      .then(r => { say(`The pop-up will show for ${r.asked} ${r.asked === 1 ? 'person' : 'people'} at their next sign-in`); onClose(); })
+      .catch(e => { setError(e.message || 'Not sent'); setBusy(false); });
+  };
+  const fld = { width: '100%', padding: '9px 12px', borderRadius: 'var(--r-md)', fontSize: 13.5, border: '1.5px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', outline: 'none', fontFamily: 'var(--font-body)' };
+  const radio = (id, label) => (
+    <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14.5, fontWeight: 600, color: 'var(--ink)', cursor: 'pointer' }}>
+      <input type="radio" name="ask-who" checked={choice === id} onChange={() => setChoice(id)} style={{ width: 18, height: 18, margin: 0, accentColor: 'var(--accent)' }} />{label}
+    </label>
+  );
+  const note = (t) => <div style={{ padding: 20, textAlign: 'center', color: 'var(--ink-3)', fontSize: 13.5 }}>{t}</div>;
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="ask-title" className="card" style={{ width: 'min(520px,100%)', maxHeight: '90vh', display: 'flex', flexDirection: 'column', padding: 'var(--pad)' }}>
+        <h2 id="ask-title" style={{ fontSize: 20, margin: 0 }}>Send the text pop-up again</h2>
+        <div style={{ fontSize: 13.5, color: 'var(--ink-2)', marginTop: 4 }}>It shows at their next sign-in.</div>
+        <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
+          {radio('everyone', 'Everyone not signed up yet')}
+          {radio('select', 'Select recipients')}
+        </div>
+        {choice === 'select' && (
+          <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, marginTop: 14 }}>
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search" aria-label="Search" style={fld} />
+            <div style={{ overflowY: 'auto', minHeight: 0, maxHeight: 'min(320px, 40vh)', marginTop: 8, border: '1px solid var(--line)', borderRadius: 'var(--r-md)' }}>
+              {!people && !error && note('Loading…')}
+              {people && !people.length && note('Everyone is signed up')}
+              {people && !!people.length && !shown.length && note('No match')}
+              {shown.map((p, i) => (
+                <label key={p.email} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', cursor: 'pointer', borderTop: i ? '1px solid var(--line)' : 'none' }}>
+                  <input type="checkbox" checked={!!picked[p.email]} onChange={e => setPicked(m => ({ ...m, [p.email]: e.target.checked }))} style={{ width: 16, height: 16, margin: 0, flex: 'none', accentColor: 'var(--accent)' }} />
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>{p.name}</span>
+                    <span style={{ display: 'block', fontSize: 12.5, color: 'var(--ink-3)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.email}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+        {error && <div role="alert" style={{ marginTop: 12, fontSize: 13.5, color: 'var(--danger, #b42318)' }}>{error}</div>}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18 }}>
+          <button className="btn btn-ghost" disabled={busy} onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" disabled={busy || !ready} onClick={send}>{busy ? 'Sending…' : 'Send'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Outbox({ flash }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [channel, setChannel] = useState('all');
   const [editing, setEditing] = useState(false);
+  const [asking, setAsking] = useState(false);
   const say = (m) => { if (typeof flash === 'function') flash(m); };
 
   const load = () => pdApi('/api/outbox').then(d => { setData(d); setError(''); }).catch(e => setError(e.message || 'Could not load the Outbox'));
@@ -127,6 +195,7 @@ function Outbox({ flash }) {
         {title}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-ghost" disabled={!!busy} onClick={load}><Icon name="refresh" /> Refresh</button>
+          <button className="btn btn-ghost" disabled={!!busy} onClick={() => setAsking(true)}><Icon name="chat" /> Send pop-up again</button>
           {!live && <button className="btn btn-primary" disabled={!!busy} onClick={sendSample}><Icon name="mail" /> {busy === 'test' ? 'Sending…' : 'Send sample'}</button>}
         </div>
       </div>
@@ -166,6 +235,7 @@ function Outbox({ flash }) {
         {entries.map(e => <OutboxEntry key={e.id} entry={e} />)}
         {!entries.length && <div className="card" style={{ padding: 'var(--pad)', textAlign: 'center', color: 'var(--ink-3)', fontSize: 13.5 }}>No messages</div>}
       </div>
+      {asking && <OutboxAskAgain say={say} onClose={() => setAsking(false)} />}
     </div>
   );
 }

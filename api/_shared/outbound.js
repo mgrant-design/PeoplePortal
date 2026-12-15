@@ -161,14 +161,7 @@ async function sendEmail({ to, cc, subject, html, fromName, why }) {
 async function consent() {
   let docs = [];
   try { docs = await optin.listAnswers(); } catch (e) { /* nobody */ }
-  const yes = new Set(docs.filter(d => d.kind === 'text-optin' && d.status === 'yes').map(d => d.phone));
-  const prefs = new Map(docs.filter(d => d.kind === 'text-pref').map(d => [d.email, d]));
-  /* the number to text this person at, or '' when they have not agreed */
-  return (r) => {
-    const pref = r.email ? prefs.get(String(r.email).toLowerCase()) : null;
-    const phone = pref ? (pref.answer === 'yes' ? pref.phone : '') : optin.usPhone(r.to);
-    return phone && yes.has(phone) ? phone : '';
-  };
+  return optin.consentFor(docs);
 }
 const NO_YES = 'not signed up for texts';
 const NOT_APPROVED = 'waiting for the text service to approve';
