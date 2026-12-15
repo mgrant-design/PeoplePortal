@@ -45,9 +45,10 @@ test('with no setting, or one that is misspelled, the portal redirects; only "li
 
 /* ---- publishing a schedule ---- */
 const weeks = [{ id: '2026-11-02__Manorville', office: 'Manorville', weekKey: '2026-11-02', published: true, shifts: [{ id: 's1', empId: 'e1', date: '2026-11-03', start: '08:00', end: '16:00' }] }];
-const publish = async ({ campaign } = {}) => {
+const publish = async ({ campaign, saved } = {}) => {
   const ep = loadEndpoint('schedule', { identity: { email: sam.workEmail }, employees: [sam, eli], support: { users: [], managers: [] }, optIns: ['+16315550199'], ...(campaign ? { campaign } : {}),
     cosmos: async (c) => {
+      if (saved && c.verb === 'GET' && c.resId.endsWith('/appState/docs/outbound-mode')) return saved;
       if (c.verb === 'GET' && c.resId.endsWith('/schedules')) return { status: 200, body: { Documents: weeks } };
       if (c.verb === 'GET' && c.resId.includes('/schedules/docs/')) return { status: 200, body: weeks[0] };
       return undefined;
@@ -232,6 +233,50 @@ test('the Outbox lists the newest message first and reports the setting and the 
     assert.equal(r.body.status.testChat, true);
     assert.equal(JSON.stringify(r.body).includes('testchat.test'), false);   // the Chat address itself stays on the server
   }));
+/* ---- the Test mode switch on the Outbox page ---- */
+const switchSaid = (live) => ({ status: 200, body: { id: 'outbound-mode', type: 'outbound-mode', live } });
+const modeDoc = (ep) => ep.calls.filter(c => c.verb === 'POST' && c.resId.endsWith('/appState') && c.body && c.body.id === 'outbound-mode').map(c => c.body);
+test('an administrator turns Test mode off and on from the Outbox page, and the answer is saved with who gave it',
+  withSettings({ NOTIFY_MODE: undefined }, async () => {
+    const ep = outboxPage(ada.workEmail);
+    let r = await ep.call({ method: 'POST', body: { action: 'setTestMode', testMode: false } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    r = await ep.call({ method: 'POST', body: { action: 'setTestMode', testMode: true } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const saved = modeDoc(ep);
+    assert.deepEqual(saved.map(d => d.live), [true, false]);
+    assert.ok(saved.every(d => d.updatedBy === 'ada@puredental.com' && d.type === 'outbound-mode'));
+  }));
+test('only an administrator can use the Test mode switch, and it needs a plain true or false', async () => {
+  const set = (who, testMode) => outboxPage(who).call({ method: 'POST', body: { action: 'setTestMode', testMode } });
+  assert.equal((await set(hal.workEmail, false)).status, 403); assert.equal((await set(sam.workEmail, false)).status, 403);
+  const r = await set(ada.workEmail, 'no'); assert.equal(r.status, 400);
+  assert.equal(modeDoc(outboxPage(hal.workEmail)).length, 0);
+});
+test('the page is told the answer: Test mode off reads as Live', withSettings({ NOTIFY_MODE: undefined }, async () => {
+  const get = async (saved) => (await outboxPage(ada.workEmail, { cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/appState/docs/outbound-mode') ? saved : undefined) }).call({ method: 'GET' })).body.status.mode;
+  assert.equal(await get(undefined), 'redirect'); assert.equal(await get(switchSaid(true)), 'live'); assert.equal(await get(switchSaid(false)), 'redirect');
+}));
+test('the saved switch decides over NOTIFY_MODE: off with nothing set sends for real, on with "live" set does not',
+  withSettings({ NOTIFY_MODE: undefined, ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
+    const real = await publish({ saved: switchSaid(true) });
+    assert.deepEqual(texts(real.ep).map(x => x.To), ['+16315550199']); assert.equal(outbox(real.ep).length, 0);
+    process.env.NOTIFY_MODE = 'live';
+    const test = await publish({ saved: switchSaid(false) });
+    assert.deepEqual(texts(test.ep).map(x => x.To), ['+16315550001', '+16315550002']);
+    assert.ok(texts(test.ep).every(x => x.Body.startsWith('[TEST for Eli Emp')));
+  }));
+test('a switch that cannot be read counts as Test mode, even with NOTIFY_MODE set to live',
+  withSettings({ NOTIFY_MODE: 'live', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
+    const { ep } = await publish({ saved: { status: 500, body: {} } });
+    assert.ok(texts(ep).every(x => x.Body.startsWith('[TEST for Eli Emp')));
+    assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
+  }));
+test('with the switch off the sample messages are refused, as they are for Live', withSettings({ NOTIFY_MODE: undefined }, async () => {
+  const ep = outboxPage(ada.workEmail, { cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/appState/docs/outbound-mode') ? switchSaid(true) : undefined) });
+  assert.equal((await ep.call({ method: 'POST', body: { action: 'test' } })).status, 400);
+}));
+
 /* ---- the test addresses saved from the Outbox page ---- */
 const savedDoc = (ep) => (ep.calls.find(c => c.verb === 'POST' && c.resId.endsWith('/appState')) || {}).body;
 test('an administrator saves the test phones and Chat link, and the link is never sent back', withSettings({ NOTIFY_MODE: 'redirect' }, async () => {
