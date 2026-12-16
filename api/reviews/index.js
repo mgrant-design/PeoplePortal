@@ -14,7 +14,7 @@
                         page from these; `questions` stays as the list to use when no set applies.
    Every call takes an optional year (query on GET, body on POST); without one it is this year. */
 
-const { handler, resolveCaller, HttpError } = require('../_shared/caller');
+const { handler, resolveCaller, HttpError, requireApp } = require('../_shared/caller');
 const { cosmos, queryAll, strip, collPath } = require('../_shared/cosmos');
 const { reportingTree, seesAllOn, COMPANY_DOMAINS } = require('../_shared/access-rules');
 
@@ -60,6 +60,7 @@ function cleanSide(d) {
 
 module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
   const c = await resolveCaller(req);
+  requireApp(c, 'reviews');
   const { me, employees, access } = c;
   const thisYear = yearAtOffices(Date.now());
   /* the review year: this year unless the call names another, and never one that makes no sense */

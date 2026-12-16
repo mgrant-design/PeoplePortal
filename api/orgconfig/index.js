@@ -12,7 +12,7 @@ const { currentStep, whoFor } = require('../_shared/approval-flow');
 const { writeNotice } = require('../_shared/notices');
 const { broadcast } = require('../_shared/push');
 const { describeApproval, KIND_LABEL } = require('../_shared/approvals-text');
-const { FEATURE_DEFAULTS, isActive, offboardingInTree, seesAllOn, skillCatalog, DEFAULT_SKILLS } = require('../_shared/access-rules');
+const { FEATURE_DEFAULTS, isActive, offboardingInTree, seesAllOn, skillCatalog, DEFAULT_SKILLS, APP_IDS, APP_REGISTRY, ROLE_IDS } = require('../_shared/access-rules');
 
 // permission grants are saved through api/accesscontrol only
 const SECTIONS = ['offices', 'departments', 'titles', 'managers', 'offboarding', 'refLinks', 'skills'];
@@ -83,6 +83,55 @@ function cleanSkills(v) {
   return out;
 }
 
+/* appAccess: who may open each app and report (access-rules.js lists them).
+   Sent as { apps: { id: { on, roles, people: [email] } }, seeEverything: [email] }; saved with who added each named
+   person and when. An item left as the default is not saved at all. */
+function cleanAppAccess(v, employees, stored, actor) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'appAccess must be an object');
+  const roster = new Set(employees.filter(isActive).map(e => (e.workEmail || '').toLowerCase()).filter(Boolean));
+  const was = new Map();
+  const note = (x) => { const e = String((x && x.email) || '').toLowerCase(); if (e) was.set(e, x); };
+  ((stored && stored.seeEverything) || []).forEach(note);
+  Object.values((stored && stored.apps) || {}).forEach(a => ((a && a.people) || []).forEach(note));
+  const now = new Date().toISOString();
+  const people = (list) => {
+    if (list === undefined || list === null) return [];
+    if (!Array.isArray(list)) throw new HttpError(400, 'people must be a list');
+    return [...new Set(list.map(x => String((x && x.email) || x || '').trim().toLowerCase()).filter(Boolean))].map(e => {
+      if (!roster.has(e)) throw new HttpError(400, 'Not an active person on the roster: ' + e);
+      return was.get(e) || { email: e, by: actor, at: now };
+    });
+  };
+  const apps = {};
+  const given = v.apps && typeof v.apps === 'object' && !Array.isArray(v.apps) ? v.apps : {};
+  Object.keys(given).forEach(id => {
+    if (!APP_IDS.includes(id)) throw new HttpError(400, 'Unknown app or report: ' + id);
+    const g = given[id] || {};
+    const out = {};
+    if (g.on === false) out.on = false;
+    if (g.roles !== undefined && g.roles !== null) {
+      if (!Array.isArray(g.roles) || g.roles.some(r => !ROLE_IDS.includes(r))) throw new HttpError(400, 'Unknown role for ' + id);
+      const reg = APP_REGISTRY.find(a => a.id === id);
+      const roles = ROLE_IDS.filter(r => g.roles.includes(r));
+      if (JSON.stringify(roles) !== JSON.stringify(ROLE_IDS.filter(r => reg.roles.includes(r)))) out.roles = roles;
+    }
+    const named = people(g.people);
+    if (named.length) out.people = named;
+    if (Object.keys(out).length) apps[id] = out;
+  });
+  if (apps.appaccess && (apps.appaccess.on === false || apps.appaccess.roles)) {
+    if (apps.appaccess.on === false || !apps.appaccess.roles.includes('admin')) throw new HttpError(400, 'Administrators must always be able to open this page');
+  }
+  return { apps, seeEverything: people(v.seeEverything) };
+}
+/* the same settings as plain emails, so what a screen last saw compares with what is stored */
+function plainAppAccess(v) {
+  const em = (l) => (Array.isArray(l) ? l : []).map(x => String((x && x.email) || x || '').toLowerCase()).filter(Boolean).sort();
+  const o = v && typeof v === 'object' ? v : {};
+  const apps = {}; Object.keys(o.apps || {}).sort().forEach(id => { const a = o.apps[id] || {}; apps[id] = { on: a.on === false ? false : undefined, roles: a.roles, people: em(a.people) }; });
+  return { apps, seeEverything: em(o.seeEverything) };
+}
+
 module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const c = await resolveCaller(req);
   const { caps, flags } = c.access;
@@ -97,6 +146,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       weekStart: Number.isFinite(s.weekStart) ? s.weekStart : 1,
       refLinks: s.refLinks || [],
       skills: skillCatalog(s),
+      appAccess: s.appAccess || {},
       flags: s.flags || {},
       approvers: { ...NO_APPROVERS, ...(s.approvers || {}) },
     } };
@@ -108,6 +158,11 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const isFlags = input.section === 'flags';
   const isApprovers = input.section === 'approvers';
   const isSkills = input.section === 'skills';
+  const isAppAccess = input.section === 'appAccess';
+  if (isAppAccess) {
+    if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can change who may open apps and reports');
+    input.value = cleanAppAccess(input.value, c.employees, c.support && c.support.appAccess, c.identity.email);
+  }
   if (isSkills) {
     if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can change the skills list');
     input.value = cleanSkills(input.value);
@@ -124,7 +179,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (bad.length) throw new HttpError(400, 'Unknown module or not true/false: ' + bad.join(', '));
   }
   if (isWeekStart && !WEEK_STARTS.includes(Number(input.value))) throw new HttpError(400, 'weekStart must be 0 (Sunday), 1 (Monday) or 2 (Tuesday)');
-  if (!isWeekStart && !isFlags && !isApprovers && (!SECTIONS.includes(input.section) || !Array.isArray(input.value))) {
+  if (!isWeekStart && !isFlags && !isApprovers && !isAppAccess && (!SECTIONS.includes(input.section) || !Array.isArray(input.value))) {
     throw new HttpError(400, 'Body must be { section: one of ' + SECTIONS.join('|') + '|flags|approvers|weekStart, value }');
   }
 
@@ -135,6 +190,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const norm = (v) => (isWeekStart ? (Number.isFinite(Number(v)) ? Number(v) : 1)
       : isFlags ? { ...FEATURE_DEFAULTS, ...(v && typeof v === 'object' ? v : {}) }
       : isApprovers ? { ...NO_APPROVERS, ...(v && typeof v === 'object' ? v : {}) }
+      : isAppAccess ? plainAppAccess(v)
       : isSkills ? (Array.isArray(v) ? v : DEFAULT_SKILLS)   // never saved yet reads as the standing list
       : (Array.isArray(v) ? v : []));
     const stored = raw ? raw[input.section] : undefined;

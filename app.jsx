@@ -60,6 +60,7 @@ const NAV = [
   { id: 'offices', label: 'Offices', show: a => a.caps.offices, flag: 'offices' },
   { id: 'organization', label: 'Organization', show: a => a.caps.manageUsers },
   { id: 'security', label: 'Permissions', show: a => a.caps.manageUsers },
+  { id: 'appaccess', label: 'App & report security', show: a => a.caps.manageUsers },
   { id: 'modules', label: 'Modules', show: a => a.caps.manageUsers },
   { id: 'outbox', label: 'Outbox', show: a => a.caps.manageUsers },
   { id: 'feedback', label: 'Roadmap', show: a => a.caps.feedbackView },
@@ -71,7 +72,7 @@ const NAV = [
    scrollable bar; the management-only pages collapse into an "Admin" dropdown that only
    appears for management-level access (supervisor and up). Built from the same NAV ids. */
 const FLAT_MAIN_IDS = ['dashboard', 'applicants', 'onboarding', 'people', 'timeclock', 'scheduler', 'library', 'reviews', 'reports', 'offboarding', 'scrubs', 'feedback'];
-const FLAT_ADMIN_IDS = ['security', 'modules', 'organization', 'offices', 'rileysettings', 'outbox'];
+const FLAT_ADMIN_IDS = ['security', 'appaccess', 'modules', 'organization', 'offices', 'rileysettings', 'outbox'];
 
 /* Grouped/compressed top nav. Direct items render as a single button; grouped items
    render as a dropdown of their visible children. Built from the same ids/flags as NAV. */
@@ -98,6 +99,7 @@ const NAV_GROUPS = [
     { id: 'offices', label: 'Offices', show: a => a.caps.offices, flag: 'offices' },
     { id: 'organization', label: 'Organization', show: a => a.caps.manageUsers },
     { id: 'security', label: 'Permissions', show: a => a.caps.manageUsers },
+  { id: 'appaccess', label: 'App & report security', show: a => a.caps.manageUsers },
     { id: 'modules', label: 'Modules', show: a => a.caps.manageUsers },
     { id: 'rileysettings', label: 'Riley settings', show: a => a.flags.isAdmin, flag: 'ask' },
     { id: 'outbox', label: 'Outbox', show: a => a.caps.manageUsers },
@@ -514,15 +516,19 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
     };
   }, [navMode, access, flags, view]);
 
+  const appRule = (id) => window.PD_ACCESS_RULES.appAllowed(id, access, me.emailLower, window.HR && window.HR.appAccess);
+  const showNav = (n) => { const r = appRule(n.id); return r === null ? n.show(access) : r; };
   const renderView = () => {
+    if (appRule(view) === false) return <div className="card fade-in" style={{ padding: 24 }}><b>You do not have access to this page.</b><div style={{ color: 'var(--ink-2)', fontSize: 14, marginTop: 4 }}>Ask an administrator if you need it.</div></div>;
     if (VIEW_FLAG[view] && !flagOn(VIEW_FLAG[view])) return <ComingSoon label={(NAV.find(n => n.id === VIEW_FLAG[view]) || {}).label || 'This feature'} />;
     // Riley settings is admin-only; Applicants needs the recruiting capability; Onboarding its own.
-    let view2 = (!access.flags.isAdmin && view === 'rileysettings') ? 'dashboard'
+    // a person the admin named for this page gets it even where their role would not
+    let view2 = appRule(view) === true ? view : (!access.flags.isAdmin && view === 'rileysettings') ? 'dashboard'
       : (!access.caps.manageUsers && view === 'outbox') ? 'dashboard'
       : (!access.caps.recruiting && view === 'applicants') ? 'dashboard'
       : (!access.caps.onboardStatus && (view === 'onboarding' || view === 'onboardingstatus')) ? 'dashboard'
       : (view === 'newhire' && !(access.caps.recruiting && flagOn('applicants'))) ? 'dashboard' : view;
-    if (view2 === 'feedback' && !access.caps.feedbackView) view2 = 'dashboard';
+    if (appRule(view) !== true && view2 === 'feedback' && !access.caps.feedbackView) view2 = 'dashboard';
     switch (view2) {
       case 'dashboard': return <Dashboard me={me} access={access} employees={dashPeople} onNav={dashNav} onOpenEmp={openEmp} />;
       case 'people': return <Directory employees={DIRECTORY} access={access} me={me} onRecord={openEmp} canRecord={canRecord} canSeeInactive={access.caps.seeInactive} title="Directory" />;
@@ -542,6 +548,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
       case 'rileysettings': return <RileySettings knowledge={knowledge} routing={routing} onKnowledge={saveKnowledge} onRouting={saveRouting} canEdit={access.flags.isAdmin} status={agentCfg.status} />;
       case 'applicants': return <Applicants me={me} access={access} paychexOn={flagOn('paychex')} flash={flash} openApplicantId={openApplicantId} onOpenedApplicant={() => setOpenApplicantId(null)} />;
       case 'reports': return <Reports access={access} scope={seesAll(access, 'reports') ? EMPLOYEES : pageEmployees(me, access, 'reports')} paychexOn={flagOn('paychex')} me={me} flash={flash} />;
+      case 'appaccess': return <AppAccessPage me={me} access={access} />;
       case 'security': return <AdminUsers me={me} access={access} flags={flags} flagDefs={FLAG_DEFS} onFlag={setFlag} page="security" />;
       case 'modules': return <AdminUsers me={me} access={access} flags={flags} flagDefs={FLAG_DEFS} onFlag={setFlag} flagSaving={flagSaving} page="modules" />;
       /* one page, two tabs: the published schedule everyone reads, and the builder.
@@ -594,7 +601,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
         </div>
         {navMode === 'all' ? (() => {
           const byId = (id) => NAV.find(n => n.id === id);
-          const visible = (n) => n && n.show(access) && (!n.flag || flagOn(n.flag));
+          const visible = (n) => n && showNav(n) && (!n.flag || flagOn(n.flag));
           const mainItems = FLAT_MAIN_IDS.map(byId).filter(visible);
           const adminItems = FLAT_ADMIN_IDS.map(byId).filter(visible);
           const showAdmin = (access.caps.viewTeam || access.caps.viewAll) && adminItems.length > 0;
@@ -625,12 +632,12 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
             <nav className="navgroups">
               {NAV_GROUPS.map(g => {
                 if (!g.children) {
-                  if (!g.show(access) || (g.flag && !flagOn(g.flag))) return null;
+                  if (!showNav(g) || (g.flag && !flagOn(g.flag))) return null;
                   return <div className="navgroup" key={g.id}>
                     <button className={navActive(g.id) ? 'active' : ''} onClick={() => { setNavMenu(null); go(g.view || g.id); }}>{g.label}</button>
                   </div>;
                 }
-                const kids = sortNav(g.children.filter(c => c.show(access) && (!c.flag || flagOn(c.flag))));
+                const kids = sortNav(g.children.filter(c => showNav(c) && (!c.flag || flagOn(c.flag))));
                 if (!kids.length) return null;
                 const groupActive = kids.some(c => navActive(c.id));
                 const open = navMenu === g.id;
@@ -647,7 +654,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
         )}
         <button className="btn btn-quiet mobile-menu-btn" style={{ padding: 9, display: 'none' }} onClick={() => setMenuOpen(m => !m)} title="Menu"><Icon name="list" /></button>
         {(() => {
-          const akids = ASSISTANTS.filter(c => c.show(access) && (!c.flag || flagOn(c.flag)));
+          const akids = ASSISTANTS.filter(c => showNav(c) && (!c.flag || flagOn(c.flag)));
           if (!akids.length) return null;
           return (
             <div className="asst-topbar">
@@ -687,7 +694,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
         <div className="mobile-nav fade-in">
           {navMode === 'all' ? (() => {
             const byId = (id) => NAV.find(n => n.id === id);
-            const visible = (n) => n && n.show(access) && (!n.flag || flagOn(n.flag));
+            const visible = (n) => n && showNav(n) && (!n.flag || flagOn(n.flag));
             const mainItems = FLAT_MAIN_IDS.map(byId).filter(visible);
             const adminItems = FLAT_ADMIN_IDS.map(byId).filter(visible);
             const showAdmin = (access.caps.viewTeam || access.caps.viewAll) && adminItems.length > 0;
@@ -715,10 +722,10 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
             );
           })() : NAV_GROUPS.map(g => {
             if (!g.children) {
-              if (!g.show(access) || (g.flag && !flagOn(g.flag))) return null;
+              if (!showNav(g) || (g.flag && !flagOn(g.flag))) return null;
               return <button key={g.id} className={'mnav-top' + (navActive(g.id) ? ' active' : '')} onClick={() => go(g.view || g.id)}>{g.label}</button>;
             }
-            const kids = sortNav(g.children.filter(c => c.show(access) && (!c.flag || flagOn(c.flag))));
+            const kids = sortNav(g.children.filter(c => showNav(c) && (!c.flag || flagOn(c.flag))));
             if (!kids.length) return null;
             const open = mobileGroup === g.id;
             const groupActive = kids.some(c => navActive(c.id));
@@ -737,7 +744,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
             );
           })}
           {(() => {
-            const kids = ASSISTANTS.filter(c => c.show(access) && (!c.flag || flagOn(c.flag)));
+            const kids = ASSISTANTS.filter(c => showNav(c) && (!c.flag || flagOn(c.flag)));
             if (!kids.length) return null;
             const open = mobileGroup === 'assistants';
             const groupActive = kids.some(c => navActive(c.id));

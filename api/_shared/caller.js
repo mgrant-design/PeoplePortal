@@ -58,6 +58,11 @@ function accessFor(person, { employees, support }) {
   });
 }
 
+/* an admin can switch an app or report off, or limit who opens it (Admin > App and report security) */
+function requireApp(c, appId) {
+  if (rules.appAllowed(appId, c.access, c.identity.email, c.support && c.support.appAccess) === false) throw new HttpError(403, 'You do not have access to this app');
+}
+
 /* fn({ context, req, body }) returns { status, body }. */
 function handler(methods, fn) {
   const allowed = [...new Set([...methods.map(m => m.toUpperCase()), 'OPTIONS'])];
@@ -92,4 +97,4 @@ function handler(methods, fn) {
   };
 }
 
-module.exports = { HttpError, resolveCaller, accessFor, handler };
+module.exports = { HttpError, resolveCaller, accessFor, requireApp, handler };

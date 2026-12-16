@@ -418,4 +418,120 @@ function AdminUsers({ me, access, flags, flagDefs, onFlag, flagSaving, page = 's
   );
 }
 
-Object.assign(window, { Reports, AdminUsers, Toggle, SeeEveryoneModal, SchedulesModal });
+/* Admin > App and report security: for each app and report, an on/off switch, the roles that
+   open it (several are fine: any one opens it) and people named for it; plus a list of people
+   who open everything. access-rules.js lists the apps; an item left alone keeps its default. */
+function PersonAdder({ people, taken, onAdd }) {
+  const [v, setV] = useState('');
+  return (
+    <select value={v} onChange={e => { if (e.target.value) onAdd(e.target.value); setV(''); }}
+      style={{ padding: '5px 8px', borderRadius: 'var(--r-md)', border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontFamily: 'var(--font-body)', fontSize: 12.5 }}>
+      <option value="">Add a person…</option>
+      {people.filter(p => !taken.includes(p.email)).map(p => <option key={p.email} value={p.email}>{p.name}</option>)}
+    </select>
+  );
+}
+function PersonChips({ emails, info, nameOf, onRemove }) {
+  return (
+    <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6 }}>
+      {emails.map(e => (
+        <span key={e} className="badge" title={info[e] ? 'Added by ' + info[e].by + ' on ' + String(info[e].at || '').slice(0, 10) : 'Not saved yet'}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          {nameOf(e)}
+          <button onClick={() => onRemove(e)} aria-label={'Remove ' + nameOf(e)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', padding: 0, fontSize: 14, lineHeight: 1 }}>×</button>
+        </span>
+      ))}
+    </span>
+  );
+}
+function AppAccessPage({ me, access }) {
+  const R = window.PD_ACCESS_RULES;
+  const em = (l) => (Array.isArray(l) ? l : []).map(x => String((x && x.email) || x || '').toLowerCase()).filter(Boolean);
+  const stored = (window.HR && window.HR.appAccess) || {};
+  const info = useMemo(() => {   // who named each person, when (known once saved and reloaded)
+    const o = {};
+    (stored.seeEverything || []).forEach(x => { if (x && x.email) o[x.email] = x; });
+    Object.values(stored.apps || {}).forEach(a => ((a && a.people) || []).forEach(x => { if (x && x.email) o[x.email] = x; }));
+    return o;
+  }, []);
+  const start = () => {
+    const apps = {};
+    Object.keys(stored.apps || {}).forEach(id => { const a = stored.apps[id] || {}; apps[id] = { on: a.on !== false, roles: Array.isArray(a.roles) ? a.roles.slice() : null, people: em(a.people) }; });
+    return { apps, seeEverything: em(stored.seeEverything) };
+  };
+  const [cfg, setCfg] = useState(start);
+  const [status, setStatus] = useState('');
+  const people = useMemo(() => (window.EMPLOYEES || []).filter(e => e.status === 'Active' && e.workEmail)
+    .map(e => ({ email: e.workEmail.toLowerCase(), name: e.name })).sort((a, b) => a.name.localeCompare(b.name)), []);
+  const nameOf = (e) => (people.find(p => p.email === e) || {}).name || e;
+  const get = (id) => cfg.apps[id] || { on: true, roles: null, people: [] };
+  const set = (id, patch) => { setStatus(''); setCfg(c => ({ ...c, apps: { ...c.apps, [id]: { ...get(id), ...patch } } })); };
+  const rolesOf = (reg) => (get(reg.id).roles || reg.roles);
+  const flipRole = (reg, role) => {
+    const now = rolesOf(reg); const next = now.includes(role) ? now.filter(r => r !== role) : [...now, role];
+    set(reg.id, { roles: next });
+  };
+  const save = async () => {
+    setStatus('saving');
+    const apps = {};
+    Object.keys(cfg.apps).forEach(id => { const a = cfg.apps[id]; apps[id] = { on: a.on, roles: a.roles || undefined, people: a.people }; });
+    try { await saveOrgSection('appAccess', { apps, seeEverything: cfg.seeEverything }); setStatus('saved'); }
+    catch (e) { setStatus(e.message === 'conflict' ? 'Someone else just changed this. Reload and try again.' : 'Could not save (' + e.message + ')'); }
+  };
+  const groups = [...new Set(R.APP_REGISTRY.map(a => a.group))];
+  const roleName = (r) => (R.APP_ROLES.find(x => x[0] === r) || [])[1] || r;
+  const changed = (reg) => { const a = cfg.apps[reg.id]; return !!a && (a.on === false || a.roles || a.people.length); };
+  return (
+    <div className="fade-in">
+      <h1 style={{ fontSize: 'clamp(22px,3vw,28px)', marginBottom: 4 }}>App and report security</h1>
+      <p style={{ color: 'var(--ink-2)', fontSize: 14.5, marginBottom: 16 }}>Choose who can open each app and report. Pick one or more roles, or name individual people. Anything you leave alone keeps its normal access.</p>
+      <div className="card" style={{ padding: 'var(--pad)', marginBottom: 18 }}>
+        <div style={{ fontWeight: 600, fontSize: 14 }}>People who see everything</div>
+        <div style={{ fontSize: 12, color: 'var(--ink-3)', margin: '2px 0 10px' }}>Each of these people can open every app and report, including ones added later, unless that item is switched off.</div>
+        <PersonChips emails={cfg.seeEverything} info={info} nameOf={nameOf} onRemove={(e) => { setStatus(''); setCfg(c => ({ ...c, seeEverything: c.seeEverything.filter(x => x !== e) })); }} />{' '}
+        <PersonAdder people={people} taken={cfg.seeEverything} onAdd={(e) => { setStatus(''); setCfg(c => ({ ...c, seeEverything: [...c.seeEverything, e] })); }} />
+      </div>
+      {groups.map(g => (
+        <div key={g} style={{ marginBottom: 18 }}>
+          <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 10 }}>{g}</div>
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+            {R.APP_REGISTRY.filter(a => a.group === g).map((reg, i) => {
+              const a = get(reg.id);
+              return (
+                <div key={reg.id} style={{ padding: '14px var(--pad)', borderTop: i ? '1px solid var(--line-soft)' : 'none', opacity: a.on === false ? 0.65 : 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                    <div style={{ flex: 1, fontWeight: 600, fontSize: 14 }}>{reg.label}{changed(reg) && <span className="badge badge-warn" style={{ marginLeft: 8 }}>Changed</span>}</div>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: a.on !== false ? 'var(--ok)' : 'var(--ink-3)' }}>{a.on !== false ? 'On' : 'Off'}</span>
+                    <Toggle on={a.on !== false} onClick={() => set(reg.id, { on: a.on === false })} />
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+                    {R.APP_ROLES.map(([role, label]) => {
+                      const on = rolesOf(reg).includes(role);
+                      return (
+                        <button key={role} onClick={() => flipRole(reg, role)}
+                          style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 11px', fontSize: 12, fontWeight: 600, fontFamily: 'var(--font-body)',
+                            border: on ? '1.5px solid var(--accent)' : '1px solid var(--line)', background: on ? 'var(--accent-softer)' : 'var(--surface)', color: on ? 'var(--accent-strong)' : 'var(--ink-3)' }}>{label}</button>
+                      );
+                    })}
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 10 }}>
+                    <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>Also these people:</span>
+                    <PersonChips emails={a.people} info={info} nameOf={nameOf} onRemove={(e) => set(reg.id, { people: a.people.filter(x => x !== e) })} />
+                    <PersonAdder people={people} taken={a.people} onAdd={(e) => set(reg.id, { people: [...a.people, e] })} />
+                    {changed(reg) && <button className="btn btn-quiet" style={{ fontSize: 12 }} onClick={() => setCfg(c => { const apps = { ...c.apps }; delete apps[reg.id]; return { ...c, apps }; })}>Reset to normal</button>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 30 }}>
+        <button className="btn btn-primary" onClick={save} disabled={status === 'saving'}>{status === 'saving' ? 'Saving…' : 'Save who can open what'}</button>
+        <span style={{ fontSize: 13, color: status === 'saved' ? 'var(--ok)' : 'var(--ink-2)' }}>{status === 'saved' ? 'Saved' : (status !== 'saving' && status) || ''}</span>
+      </div>
+    </div>
+  );
+}
+
+Object.assign(window, { AppAccessPage, Reports, AdminUsers, Toggle, SeeEveryoneModal, SchedulesModal });

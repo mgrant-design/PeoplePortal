@@ -1,7 +1,7 @@
 /* api/feedback/index.js — feature requests and the roadmap ("feedback" container, partition key /id).
    Managers and above can view; only admins submit, vote, comment, react, set status and delete. */
 
-const { handler, resolveCaller } = require('../_shared/caller');
+const { handler, resolveCaller, requireApp } = require('../_shared/caller');
 const { cosmos, listAll, strip, collPath } = require('../_shared/cosmos');
 const { broadcast } = require('../_shared/push');
 const { writeNotice } = require('../_shared/notices');
@@ -24,6 +24,7 @@ async function notifyRecipient(context, { toEmail, toName, fromEmail, fromName, 
 
 module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const c = await resolveCaller(req);
+  requireApp(c, 'feedback');
   const { identity, me } = c;
   const coll = collPath('feedback');
   // voters stays server-only (no reason to expose the full list to every viewer), but each
