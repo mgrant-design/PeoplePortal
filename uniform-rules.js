@@ -55,7 +55,7 @@
     const caps = role === 'clinical' ? (ALLOWANCE[emp.employmentType] || NONE) : NONE;
     const from = cycleStart(now);
     const used = { ...NONE };
-    (priorOrders || []).filter(o => o.status !== 'denied' && dayAtOffices(Date.parse(o.createdAt)) >= from)
+    (priorOrders || []).filter(o => o.status !== 'denied' && o.status !== 'cancelled' && dayAtOffices(Date.parse(o.createdAt)) >= from)
       .forEach(o => (o.items || []).forEach(it => { if (it.cat in used) used[it.cat] += it.companyQty || 0; }));
     const remaining = {}; CATS.forEach(c => { remaining[c] = Math.max(0, caps[c] - used[c]); });
     const reason = role === 'none' ? 'role' : (ninetyDate && today < ninetyDate) ? 'ninety' : (role === 'clinical' && !ALLOWANCE[emp.employmentType]) ? 'noType' : '';

@@ -210,3 +210,21 @@ test('reading approvals asks the database for the matching requests instead of r
     assert.ok(ep.calls.some(c => c.query && /\/colls\/approvals$/.test(c.resId)));
   }
 });
+test('the sender can cancel a waiting request; nobody else can, and a decided one stays', async () => {
+  const st = store();
+  const sub = await as(st, eli.workEmail).call({ method: 'POST', body: { action: 'submit', kind: 'timeoff', payload: TO } });
+  const id = sub.body.record.id;
+  assert.equal((await as(st, mia.workEmail).call({ method: 'POST', body: { action: 'cancel', id } })).status, 403);
+  const r = await as(st, eli.workEmail).call({ method: 'POST', body: { action: 'cancel', id } });
+  assert.equal(r.status, 200); assert.equal(r.body.record.status, 'cancelled');
+  assert.equal((await as(st, mia.workEmail).call({ method: 'GET' })).body.toApprove.length, 0);
+  assert.equal((await as(st, mia.workEmail).call({ method: 'POST', body: { action: 'decide', id, decision: 'approve' } })).status, 409);
+  assert.equal((await as(st, eli.workEmail).call({ method: 'POST', body: { action: 'cancel', id } })).status, 409);
+});
+test('a cancelled offboarding notice does not block starting a new one', async () => {
+  const st = store();
+  const first = await as(st, mia.workEmail).call({ method: 'POST', body: { action: 'submit', kind: 'offboarding', payload: OB } });
+  await as(st, mia.workEmail).call({ method: 'POST', body: { action: 'cancel', id: first.body.record.id } });
+  const again = await as(st, mia.workEmail).call({ method: 'POST', body: { action: 'submit', kind: 'offboarding', payload: OB } });
+  assert.equal(again.status, 200);
+});

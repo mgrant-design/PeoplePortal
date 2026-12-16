@@ -3,6 +3,7 @@
 
 function fetchApprovals() { return pdApi('/api/approvals'); }
 function submitApproval(kind, payload) { return pdApi('/api/approvals', { method: 'POST', body: { action: 'submit', kind, payload } }); }
+function cancelApproval(id) { return pdApi('/api/approvals', { method: 'POST', body: { action: 'cancel', id } }); }
 function decideApproval(id, decision, note, option) { return pdApi('/api/approvals', { method: 'POST', body: { action: 'decide', id, decision, note, option } }); }
 
 const approvalStep = (r) => (r.steps || []).findIndex(s => s.status === 'pending');
@@ -71,4 +72,4 @@ function MyRequestRow({ record }) {
   );
 }
 
-Object.assign(window, { fetchApprovals, submitApproval, decideApproval, ApprovalRow, MyRequestRow });
+Object.assign(window, { fetchApprovals, submitApproval, decideApproval, cancelApproval, ApprovalRow, MyRequestRow });
