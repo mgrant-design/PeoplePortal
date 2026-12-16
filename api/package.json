@@ -2,7 +2,6 @@
   "name": "pdpp-api",
   "version": "1.0.0",
   "description": "Pure Dental People Portal — Azure Functions API",
-  "main": "index.js",
   "scripts": {
     "start": "func start",
     "prestart": "npm run sync",
