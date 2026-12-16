@@ -2,7 +2,7 @@ const test = require('node:test'); const assert = require('node:assert');
 const fs = require('fs'); const path = require('path');
 const API = path.join(__dirname, '..');
 const ROOT = path.join(API, '..');
-const EXEMPT = ['retentionCleanup', 'version', 'offersign', 'textsignup'];
+const EXEMPT = ['retentionCleanup', 'version', 'offersign', 'textsignup', 'chatevents'];
 const PENDING = [];
 
 const endpoints = fs.readdirSync(API, { withFileTypes: true })
@@ -129,18 +129,18 @@ test('no endpoint reaches the email, text or Chat services except through the ch
   const bad = [];
   for (const n of everyEndpoint) {
     const src = fs.readFileSync(path.join(API, n, 'index.js'), 'utf8');
-    if (/require\(['"]\.\.\/_shared\/(email|sms)['"]\)/.test(src)) bad.push(`${n}: loads the email or text file directly`);
+    if (/require\(['"]\.\.\/_shared\/(email|sms|gchat)['"]\)/.test(src)) bad.push(`${n}: loads the email, text or Chat app file directly`);
     if (/GCHAT_WEBHOOK|twilio|gmail|googleapis/i.test(src)) bad.push(`${n}: names a message service or its address`);
-    if (/NOTIFY_MODE|REDIRECT_(EMAILS|PHONES|GCHAT)/.test(src)) bad.push(`${n}: reads the sending setting itself`);
+    if (/NOTIFY_MODE|REDIRECT_(EMAILS|PHONES|GCHAT)|GCHAT_SPACE/.test(src)) bad.push(`${n}: reads the sending setting itself`);
   }
   assert.deepEqual(bad, []);
 });
 test('among the shared files, only the checkpoint loads the email and text files or reads the sending setting', () => {
   const dir = path.join(API, '_shared');
   const shared = fs.readdirSync(dir).filter(f => f.endsWith('.js') && f !== 'outbound.js');
-  const loads = shared.filter(f => /require\(['"]\.\/(email|sms)['"]\)/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
+  const loads = shared.filter(f => /require\(['"]\.\/(email|sms|gchat)['"]\)/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
   assert.deepEqual(loads, []);
-  const reads = shared.filter(f => /NOTIFY_MODE|GCHAT_WEBHOOK/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
+  const reads = shared.filter(f => /NOTIFY_MODE|GCHAT_WEBHOOK|GCHAT_SPACE/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
   assert.deepEqual(reads, []);
 });
 test('the notice writer asks the checkpoint where each notice goes', () => {
