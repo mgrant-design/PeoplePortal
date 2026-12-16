@@ -63,3 +63,14 @@ test('a failed save tells the candidate plainly, with no database detail', async
   const r = await ep.call({ method: 'POST', token: '', body: { id: 'c1', token: 'tok-1', decision: 'signed', signature: 'Cal Cand' } });
   assert.equal(r.status, 500); assert.deepEqual(r.body, { error: 'We couldn’t save your answer. Please try again.' });
 });
+test('a provider can give their NPI number when signing; it must be 10 digits, and only a provider offer takes one', async () => {
+  const p = page({ ...rec(), provider: true });
+  assert.equal((await p.open()).body.offer.provider, true);
+  assert.equal((await p.send({ decision: 'signed', signature: 'Cal Cand', npi: '12345' })).status, 400); assert.equal(p.saves(), 0);
+  const r = await p.send({ decision: 'signed', signature: 'Cal Cand', npi: '1234 567 893' });
+  assert.equal(r.status, 200); assert.equal(p.docs.c1.offer.npi, '1234567893');
+  const q = page(rec());
+  assert.equal((await q.open()).body.offer.provider, false);
+  assert.equal((await q.send({ decision: 'signed', signature: 'Cal Cand', npi: '1234567893' })).status, 400);
+  assert.equal((await page(rec()).send({ decision: 'signed', signature: 'Cal Cand' })).status, 200);
+});

@@ -83,6 +83,9 @@
         '<div class="panel">' +
         '<div style="font-weight:600;margin-bottom:4px;">Type your full legal name to sign</div>' +
         '<input id="sigInput" placeholder="Full legal name" />' +
+        (o.provider ? '<div style="font-weight:600;margin:14px 0 4px;">NPI Number <span style="font-weight:400;color:var(--ink-3)">(optional)</span></div>' +
+          '<input id="npiInput" inputmode="numeric" maxlength="12" placeholder="10 digits" />' +
+          '<div style="font-size:13px;margin-top:4px;"><a href="https://npiregistry.cms.hhs.gov/search" target="_blank" rel="noopener">Look Up Your NPI</a></div>' : '') +
         '<div style="font-weight:600;margin:14px 0 4px;">Draw your signature <span style="font-weight:400;color:var(--ink-3)">(optional)</span></div>' +
         '<canvas id="sigPad" style="width:100%;height:140px;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none;display:block;"></canvas>' +
         '<button type="button" id="sigClear" style="margin-top:6px;background:none;border:none;padding:0;color:var(--ink-3);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px;">Clear drawing</button>' +
@@ -95,7 +98,8 @@
       document.getElementById('sigClear').onclick = pad.clear;
       submitBtn.onclick = async () => {
         submitBtn.disabled = true; submitBtn.textContent = 'Submitting…';
-        try { await api('POST', { decision: 'signed', signature: sigInput.value.trim(), signatureImage: pad.image() }); renderDone('signed'); }
+        try { const npiEl = document.getElementById('npiInput');
+          await api('POST', { decision: 'signed', signature: sigInput.value.trim(), signatureImage: pad.image(), ...(npiEl && npiEl.value.trim() ? { npi: npiEl.value.trim() } : {}) }); renderDone('signed'); }
         catch (e) { submitBtn.disabled = false; submitBtn.textContent = 'Confirm & accept offer'; alert('Couldn’t submit: ' + e.message); }
       };
     };
