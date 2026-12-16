@@ -7,6 +7,11 @@ on:
     types: [opened, synchronize, reopened, closed]
     branches:
       - main
+# One deploy at a time: a newer push cancels an older deploy still running, so an older
+# version can never finish last and replace a newer one on the live site.
+concurrency:
+  group: deploy-live-site
+  cancel-in-progress: true
 jobs:
   build_and_deploy_job:
     if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'closed')
@@ -43,6 +48,15 @@ jobs:
             "${SHA:0:7}" "$SHA" "$RUN" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > version.json
           cp version.json api/version/version.json
           cat version.json
+      # Only the site's own files go to the website. Anything else in the repo (workflows,
+      # notes, settings files) is never uploaded. api/tests/site-files.test.js fails when a
+      # new file or folder appears that this list doesn't account for.
+      - name: Gather the site's files
+        run: |
+          mkdir site
+          cp -- *.html *.js *.jsx *.css staticwebapp.config.json version.json site/
+          cp -r chat-card site/
+          ls site | wc -l
       - name: Build And Deploy
         id: builddeploy
         uses: Azure/static-web-apps-deploy@v1
@@ -51,7 +65,7 @@ jobs:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           action: "upload"
           production_branch: "main"
-          app_location: "/"
+          app_location: "site"
           api_location: "api"
           output_location: ""
   close_pull_request_job:
