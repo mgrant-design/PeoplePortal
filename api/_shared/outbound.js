@@ -16,6 +16,7 @@
      email and portal notices → REDIRECT_EMAILS (comma-separated)
      text messages            → REDIRECT_PHONES (comma-separated)
      Google Chat              → REDIRECT_GCHAT_WEBHOOK
+     Google Chat app cards    → REDIRECT_GCHAT_SPACE (the test space's address)
 
    Every redirected or recorded message is also saved to the Outbox for the Outbox page.
    Outbox entries live in the notices container under their own partition (OUTBOX_KEY), which
@@ -25,6 +26,7 @@ const https = require('https');
 const db = require('./cosmos');
 const email = require('./email');
 const sms = require('./sms');
+const gchat = require('./gchat');
 const optin = require('./textoptin');
 const rules = require('./access-rules');
 
@@ -35,6 +37,8 @@ const TEST_DOC = 'outbound-test';             // appState document (partition /t
 const MODE_LABEL = { live: 'Live', redirect: 'Redirect', record: 'Record Only' };
 /* the Chat spaces the portal posts to, and the setting that holds each one's address */
 const CHAT_SPACES = { hiring: { setting: 'APPLICANTS_GCHAT_WEBHOOK', label: 'Hiring' }, schedule: { setting: 'SCHEDULE_GCHAT_WEBHOOK', label: 'Schedule' } };
+/* the spaces the Chat app posts cards in (api/_shared/gchat.js), and the setting that holds each one's address */
+const APP_SPACES = { onboarding: { setting: 'ONBOARDING_GCHAT_SPACE', label: 'Onboarding' } };
 
 function mode() {
   const raw = String(process.env.NOTIFY_MODE || '').toLowerCase().replace(/[^a-z]/g, '');
@@ -78,7 +82,7 @@ async function savedTest() {
   saved = { at: Date.now(), doc };
   return doc;
 }
-/* → { emails, phones, chat } — where redirected messages go right now */
+/* → { emails, phones, chat, chatSpace } — where redirected messages go right now */
 async function testTargets() {
   const doc = (await savedTest()) || {};
   const pick = (savedList, setting) => (listOf(savedList).length ? listOf(savedList) : listOf(process.env[setting]));
@@ -87,6 +91,7 @@ async function testTargets() {
     emails: [...new Set(emails.length ? emails : rules.DEVELOPERS)],
     phones: [...new Set(pick(doc.phones, 'REDIRECT_PHONES').map(sms.normPhone).filter(Boolean))],
     chat: String(doc.chat || process.env.REDIRECT_GCHAT_WEBHOOK || '').trim(),
+    chatSpace: gchat.spaceName(doc.chatSpace || process.env.REDIRECT_GCHAT_SPACE),
   };
 }
 /* Save the test addresses (the Outbox page, administrators). `chat` undefined keeps the
@@ -278,6 +283,42 @@ async function postChat(space, text, { why } = {}) {
   return r.posted ? { posted: true, redirected: true } : { ...r, recorded: true };
 }
 
+/* Post a card through the Chat app in one of its spaces ('onboarding'), and delete the card
+   it replaces, so a space never holds two cards for the same thing. The new card is posted
+   before the old one is deleted, so a failed post leaves the old card where it was.
+   `message` is the Chat API message body ({ cardsV2 }); `summary` is plain text for the
+   Outbox; `replaces` is the name of the card posted last time.
+   In Test mode the card goes to the test space with a TEST line at the top.
+   → { posted, message? (the new card's name, to pass as `replaces` next time), error?,
+       redirected?, recorded? }. Never throws. */
+async function postCard(space, message, { why, summary, replaces } = {}) {
+  const def = APP_SPACES[space];
+  if (!def) return { posted: false, error: 'unknown Chat space ' + space };
+  const real = gchat.spaceName(process.env[def.setting]);
+  const m = await currentMode();
+  const swap = async (target, body) => {
+    const r = await gchat.createMessage(target, body);
+    if (r.posted && replaces) await gchat.deleteMessage(replaces);
+    return r.posted ? { posted: true, message: r.name } : { posted: false, error: r.error };
+  };
+  if (m === 'live') return real ? swap(real, message) : { posted: false, error: 'chat · no space set' };
+  const entry = { channel: 'chat', why: why || '', intended: [`${def.label} space${real ? '' : ' (no address set yet)'}`], subject: '', body: summary || '' };
+  const target = m === 'redirect' ? (await testTargets()).chatSpace : '';
+  if (!target) {
+    const reason = m === 'record' ? 'Record Only' : 'No test Chat space';
+    await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
+    return { posted: false, recorded: true, error: m === 'record' ? '' : 'chat · no test space set' };
+  }
+  const r = await swap(target, withTestLine(message, def.label));
+  await record({ ...entry, outcome: r.posted ? 'redirected' : 'recorded', reason: r.posted ? '' : r.error, sentTo: r.posted ? ['the test Chat space'] : [] });
+  return r.posted ? { ...r, redirected: true } : { ...r, recorded: true };
+}
+/* the same card, with a first section that says it's a test and where it was meant to go */
+function withTestLine(message, label) {
+  const line = { widgets: [{ textParagraph: { text: `<b>TEST</b> · meant for the ${label} space` } }] };
+  return { ...message, cardsV2: (message.cardsV2 || []).map(c => ({ ...c, card: { ...c.card, sections: [line, ...((c.card && c.card.sections) || [])] } })) };
+}
+
 /* ---- portal notices (api/_shared/notices.js asks before it writes one) ----
    → { deliverTo: [emails whose inbox gets it], label: a prefix for the title, redirected, recorded } */
 async function noticeRoute(toEmail, toName) {
@@ -311,9 +352,10 @@ async function status() {
   const t = await testTargets();
   return {
     mode: m, modeLabel: MODE_LABEL[m],
-    testEmails: t.emails, testPhones: t.phones, testChat: !!t.chat,
-    services: { email: email.emailConfigured(), text: sms.smsConfigured(), chatHiring: chatConfigured('hiring'), chatSchedule: chatConfigured('schedule') },
+    testEmails: t.emails, testPhones: t.phones, testChat: !!t.chat, testChatSpace: !!t.chatSpace,
+    services: { email: email.emailConfigured(), text: sms.smsConfigured(), chatHiring: chatConfigured('hiring'), chatSchedule: chatConfigured('schedule'),
+      chatApp: gchat.appConfigured(), chatOnboarding: !!gchat.spaceName(process.env.ONBOARDING_GCHAT_SPACE) },
   };
 }
 
-module.exports = { mode, currentMode, setLive, status, textingOpen, textingStatus, sendEmail, sendText, sendTexts, postChat, chatConfigured, noticeRoute, recordNotice, saveTestTargets, listOutbox, clearOutbox, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, MODE_LABEL };
+module.exports = { mode, currentMode, setLive, status, textingOpen, textingStatus, sendEmail, sendText, sendTexts, postChat, postCard, chatConfigured, noticeRoute, recordNotice, saveTestTargets, listOutbox, clearOutbox, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, MODE_LABEL };
