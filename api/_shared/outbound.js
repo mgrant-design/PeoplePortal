@@ -140,10 +140,10 @@ const escapeHtml = (s) => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<
 
 /* ---- email ---- */
 /* → { sent, reason?, redirected?, recorded? }. Never throws. `why` names what set it off. */
-async function sendEmail({ to, cc, subject, html, fromName, why }) {
+async function sendEmail({ to, cc, subject, html, fromName, replyTo, why }) {
   if (!to) return { sent: false, reason: 'no recipient' };
   const m = await currentMode();
-  if (m === 'live') return email.sendEmail({ to, cc, subject, html, fromName });
+  if (m === 'live') return email.sendEmail({ to, cc, subject, html, fromName, replyTo });
   const ccList = Array.isArray(cc) ? cc.filter(Boolean) : (cc ? [cc] : []);
   const entry = { channel: 'email', why: why || '', intended: [to, ...ccList.map(a => 'cc ' + a)], subject, body: html };
   const targets = m === 'redirect' ? (await testTargets()).emails : [];

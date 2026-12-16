@@ -6,5 +6,6 @@ api/_shared/approvals-text.js
 api/_shared/weekmerge.js
 node_modules/
 api/_shared/uniform-rules.js
+api/_shared/onboarding-rules.js
 *.md
 docs/

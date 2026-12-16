@@ -40,56 +40,309 @@ function newHireApplicant(f, me, at, id) {
 function obDay(iso) {
   if (!iso) return '';
   const d = new Date(iso + 'T12:00:00Z');
-  return isNaN(d) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  return isNaN(d) ? '' : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
-function OnboardingStatus({ me, access, employees, onApplicants, onNewHire, onOpenEmp }) {
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-  const list = useMemo(() => hiresInOnboarding(employees, today), [employees, today]);
+/* ---------- the onboarding run: a hire's steps, from api/onboarding ---------- */
+const OB = () => window.PD_ONBOARDING;
+const OB_STEP_ICON = { offer: 'pen', record: 'users', email: 'mail', text: 'chat', npi: 'shield', license: 'shield', dea: 'shield', accounts: 'list', call: 'phone', chat: 'comment' };
+const obTone = (s) => (s.state === 'error' ? 'error' : s.state === 'flag' || /Test/.test(s.chip) ? 'warn' : s.state === 'done' ? 'ok' : 'neutral');
+const OB_CHIP = {
+  ok: { background: 'var(--ok-soft)', color: 'var(--ok)' },
+  warn: { background: 'var(--warn-soft)', color: 'oklch(0.45 0.11 70)' },
+  error: { background: 'var(--danger-soft)', color: 'var(--danger)' },
+  neutral: { background: 'var(--surface-2)', color: 'var(--ink-2)', border: '1px solid var(--line)' },
+};
+const obChip = (text, tone) => <span style={{ display: 'inline-flex', alignItems: 'center', padding: '4px 11px', borderRadius: 'var(--r-pill)', fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap', ...OB_CHIP[tone] }}>{text}</span>;
+const OB_STRIPE = { background: 'repeating-linear-gradient(135deg,transparent,transparent 18px,rgba(255,255,255,.07) 18px,rgba(255,255,255,.07) 36px),linear-gradient(150deg,var(--accent),var(--accent-strong))' };
+
+function ObDot({ step, line }) {
+  const tone = obTone(step);
+  const testDone = step.state === 'done' && /Test/.test(step.chip);
+  const look = tone === 'error' ? { background: 'var(--danger-soft)', color: 'var(--danger)', border: '1.5px solid var(--danger)' }
+    : tone === 'warn' && !testDone ? { background: 'var(--warn)', color: '#fff' }
+    : testDone ? { background: 'var(--accent)', color: '#fff' }
+    : step.state === 'done' ? { background: 'var(--ok)', color: '#fff' }
+    : { background: 'var(--surface)', color: 'var(--ink-2)', border: '1.5px solid var(--line-strong, var(--line))' };
+  const icon = step.state === 'done' && !testDone ? 'check' : OB_STEP_ICON[step.key] || 'dots';
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none' }}>
+      <div style={{ width: 32, height: 32, borderRadius: '50%', display: 'grid', placeItems: 'center', boxSizing: 'border-box', ...look }}>
+        {tone === 'error'
+          ? <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" style={{ width: 15, height: 15 }} aria-hidden="true"><circle cx="10" cy="10" r="6.5" /><path d="M5.5 14.5l9-9" /></svg>
+          : <Icon name={icon} style={{ width: 16, height: 16 }} />}
+      </div>
+      {line && <div style={{ flex: 1, width: 2, minHeight: 14, background: step.state === 'done' ? 'var(--ok)' : 'var(--line)' }} />}
+    </div>
+  );
+}
+
+/* the pop-up frame from the mockups: striped top, an icon tile, then the body */
+function ObPopup({ icon, iconColor, onClose, labelledBy, children }) {
+  useEffect(() => { const h = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
+  return ReactDOM.createPortal((
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <div role="dialog" aria-modal="true" aria-labelledby={labelledBy} onClick={e => e.stopPropagation()} style={{ width: 'min(460px,100%)', maxHeight: '92vh', overflowY: 'auto', background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 26, boxShadow: '0 24px 60px rgba(0,0,0,.18)', textAlign: 'center' }}>
+        <div style={{ height: 112, position: 'relative', borderRadius: '26px 26px 0 0', ...OB_STRIPE }}>
+          <button onClick={onClose} aria-label="Close" style={{ position: 'absolute', top: 12, right: 12, width: 34, height: 34, borderRadius: 999, border: 'none', background: 'rgba(255,255,255,.18)', color: '#fff', display: 'grid', placeItems: 'center', cursor: 'pointer' }}><Icon name="x" style={{ width: 16, height: 16 }} /></button>
+        </div>
+        <div style={{ width: 76, height: 76, borderRadius: 26, background: 'var(--surface)', boxShadow: '0 8px 24px rgba(0,0,0,.1)', display: 'grid', placeItems: 'center', margin: '-38px auto 0', position: 'relative', color: iconColor || 'var(--accent-strong)' }}><Icon name={icon} style={{ width: 34, height: 34 }} /></div>
+        {children}
+      </div>
+    </div>
+  ), document.body);
+}
+const obBig = (primary) => ({ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, minHeight: 58, padding: '10px 14px', borderRadius: 16, font: '600 15px var(--font-body)', cursor: 'pointer',
+  ...(primary ? { background: 'var(--accent)', color: '#fff', border: '1.5px solid var(--accent)' } : { background: 'var(--surface)', color: 'var(--ink)', border: '1.5px solid var(--line)' }) });
+const obField = { width: '100%', boxSizing: 'border-box', padding: '13px 14px', borderRadius: 12, font: '16px var(--font-body)', border: '1.5px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', outline: 'none' };
+
+/* IT/HR checks off one account */
+function ObCheckOff({ run, item, onClose, onSaved, flash }) {
+  const [username, setUsername] = useState('');
+  const [agreed, setAgreed] = useState(false);
+  const [nudge, setNudge] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const save = () => {
+    if (!agreed) { setNudge(true); return; }
+    setBusy(true);
+    pdApi('/api/onboarding', { method: 'POST', body: { action: 'check', id: run.id, item: item.key, username } })
+      .then(res => onSaved(res.run))
+      .catch(e => { setBusy(false); flash && flash('Couldn’t save (' + ((e && e.message) || 'error') + ')'); });
+  };
+  if (item.doneAt) return (
+    <ObPopup icon="check" iconColor="var(--ok)" onClose={onClose} labelledBy="ob-co-t">
+      <div style={{ padding: '18px 30px 30px' }}>
+        <h2 id="ob-co-t" style={{ fontSize: 25, lineHeight: 1.15, margin: '10px 0 0' }}>{item.label}: Done</h2>
+        <p style={{ margin: '14px 0 0', fontSize: 15, color: 'var(--ink-2)' }}>{[item.doneByName, OB().stamp(item.doneAt)].filter(Boolean).join(' · ')}{item.username ? ' · ' + item.username : ''}</p>
+        <button onClick={onClose} style={{ ...obBig(false), width: '100%', marginTop: 24 }}>Close</button>
+      </div>
+    </ObPopup>
+  );
+  return (
+    <ObPopup icon="list" onClose={onClose} labelledBy="ob-co-t">
+      <div style={{ padding: '18px 30px 0' }}>
+        <h2 id="ob-co-t" style={{ fontSize: 25, lineHeight: 1.15, margin: '10px 0 0', textWrap: 'balance' }}>{item.label}: {run.name}</h2>
+        <ul style={{ display: 'inline-block', textAlign: 'left', margin: '16px 0 0', paddingLeft: 22, fontSize: 15, lineHeight: 1.6, color: 'var(--ink-2)' }}>
+          {String(item.detail || '').split(' · ').filter(Boolean).map(l => <li key={l}>{l}</li>)}
+        </ul>
+      </div>
+      <div style={{ padding: '20px 30px 0', textAlign: 'left' }}>
+        <label htmlFor="ob-user" style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 6 }}>{item.label} User Name (Optional)</label>
+        <input id="ob-user" value={username} onChange={e => setUsername(e.target.value)} style={obField} />
+        <label style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10, padding: '13px 14px', border: '1.5px solid ' + (nudge ? 'var(--danger)' : 'var(--line)'), borderRadius: 12, fontSize: 15, fontWeight: 600, lineHeight: 1.3, cursor: 'pointer' }}>
+          <input type="checkbox" checked={agreed} onChange={e => { setAgreed(e.target.checked); setNudge(false); }} style={{ width: 20, height: 20, margin: 0, flex: 'none', accentColor: 'var(--accent)' }} />
+          <span>I made this account in {item.label}.</span>
+        </label>
+      </div>
+      <div style={{ padding: '24px 22px 26px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <button onClick={onClose} style={obBig(false)}><span>Not Yet</span><span style={{ fontSize: 12, fontWeight: 500 }}>Leave It Waiting</span></button>
+        <button onClick={save} disabled={busy} style={obBig(true)}><span>{nudge ? 'Box Not Checked!' : busy ? 'Saving…' : 'Mark Done'}</span><span style={{ fontSize: 12, fontWeight: 500 }}>{nudge ? 'Check the Box' : 'Saves Name and Time'}</span></button>
+      </div>
+    </ObPopup>
+  );
+}
+
+/* the NPI registry's answer next to the staff record */
+function ObNpi({ run, canCheck, onClose, onSaved, flash }) {
+  const n = run.npi || {};
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState('');
+  const act = (action) => {
+    setBusy(action);
+    pdApi('/api/onboarding', { method: 'POST', body: { action, id: run.id, note } })
+      .then(res => { setBusy(''); onSaved(res.run, action === 'npiReviewed'); })
+      .catch(e => { setBusy(''); flash && flash('Couldn’t save (' + ((e && e.message) || 'error') + ')'); });
+  };
+  const reg = n.registry || {};
+  const ours = n.ours || {};
+  const diff = new Set((n.diffs || []).map(d => d.field));
+  const stateName = (v) => v;
+  const rows = [
+    ['Name', `${ours.first || run.first || ''} ${ours.last || run.last || ''}`.trim(), [reg.first, reg.middle && reg.middle[0] + '.', reg.last].filter(Boolean).join(' ')],
+    ['Type', ours.type || '', reg.type || ''],
+    ['License State', stateName(ours.state || ''), (reg.states || []).join(', ')],
+    ['Status', '—', reg.status || (n.status === 'mismatch' && !n.registry ? 'Not Found' : '')],
+  ];
+  const cols = { display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 8, padding: '10px 14px' };
+  return (
+    <ObPopup icon="shield" iconColor="oklch(0.55 0.12 70)" onClose={onClose} labelledBy="ob-npi-t">
+      <div style={{ padding: '18px 30px 0' }}>
+        <h2 id="ob-npi-t" style={{ fontSize: 25, lineHeight: 1.15, margin: '10px 0 0' }}>{n.number ? 'NPI ' + n.number : 'No NPI'}</h2>
+      </div>
+      {n.number && (
+        <div style={{ margin: '18px 30px 0', border: '1px solid var(--line)', borderRadius: 14, textAlign: 'left', fontSize: 14, overflow: 'hidden' }}>
+          <div style={{ ...cols, padding: '9px 14px', background: 'var(--surface-2)', fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)' }}><span>Checked</span><span>Our Record</span><span>Registry</span></div>
+          {rows.map(([f, o, r]) => {
+            const bad = diff.has(f) || (f === 'Name' && diff.has('NPI'));
+            return <div key={f} style={{ ...cols, borderTop: '1px solid var(--line)', background: bad ? 'var(--warn-soft)' : 'transparent' }}><span style={{ fontWeight: 600 }}>{f}</span><span>{o || '—'}</span><span style={{ fontWeight: bad ? 700 : 600, color: bad ? 'oklch(0.45 0.11 70)' : 'var(--ok)' }}>{r || '—'}</span></div>;
+          })}
+        </div>
+      )}
+      {canCheck && n.status === 'mismatch' && !n.reviewedAt && (
+        <div style={{ padding: '16px 30px 0' }}>
+          <input value={note} onChange={e => setNote(e.target.value)} aria-label="Notes (Optional)" placeholder="Type Notes Here (Optional)" style={obField} />
+        </div>
+      )}
+      {canCheck && (
+        <div style={{ padding: '22px 22px 0', display: 'grid', gridTemplateColumns: n.status === 'mismatch' && !n.reviewedAt ? '1fr 1fr' : '1fr', gap: 10 }}>
+          <button onClick={() => act('npiCheck')} disabled={!!busy} style={obBig(false)}><span>{busy === 'npiCheck' ? 'Checking…' : 'Check Again'}</span></button>
+          {n.status === 'mismatch' && !n.reviewedAt && <button onClick={() => act('npiReviewed')} disabled={!!busy} style={obBig(true)}><span>Reviewed</span><span style={{ fontSize: 12, fontWeight: 500 }}>Saves Name and Note</span></button>}
+        </div>
+      )}
+      <p style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--ink-3)', margin: 0, padding: '16px 30px 24px' }}>{['NPPES', n.at && OB().stamp(n.at)].filter(Boolean).join(' · ')}{n.reviewedAt ? ' · Reviewed by ' + n.reviewedByName + (n.note ? ': “' + n.note + '”' : '') : ''}</p>
+    </ObPopup>
+  );
+}
+
+/* one hire's run, as the mockup board "Onboarding page — a hire's run" */
+function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
+  const steps = OB().stepsFor(run);
+  const done = steps.filter(s => s.state === 'done').length;
+  const [checking, setChecking] = useState(null);   // the account item in the pop-up
+  const [npiOpen, setNpiOpen] = useState(false);
+  const focusRef = useRef(null);
+  useEffect(() => {
+    if (!focusStep) return;
+    if (focusRef.current) focusRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (canCheck && focusStep === 'accounts') { const next = (run.accounts || []).find(a => !a.doneAt); if (next) setChecking(next); }
+    if (focusStep === 'npi' && run.provider) setNpiOpen(true);
+  }, [run.id, focusStep]);
+  const saved = (next, msg) => { setChecking(null); setNpiOpen(false); onChanged(next); if (msg) flash && flash(msg); };
+  const sub = [run.role, run.office, run.start && 'Starts ' + obDay(run.start), run.manager && 'Manager: ' + run.manager].filter(Boolean).join(' · ');
+  const action = (s) => {
+    if (s.key === 'npi' && (s.state !== 'done' || canCheck)) return <> · <a href="#" onClick={e => { e.preventDefault(); setNpiOpen(true); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>{s.state === 'flag' ? 'Review' : canCheck ? 'Check Again' : 'View'}</a></>;
+    return null;
+  };
+  return (
+    <div className="card" style={{ padding: 0, overflow: 'hidden', borderRadius: 26 }}>
+      <div style={{ height: 72, ...OB_STRIPE }} />
+      <div style={{ padding: '0 clamp(18px,3vw,28px) 26px' }}>
+        <div style={{ marginTop: -36, position: 'relative', width: 'fit-content', borderRadius: 26, boxShadow: '0 8px 24px rgba(0,0,0,.1)' }}><PhotoAvatar emp={{ id: run.empId, name: run.name }} size={72} /></div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '12px 18px', marginTop: 12 }}>
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <h2 style={{ margin: 0, fontSize: 26, lineHeight: 1.15 }}>{run.name}</h2>
+            <div style={{ color: 'var(--ink-2)', fontSize: 14.5 }}>{sub}</div>
+          </div>
+          {obChip(`${done} of ${steps.length} Done`, 'neutral')}
+        </div>
+        <div style={{ marginTop: 24, display: 'flex', flexDirection: 'column' }}>
+          {steps.map((s, i) => {
+            const focused = focusStep === s.key;
+            return (
+              <div key={s.key} ref={focused ? focusRef : null} style={{ display: 'flex', gap: 14, ...(focused ? { margin: '0 -10px', padding: '8px 10px 0', borderRadius: 14, background: 'var(--accent-softer)' } : {}) }}>
+                <ObDot step={s} line={i < steps.length - 1} />
+                <div style={{ flex: 1, minWidth: 0, paddingBottom: 18 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between' }}>
+                    <div style={{ fontWeight: 700, color: s.state === 'error' ? 'var(--ink-2)' : 'var(--ink)' }}>{s.label}</div>
+                    {obChip(s.chip, s.key === 'accounts' ? 'neutral' : obTone(s))}
+                  </div>
+                  {s.text && <div style={s.mono ? { fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: 13, color: 'var(--danger)', marginTop: 2 } : { color: 'var(--ink-2)', fontSize: 14 }}>{s.text}{action(s)}</div>}
+                  {!s.text && action(s) && <div style={{ color: 'var(--ink-2)', fontSize: 14 }}>{action(s)}</div>}
+                  {s.key === 'accounts' && (
+                    <div style={{ marginTop: 10, border: '1px solid var(--line)', borderRadius: 14, overflow: 'hidden' }}>
+                      {(s.items || []).map((a, j) => (
+                        <div key={a.key} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 14px', padding: '12px 14px', borderTop: j ? '1px solid var(--line)' : 'none' }}>
+                          <div style={{ flex: 'none', width: 24, height: 24, borderRadius: 7, boxSizing: 'border-box', display: 'grid', placeItems: 'center', ...(a.doneAt ? { background: 'var(--accent)', color: '#fff' } : { border: '1.5px solid var(--ink-3)', background: 'var(--surface)' }) }}>{a.doneAt && <Icon name="check" style={{ width: 14, height: 14 }} />}</div>
+                          <div style={{ flex: 1, minWidth: 200 }}><div style={{ fontWeight: 600 }}>{a.label}</div><div style={{ fontSize: 13, color: 'var(--ink-3)' }}>{a.detail}</div></div>
+                          {a.doneAt
+                            ? <button className="btn btn-quiet" onClick={() => setChecking(a)} style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600, padding: '4px 6px' }}>{[a.doneByName, OB().stamp(a.doneAt)].filter(Boolean).join(' · ')}</button>
+                            : <>
+                                <span style={{ fontSize: 13, color: 'var(--ink-2)', fontWeight: 600 }}>Waiting on IT/HR</span>
+                                {canCheck && <button className="btn btn-primary" onClick={() => setChecking(a)} style={{ borderRadius: 'var(--r-pill)' }}>Mark Done</button>}
+                              </>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {checking && <ObCheckOff run={run} item={checking} onClose={() => setChecking(null)} onSaved={(next) => saved(next, checking.label + ' marked done.')} flash={flash} />}
+      {npiOpen && <ObNpi run={run} canCheck={canCheck} onClose={() => setNpiOpen(false)} onSaved={(next, reviewed) => (reviewed ? saved(next, 'NPI marked reviewed.') : onChanged(next))} flash={flash} />}
+    </div>
+  );
+}
+
+function OnboardingStatus({ me, access, employees, onApplicants, onNewHire, onOpenEmp, onOutbox, link, flash }) {
+  const [data, setData] = useState(null);   // { runs, testMode, canCheck, notStarted }
+  const [error, setError] = useState('');
+  const [openId, setOpenId] = useState(link ? link.run : '');
+  const [focus, setFocus] = useState(link ? link.step : '');
+  const [starting, setStarting] = useState('');
+  const load = () => pdApi('/api/onboarding').then(d => { setData(d); setError(''); }).catch(e => setError((e && e.message) || 'error'));
+  useEffect(() => { load(); const h = () => load(); window.addEventListener('pd-onboarding-changed', h); return () => window.removeEventListener('pd-onboarding-changed', h); }, []);
+  const runs = useMemo(() => ((data && data.runs) || []).slice().sort((a, b) => (a.start || '9999').localeCompare(b.start || '9999') || a.name.localeCompare(b.name)), [data]);
+  const open = runs.find(r => r.id === openId) || (!link && runs[0]) || null;
+  const changed = (next) => { if (next) setData(d => ({ ...d, runs: d.runs.map(r => (r.id === next.id ? next : r)) })); };
+  const start = (empId) => {
+    setStarting(empId);
+    pdApi('/api/onboarding', { method: 'POST', body: { action: 'start', empId } })
+      .then(res => { setStarting(''); setOpenId(res.run.id); load(); })
+      .catch(e => { setStarting(''); flash && flash('Couldn’t start (' + ((e && e.message) || 'error') + ')'); });
+  };
 
   return (
     <div className="fade-in">
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
-        <div>
-          <h1 style={{ fontSize: 'clamp(22px,3vw,28px)' }}>Onboarding</h1>
-          <p style={{ color: 'var(--ink-2)', fontSize: 14.5, marginTop: 6 }}>{list.length} new hire{list.length === 1 ? '' : 's'}</p>
-        </div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        <h1 style={{ fontSize: 'clamp(22px,3vw,28px)' }}>Onboarding</h1>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          {data && data.testMode && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--warn-soft)', border: '1px solid var(--warn)', color: 'oklch(0.42 0.1 70)', borderRadius: 'var(--r-pill)', padding: '7px 14px', fontSize: 13.5, fontWeight: 600 }}>
+              <Icon name="bolt" style={{ width: 16, height: 16 }} />
+              <span>Test mode is on: messages go to IT only; Setup in {onOutbox ? <a href="#" onClick={e => { e.preventDefault(); onOutbox(); }} style={{ color: 'inherit', fontWeight: 700 }}>Admin &gt; Outbox</a> : 'Admin > Outbox'}</span>
+            </div>
+          )}
           {onApplicants && <button className="btn btn-ghost" onClick={onApplicants}><Icon name="users" /> Applicants</button>}
-          {onNewHire && <button className="btn btn-primary" onClick={onNewHire}><Icon name="plus" /> New hire</button>}
+          {onNewHire && <button className="btn btn-primary" onClick={onNewHire}><Icon name="plus" /> New Hire</button>}
         </div>
       </div>
 
-      {list.length === 0 ? (
-        <div className="card" style={{ padding: 'clamp(28px,5vw,44px)', textAlign: 'center' }}>
-          <h3 style={{ fontSize: 17 }}>No new hires</h3>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {list.map(h => {
-            const emp = (employees || []).find(e => e.id === h.id);
-            return (
-              <button key={h.id} className="card" onClick={() => onOpenEmp && emp && onOpenEmp(emp)}
-                style={{ padding: 'var(--pad)', display: 'flex', alignItems: 'center', gap: 16, textAlign: 'left', cursor: 'pointer', border: '1px solid var(--line)', flexWrap: 'wrap' }}>
-                <PhotoAvatar emp={{ id: h.id, name: h.name }} size={42} />
-                <div style={{ flex: 1, minWidth: 200 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 600, fontSize: 15 }}>{h.name}</span>
-                    {h.provider && <Icon name="star" style={{ width: 13, height: 13, color: 'var(--accent)' }} />}
-                    {h.employmentType && <span className="badge badge-todo" style={{ fontSize: 10.5 }}>{h.employmentType}</span>}
+      {error && !data && <div className="card" style={{ padding: 24, color: 'var(--danger)' }}>Couldn’t load onboarding ({error})</div>}
+      {!data && !error && <div className="card" style={{ padding: 24, color: 'var(--ink-3)' }}>Loading…</div>}
+      {data && link && link.run && !runs.some(r => r.id === link.run) && openId === link.run && (
+        <div className="card" style={{ padding: 'clamp(28px,5vw,44px)', textAlign: 'center', marginBottom: 16 }}><Icon name="lock" style={{ width: 28, height: 28, color: 'var(--ink-3)' }} /><h3 style={{ fontSize: 17, marginTop: 8 }}>No Access</h3></div>
+      )}
+      {data && !runs.length && !(data.notStarted || []).length && (
+        <div className="card" style={{ padding: 'clamp(28px,5vw,44px)', textAlign: 'center' }}><h3 style={{ fontSize: 17 }}>No New Hires</h3></div>
+      )}
+      {data && (runs.length > 0 || (data.notStarted || []).length > 0) && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-start' }}>
+          <div style={{ flex: '1 1 300px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {runs.map(r => {
+              const steps = OB().stepsFor(r);
+              const done = steps.filter(s => s.state === 'done').length;
+              const sel = open && open.id === r.id;
+              return (
+                <button key={r.id} onClick={() => { setOpenId(r.id); setFocus(''); }} className="card"
+                  style={{ display: 'flex', gap: 12, alignItems: 'center', textAlign: 'left', cursor: 'pointer', padding: '14px 16px', borderRadius: 18, border: sel ? '2px solid var(--accent)' : '1px solid var(--line)' }}>
+                  <PhotoAvatar emp={{ id: r.empId, name: r.name }} size={42} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700 }}>{r.name}</div>
+                    <div style={{ fontSize: 13, color: 'var(--ink-3)' }}>{[r.role, r.office].filter(Boolean).join(' · ')}</div>
+                    <div style={{ marginTop: 8, height: 6, borderRadius: 9, background: 'var(--surface-2)' }}><div style={{ width: Math.round(done / steps.length * 100) + '%', height: 6, borderRadius: 9, background: 'var(--accent)' }} /></div>
+                    <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 5 }}>{OB().progressLine(steps)}</div>
                   </div>
-                  <div style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{[h.jobTitle, h.loc].filter(Boolean).join(' · ')}</div>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'auto auto', gap: '3px 14px', fontSize: 12.5, flex: 'none' }}>
-                  <span style={{ color: 'var(--ink-3)' }}>Offer signed</span><span>{obDay(h.hiredOn) || '—'}</span>
-                  <span style={{ color: 'var(--ink-3)' }}>Work email</span><span>{h.workEmail || '—'}</span>
-                </div>
-                <span className={`badge ${h.started ? 'badge-ok' : 'badge-prog'}`} style={{ flex: 'none' }}>
-                  {h.startDate ? (h.started ? 'Started ' : 'Starts ') + obDay(h.startDate) : 'No start date'}
-                </span>
-              </button>
-            );
-          })}
+                </button>
+              );
+            })}
+            {(data.notStarted || []).length > 0 && (
+              <div className="card" style={{ padding: '12px 14px', borderRadius: 18 }}>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.05em', textTransform: 'uppercase', marginBottom: 6 }}>Not Started · {data.notStarted.length}</div>
+                {data.notStarted.map(h => (
+                  <div key={h.empId} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0' }}>
+                    <span style={{ flex: 1, fontWeight: 600, fontSize: 14 }}>{h.name}</span>
+                    <button className="btn btn-ghost" disabled={!!starting} onClick={() => start(h.empId)} style={{ padding: '6px 13px', fontSize: 12.5, borderRadius: 'var(--r-pill)' }}>{starting === h.empId ? 'Starting…' : 'Start Onboarding'}</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div style={{ flex: '999 1 600px', minWidth: 0 }}>
+            {open && <ObRun key={open.id} run={open} canCheck={data.canCheck} focusStep={open.id === openId ? focus : ''} onChanged={changed} flash={flash} />}
+          </div>
         </div>
       )}
     </div>

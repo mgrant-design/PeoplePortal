@@ -1,0 +1,163 @@
+/* api/_shared/onboarding.js — a hire's onboarding run. A signed offer starts one
+   (api/_shared/hire.js); the Onboarding page reads and updates it (api/onboarding).
+
+   Runs are saved in the appState container under their own partition (TYPE), one document
+   per hire, id 'onb-<employee id>', written create-only so a hire never gets two.
+   What each step shows is worked out by onboarding-rules.js, shared with the page.
+
+   Every step does something real or waits on a person:
+     welcome email and text  through outbound (Test mode sends them to the test inbox and phones)
+     NPI check               the public NPI registry (providers only)
+     accounts                a checklist IT/HR checks off; each check saves who and when
+     Chat card               posted through the Chat app; each change replaces the last card */
+
+const db = require('./cosmos');
+const outbound = require('./outbound');
+const npi = require('./npi');
+const welcome = require('./welcome');
+const card = require('./onboardingcard');
+const rules = require('./onboarding-rules');
+const { normLoc } = require('./access-rules');
+
+const APP = db.collPath('appState');
+const TYPE = 'onboarding-run';
+const BASE = process.env.PORTAL_URL || 'https://peopleportal.puredental.com';
+const HR_MAILBOX = process.env.GMAIL_SEND_AS || 'hr@puredental.com';
+const lower = (v) => String(v || '').trim().toLowerCase();
+const nameOf = (e) => (e ? e.name || `${e.first || ''} ${e.last || ''}`.trim() : '');
+
+const runId = (empId) => 'onb-' + String(empId).replace(/[\/\\?#]/g, '_');
+
+async function getRun(id) {
+  const r = await db.cosmos({ verb: 'GET', resId: `${APP}/docs/${id}`, path: `/${APP}/docs/${id}`, partitionKey: TYPE });
+  if (r && r.status === 200 && r.body && r.body.type === TYPE) return { run: db.strip(r.body), etag: r.body._etag };
+  if (r && r.status === 404) return null;
+  if (!r || r.status !== 200) throw new Error('onboarding run read failed: ' + (r && r.status));
+  return null;
+}
+async function listRuns() {
+  return (await db.listAll(APP, { partitionKey: TYPE })).map(db.strip).filter(d => d.type === TYPE);
+}
+
+/* Change a run: fn(run) → the next run. Saved with the run's etag; on a clash it reads
+   again and tries again, so two changes at once both land. → the saved run */
+async function update(id, fn) {
+  for (let i = 0; i < 4; i++) {
+    const got = await getRun(id);
+    if (!got) return null;
+    const next = { ...fn(got.run), id: got.run.id, type: TYPE, updatedAt: new Date().toISOString() };
+    const r = await db.cosmos({ verb: 'POST', resId: APP, path: `/${APP}/docs`, body: next, partitionKey: TYPE, upsert: true, ifMatch: got.etag });
+    if (r.status === 200 || r.status === 201) return db.strip(r.body);
+    if (r.status !== 412) throw new Error('onboarding run save failed: ' + r.status);
+  }
+  throw new Error('onboarding run save failed: too many changes at once');
+}
+
+/* ---- the steps that do something ---- */
+
+async function sendWelcomeEmail(run, office) {
+  const at = new Date().toISOString();
+  if (!run.personalEmail) return { outcome: 'failed', reason: 'no personal email', at };
+  const msg = welcome.build({ first: run.first, role: run.role, office, officeName: run.office, start: run.start, arrival: run.arrival || '', manager: run.manager, managerTitle: run.managerTitle }, { base: BASE });
+  const r = await outbound.sendEmail({
+    to: run.personalEmail, subject: msg.subject, html: msg.html, fromName: run.manager || 'Pure Dental',
+    replyTo: [run.managerEmail, HR_MAILBOX].filter(Boolean), why: 'Welcome email for ' + run.name,
+  });
+  if (r.sent && r.redirected) return { outcome: 'test', to: run.personalEmail, at };
+  if (r.sent) return { outcome: 'sent', to: run.personalEmail, at };
+  return { outcome: 'failed', reason: r.reason || 'not sent', at };
+}
+
+async function sendWelcomeText(run) {
+  const at = new Date().toISOString();
+  const { text } = welcome.build({ first: run.first, officeName: run.office, office: { name: run.office }, start: run.start });
+  const r = await outbound.sendText({ to: run.mobile, name: run.name, body: text, why: 'Welcome text for ' + run.name });
+  if (r.sent && r.redirected) return { outcome: 'test', to: run.mobile, phones: (r.sentTo || []).length, at };
+  if (r.sent) return { outcome: 'sent', to: run.mobile, at };
+  if (/not signed up/.test(r.reason || '')) return { outcome: 'skipped', at };
+  return { outcome: 'failed', reason: r.reason || 'not sent', at };
+}
+
+/* number: the NPI on file. officeState: 'NY'. → run.npi */
+async function checkNpi(run, number, officeState) {
+  const at = new Date().toISOString();
+  const n = String(number || '').trim();
+  if (!n) return { status: 'none', at };
+  const found = await npi.lookup(n);
+  if (found.error) return { status: 'unreachable', number: n, at };
+  if (!found.found) return { status: 'mismatch', number: n, at, diffs: [{ field: 'NPI', ours: n, registry: 'Not found' }], registry: null };
+  const ours = { first: run.first, last: run.last, type: run.kind === 'dentist' ? 'Dentist' : 'Hygienist', state: officeState || '' };
+  const diffs = rules.npiDiffs(ours, found);
+  return { status: diffs.length ? 'mismatch' : 'match', number: n, at, diffs, ours, registry: found };
+}
+
+/* the card's steps: the run's steps, less the card itself */
+function cardFor(run) {
+  const steps = rules.stepsFor(run).filter(s => s.key !== 'chat')
+    .map(s => ({ key: s.key, label: s.label, state: s.state === 'flag' ? 'waiting' : s.state, text: s.card }));
+  return card.build({ id: run.id, name: run.name, role: run.role, office: run.office, manager: run.manager, start: run.start, steps }, { base: BASE });
+}
+
+/* post the run's card, replacing the last one → run.chat */
+async function postCard(run) {
+  const { message, summary } = cardFor(run);
+  const r = await outbound.postCard('onboarding', message, { why: 'Onboarding card for ' + run.name, summary, replaces: run.chat && run.chat.message });
+  const at = new Date().toISOString();
+  if (r.posted) return { outcome: r.redirected ? 'test' : 'posted', message: r.message, at };
+  // a card that could not be posted leaves the last one in place, so its name is kept
+  return { outcome: 'failed', reason: r.error || (r.recorded ? 'recorded only' : 'not posted'), message: run.chat && run.chat.message, at };
+}
+
+/* After any change: post the card again and save where it is. Never throws. */
+async function refreshCard(context, id) {
+  try {
+    const got = await getRun(id);
+    if (!got) return null;
+    const chat = await postCard(got.run);
+    return await update(id, (r) => ({ ...r, chat }));
+  } catch (e) {
+    if (context && context.log && context.log.error) context.log.error('onboarding card update failed', e);
+    return null;
+  }
+}
+
+/* ---- starting a run ---- */
+
+/* applicant: the signed applicant. employee: the record hireSigned made or found.
+   how: 'created' | 'linked' | 'rehired'. → the run (an existing one if this hire already has one).
+   Throws only when the run can't be saved. */
+async function startRun(context, { applicant, employee, how, employees, support }) {
+  const id = runId(employee.id);
+  const existing = await getRun(id);
+  if (existing) return existing.run;
+  const people = employees || [];
+  const offices = (support && support.offices) || [];
+  const officeName = applicant.office || employee.location || '';
+  const office = offices.find(o => normLoc(o.name) === normLoc(officeName)) || { name: officeName };
+  const mgr = people.find(e => lower(e.workEmail) && lower(e.workEmail) === lower(employee.managerEmail));
+  const offer = applicant.offer || {};
+  const role = offer.role || applicant.role || employee.jobTitle || '';
+  const provider = !!(employee.provider || applicant.provider);
+  const kind = rules.roleKind({ provider, providerType: employee.providerType, role, department: employee.department || applicant.dept });
+  const run = {
+    id, type: TYPE, empId: employee.id, applicantId: applicant.id,
+    name: nameOf(employee) || applicant.name || '', first: employee.first || applicant.first || '', last: employee.last || applicant.last || '',
+    role, office: office.name || officeName, start: offer.startDate || employee.startDate || '', arrival: offer.arrival || '',
+    manager: nameOf(mgr) || employee.manager || '', managerEmail: lower(employee.managerEmail), managerTitle: (mgr && mgr.jobTitle) || '',
+    provider, kind, workEmail: employee.workEmail || '', personalEmail: applicant.email || employee.personalEmail || '', mobile: applicant.phone || employee.mobile || '',
+    signedAt: offer.signedAt ? new Date(offer.signedAt).toISOString() : new Date().toISOString(),
+    record: { how: how || 'created', at: employee.createdAt || employee.rehiredAt || new Date().toISOString() },
+    accounts: rules.accountsFor(kind), createdAt: new Date().toISOString(),
+  };
+  const c = await db.cosmos({ verb: 'POST', resId: APP, path: `/${APP}/docs`, body: run, partitionKey: TYPE, upsert: false });
+  if (c.status === 409) { const won = await getRun(id); if (won) return won.run; }
+  if (c.status !== 200 && c.status !== 201) throw new Error('onboarding run create failed: ' + c.status);
+
+  const email = await sendWelcomeEmail(run, office);
+  const text = await sendWelcomeText(run);
+  const npiResult = provider ? await checkNpi(run, employee.npi || applicant.npi || offer.npi, office.state || 'NY') : undefined;
+  await update(id, (r) => ({ ...r, email, text, ...(npiResult ? { npi: npiResult } : {}) }));
+  return (await refreshCard(context, id)) || (await getRun(id) || {}).run;
+}
+
+module.exports = { TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, cardFor };

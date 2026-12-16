@@ -142,15 +142,18 @@ test('progress: the count, the bar to the nearest 5%, and one line per step with
   const third = build({ ...run, steps: [run.steps[0], run.steps[3], { ...run.steps[3], key: 'b' }] }, { base: 'https://p.test' });
   assert.equal(third.message.cardsV2[0].card.sections[2].widgets[0].image.imageUrl, 'https://p.test/chat-card/progress-35.png');
 });
-test('the button opens the first step that is not done, and the current step stands out', () => {
+test('the button opens the first step waiting on a person, else the first not done, and that step stands out', () => {
   installStubs();
   const { build } = require(path.join(SHARED, 'onboardingcard.js'));
   const { message, summary } = build(run, { base: 'https://peopleportal.puredental.com/' });
   const sections = message.cardsV2[0].card.sections;
   const button = sections[3].widgets[0].buttonList.buttons[0];
   assert.equal(button.text, 'Open in People Portal');
-  assert.equal(button.onClick.openLink.url, 'https://peopleportal.puredental.com/onboarding/r1/license');
+  assert.equal(button.onClick.openLink.url, 'https://peopleportal.puredental.com/onboarding/r1/denticon');
   assert.equal(stepCols(sections[2].widgets[3])[0].widgets[0].decoratedText.text, '<font color="#9c2e1a"><b>State License</b></font>');
+  assert.equal(stepCols(sections[2].widgets[4])[0].widgets[0].decoratedText.text, '<font color="#1f6594"><b>Denticon</b></font>');
+  const errorsOnly = build({ ...run, steps: run.steps.slice(0, 3) }, { base: 'https://p.test' });
+  assert.equal(errorsOnly.message.cardsV2[0].card.sections[3].widgets[0].buttonList.buttons[0].onClick.openLink.url, 'https://p.test/onboarding/r1/license');
   assert.ok(summary.includes('× State License · license · no registry connected'));
   const allDone = build({ ...run, steps: run.steps.map(s => ({ ...s, state: 'done' })) }, { base: 'https://p.test' });
   assert.equal(allDone.message.cardsV2[0].card.sections[3].widgets[0].buttonList.buttons[0].onClick.openLink.url, 'https://p.test/onboarding/r1');
