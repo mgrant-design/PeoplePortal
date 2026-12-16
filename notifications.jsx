@@ -163,6 +163,7 @@ function sentStatus(r) {
   if (r.status === 'approved' && r.effect === 'failed') return 'Approved · not applied';
   if (r.status === 'approved') return 'Approved' + (r.kind === 'timeoff' && r.paid === false ? ' · unpaid' : '');
   if (r.status === 'denied') return 'Denied';
+  if (r.status === 'cancelled') return 'Cancelled';
   const step = approvalStep(r);
   if (step < 0) return '';
   const st = r.steps[step];
@@ -192,6 +193,9 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
   const decide = (record, decision, note, option) => decideApproval(record.id, decision, note, option)
     .then((res) => { reloadApprovals(); flash && flash(decision === 'deny' ? 'Request denied.' : (res && res.record && res.record.effect === 'failed') ? 'Approved, but nothing was changed — the schedule changed after the request was sent. It needs to be sent again.' : 'Approved.'); })
     .catch(e => { reloadApprovals(); flash && flash('Couldn’t save the decision (' + ((e && e.message) || 'error') + ')'); });
+  // takes back every request in a sent row (a batch of offered shifts is one row)
+  const cancelSent = (row) => Promise.allSettled(row.records.filter(r => r.status === 'pending').map(r => cancelApproval(r.id)))
+    .then(res => { reloadApprovals(); const bad = res.filter(x => x.status === 'rejected'); flash && flash(bad.length ? 'Couldn’t cancel (' + ((bad[0].reason && bad[0].reason.message) || 'error') + ')' : 'Request cancelled.'); });
   const pendingIds = new Set(appr.toApprove.map(r => r.id));
   // approvals waiting here show as their rows, so their notices stay out of To Do
   const aboutApproval = (n) => !!(n.deepLink && n.deepLink.approvalId);
@@ -283,10 +287,12 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
       sub = [d0.when, d0.detail].filter(Boolean).join(' · ');
     }
     const note = (first.steps || []).map(x => x.note).filter(Boolean).pop();
+    const pending = first.status === 'pending';
     return (
       <div key={row.key} style={rowStyle(i, false, false)}>
         {dot(false)}
         {lines(main, [sub, sentStatus(first), note ? `“${note}”` : ''])}
+        {pending && typeof cancelApproval === 'function' && <button onClick={() => cancelSent(row)} className="btn btn-ghost" style={pill()}>Cancel</button>}
       </div>
     );
   };

@@ -291,7 +291,7 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
       if (!c.access.caps.viewAll && !reportingTree(c.me, c.employees).some(e => e.id === p.empId)) {
         throw new HttpError(403, 'You can start a notice only for someone on your team');
       }
-      const open = (await queryAll(COLL, [['kind', '=', 'offboarding'], ['payload.empId', '=', String(p.empId || '')]])).map(strip).find(r => r.status !== 'denied');
+      const open = (await queryAll(COLL, [['kind', '=', 'offboarding'], ['payload.empId', '=', String(p.empId || '')]])).map(strip).find(r => r.status !== 'denied' && r.status !== 'cancelled');
       if (open) throw new HttpError(409, 'A notice for this person is already open');
     }
     const check = Object.prototype.hasOwnProperty.call(SUBMIT_CHECKS, input.kind) ? SUBMIT_CHECKS[input.kind] : null;
@@ -349,6 +349,19 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
     return { status: 200, body: { record } };
   }
 
+  if (input.action === 'cancel') {
+    // the person who sent a request can take it back while nobody has decided it
+    const id = String(input.id || '');
+    const got = await cosmos({ verb: 'GET', resId: `${COLL}/docs/${id}`, path: `/${COLL}/docs/${id}`, partitionKey: id });
+    if (!id || got.status !== 200) throw new HttpError(404, 'Request not found');
+    const record = strip(got.body);
+    if (String(record.submittedBy || '').toLowerCase() !== email) throw new HttpError(403, 'Only the person who sent a request can cancel it');
+    if (record.status !== 'pending') throw new HttpError(409, 'This was already decided.');
+    const saved = await save({ ...record, status: 'cancelled', cancelledAt: new Date().toISOString(), waitingOn: [] }, got.body._etag);
+    broadcast(context, 'approvals-changed', { id: saved.id });
+    return { status: 200, body: { record: saved } };
+  }
+
   if (input.action === 'markSent') {
     // the uniform approver marks approved orders as sent to the vendor, or back
     const approver = String(((c.support || {}).approvers || {}).uniform || '').toLowerCase();
@@ -367,7 +380,7 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
     return { status: 200, body: { changed } };
   }
 
-  throw new HttpError(400, "action must be 'submit', 'decide' or 'markSent'");
+  throw new HttpError(400, "action must be 'submit', 'decide', 'cancel' or 'markSent'");
 });
 
 fn.EFFECTS = EFFECTS;
