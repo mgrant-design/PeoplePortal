@@ -1,5 +1,9 @@
-/* notifications.jsx — the bell panel: approvals waiting on you and the requests you
-   sent, notices and messages, open shifts for managers, and the time-off request form. */
+/* notifications.jsx — the bell panel, in four tabs:
+     Inbox    messages, mentions and reactions
+     Sent     requests this person sent, one row per batch, with who has to answer
+     To Do    approvals waiting on this person, and notices that need them to act
+     History  notices they dismissed, to restore
+   The alert sound lives behind the settings button. Colors and fonts follow the theme. */
 
 /* Empty-state: no "0 notifications" noise — just a soft, satisfied kaomoji that
    quietly exhales. Lines pick at random (never the same twice in a row) and start
@@ -124,18 +128,58 @@ function MessageComposer({ me, access, onSend, onCancel }) {
   );
 }
 
+const NOTIF_TABS = ['Inbox', 'Sent', 'To Do', 'History'];
+const SENT_GROUP = { swapOffer: 'Shifts You Offered', swapAccept: 'Shifts You Asked For', timeoff: 'Time Off', schedEdit: 'Schedule Changes', uniform: 'Uniform Orders', offboarding: 'Offboarding Notices', offer: 'Job Offers' };
+
+/* "Dec 15" today's year, "Dec 15, 2025" otherwise; "" when there's no time */
+function noticeDay(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  const o = { month: 'short', day: 'numeric', timeZone: 'America/New_York' };
+  if (d.getFullYear() !== new Date().getFullYear()) o.year = 'numeric';
+  return d.toLocaleDateString('en-US', o);
+}
+/* a notice that asks this person to approve a job offer, including ones written before notices had categories */
+const isOfferNotice = (n) => !!(n.deepLink && n.deepLink.view === 'applicants' && /^(Job offer|Offer ready for approval)/.test(n.title || ''));
+
+/* The requests this person sent, as rows: shift offers with the same office, hours, status
+   and approver become one row covering all their days. → [{ kind, records, ... }] */
+function sentRows(mine) {
+  const rows = [];
+  const byKey = new Map();
+  mine.forEach(r => {
+    const p = r.payload || {}; const s = p.shift || p;
+    const step = approvalStep(r);
+    const who = step >= 0 ? r.steps[step].who.join(',') : '';
+    const key = r.kind === 'swapOffer' ? ['swapOffer', s.office, s.start, s.end, r.status, r.effect || '', who].join('|') : r.id;
+    if (!byKey.has(key)) { const row = { key, kind: r.kind, records: [] }; byKey.set(key, row); rows.push(row); }
+    byKey.get(key).records.push(r);
+  });
+  rows.forEach(row => row.records.sort((a, b) => String(((a.payload || {}).shift || a.payload || {}).date || '').localeCompare(String(((b.payload || {}).shift || b.payload || {}).date || ''))));
+  return rows;
+}
+/* where a sent request stands, as data: "Keith Vibert, your manager · no answer yet", "Approved", "Denied" */
+function sentStatus(r) {
+  if (r.status === 'approved' && r.effect === 'failed') return 'Approved · not applied';
+  if (r.status === 'approved') return 'Approved' + (r.kind === 'timeoff' && r.paid === false ? ' · unpaid' : '');
+  if (r.status === 'denied') return 'Denied';
+  const step = approvalStep(r);
+  if (step < 0) return '';
+  const st = r.steps[step];
+  const names = st.who.map(approverName).join(' or ');
+  return `${names}${st.source === 'manager' ? ', your manager' : ''} · no answer yet`;
+}
+
 function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, onMarkRead, onDelete, onRestore, onOpenDeepLink }) {
+  const [tab, setTab] = useState('Inbox');
   const [composing, setComposing] = useState(false);
-  const [historyMode, setHistoryMode] = useState(false);
-  const [openByOffice, setOpenByOffice] = useState({});
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [sndChoice, setSndChoice] = useState(() => (window.PDSound ? window.PDSound.getChoice(me.id) : 1));
   const [sndMuted, setSndMuted] = useState(() => (window.PDSound ? window.PDSound.isMuted() : false));
   const sndNames = window.PDSound ? window.PDSound.names() : ['Sound 1', 'Sound 2'];
   const pickSnd = (n) => { if (!window.PDSound) return; window.PDSound.setMuted(false); window.PDSound.setChoice(me.id, n); setSndMuted(false); setSndChoice(n); window.PDSound.preview(n); };
-  const toggleSndMute = () => { if (!window.PDSound) return; const m = !sndMuted; window.PDSound.setMuted(m); setSndMuted(m); };
-  const sndCirc = (active) => ({ width: 26, height: 26, borderRadius: '50%', border: '1px solid ' + (active ? 'var(--accent)' : 'var(--line)'), background: active ? 'var(--accent)' : 'var(--surface)', color: active ? 'var(--on-accent)' : 'var(--ink-3)', fontSize: 12, fontWeight: 700, display: 'grid', placeItems: 'center', cursor: 'pointer', padding: 0, lineHeight: 1, flex: 'none' });
-  const isMgr = access.caps.viewAll || access.caps.viewTeam;
-  const locs = Object.keys(openByOffice);
+  const muteSnd = () => { if (!window.PDSound) return; window.PDSound.setMuted(true); setSndMuted(true); };
+  const myEmail = String(me.workEmail || me.email || '').toLowerCase();
   const live = notices.filter(n => !n.dismissed);
   const dismissed = notices.filter(n => n.dismissed);
   const catOf = (n) => n.category || 'message';
@@ -149,157 +193,173 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
     .then((res) => { reloadApprovals(); flash && flash(decision === 'deny' ? 'Request denied.' : (res && res.record && res.record.effect === 'failed') ? 'Approved, but nothing was changed — the schedule changed after the request was sent. It needs to be sent again.' : 'Approved.'); })
     .catch(e => { reloadApprovals(); flash && flash('Couldn’t save the decision (' + ((e && e.message) || 'error') + ')'); });
   const pendingIds = new Set(appr.toApprove.map(r => r.id));
-  // approvals waiting here show as their rows, so their notices stay out of Needs you
+  // approvals waiting here show as their rows, so their notices stay out of To Do
   const aboutApproval = (n) => !!(n.deepLink && n.deepLink.approvalId);
-  const needYou = live.filter(n => catOf(n) === 'action' && !aboutApproval(n));
+  const offerNotices = live.filter(isOfferNotice);
+  const otherToDo = live.filter(n => catOf(n) === 'action' && !aboutApproval(n) && !isOfferNotice(n));
   // a request notice whose approval no longer waits on this person is done: mark it read
   useEffect(() => {
     if (!apprLoaded || !onMarkRead) return;
     // only notices older than the approvals list, so one that just arrived isn't judged against a stale list
     live.filter(n => catOf(n) === 'action' && aboutApproval(n) && !n.read && (n.createdAt || '') < apprAsOf && !pendingIds.has(n.deepLink.approvalId)).forEach(n => onMarkRead(n.id));
   }, [apprLoaded, apprAsOf, appr, notices]);
-  const messages = live.filter(n => catOf(n) === 'message' || catOf(n) === 'mention');
-  const activity = live.filter(n => catOf(n) === 'social');
-  const fullyEmpty = (isMgr ? locs.length === 0 : true) && live.length === 0 && !appr.toApprove.length && !appr.mine.length;
-  // One notice card, reused across the tiers and the history view. Reactions ('social') render
-  // muted and never as “unread”; history items swap dismiss (×) for a restore action.
-  const NoticeCard = (n, historyItem) => {
-    const social = catOf(n) === 'social';
-    const unread = !n.read && !social && !historyItem;
-    return (
-      <div key={n.id} className="card" onClick={() => { if (!historyItem && !n.read && onMarkRead) onMarkRead(n.id); if (n.deepLink && n.deepLink.view !== 'approvals' && onOpenDeepLink) onOpenDeepLink(n.deepLink); }}
-        style={{ padding: 12, cursor: n.deepLink ? 'pointer' : ((n.read || historyItem) ? 'default' : 'pointer'), borderColor: unread ? 'var(--accent)' : 'var(--line)', background: unread ? 'var(--accent-softer)' : 'var(--surface)', opacity: (social || historyItem) ? 0.92 : 1 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{ fontWeight: 600, fontSize: 13.5, flex: 1, color: social ? 'var(--ink-2)' : 'var(--ink)' }}>{n.title || '(no subject)'}</div>
-          {n.urgent && <span className="badge badge-todo">Urgent</span>}
-          {unread && <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--accent)', flex: 'none' }} />}
-          {historyItem
-            ? <button onClick={(e) => { e.stopPropagation(); onRestore && onRestore(n.id); }} aria-label="Restore notification" title="Restore to inbox" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--accent-strong)', padding: 2, flex: 'none', display: 'inline-flex' }}><Icon name="refresh" style={{ width: 14, height: 14 }} /></button>
-            : <button onClick={(e) => { e.stopPropagation(); onDelete && onDelete(n.id); }} aria-label="Dismiss notification" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', padding: 2, flex: 'none' }}><Icon name="x" style={{ width: 14, height: 14 }} /></button>}
-        </div>
-        {n.body && <p style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 6 }}>{n.body}</p>}
-        <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 7 }}>from {n.fromName || n.fromEmail}</div>
-      </div>
-    );
+  const inbox = live.filter(n => !isOfferNotice(n) && (catOf(n) === 'message' || catOf(n) === 'mention' || catOf(n) === 'social'));
+  const sent = sentRows(appr.mine);
+  const counts = {
+    'Inbox': inbox.filter(n => !n.read && catOf(n) !== 'social').length,
+    'Sent': sent.filter(row => row.records[0].status === 'pending').length,
+    'To Do': appr.toApprove.length + offerNotices.length + otherToDo.length,
+    'History': 0,
   };
 
   useEffect(() => { const h = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
 
-  // Open & offered shifts come from this week's published schedules (new shift-list shape).
-  useEffect(() => {
-    if (!isMgr || typeof fetchSchedules !== 'function') return;
-    let cancelled = false;
-    fetchSchedules({ weekKey: (typeof thisWeekKey === 'function' ? thisWeekKey() : undefined) }).then(list => {
-      if (cancelled) return;
-      const byOffice = {};
-      list.forEach(s => {
-        if (!(typeof seesAll === 'function' ? seesAll(access, 'notifications') : access.caps.viewAll) && s.office !== me.loc) return;
-        (s.shifts || []).forEach(o => {
-          if (!o.open && !o.offered) return;
-          (byOffice[s.office] = byOffice[s.office] || []).push({ day: o.date, time: typeof shiftRange === 'function' ? shiftRange(o) : `${o.start}–${o.end}`, label: o.open ? 'Open' : 'Offered' });
-        });
-      });
-      setOpenByOffice(byOffice);
-    }).catch(() => {});
-    return () => { cancelled = true; };
-  }, [isMgr]);
+  const open = (n) => { if (!n.read && onMarkRead) onMarkRead(n.id); if (n.deepLink && n.deepLink.view !== 'approvals' && onOpenDeepLink) onOpenDeepLink(n.deepLink); };
+  const iconBtn = (active) => ({ width: 32, height: 32, borderRadius: 'var(--r-md)', border: 'none', display: 'grid', placeItems: 'center', cursor: 'pointer', padding: 0, flex: 'none', background: active ? 'var(--accent-softer)' : 'transparent', color: active ? 'var(--accent-strong)' : 'var(--ink-3)' });
+  const pill = (primary) => ({ flex: 'none', padding: '6px 13px', fontSize: 12.5, borderRadius: 'var(--r-pill)' });
+  const groupHead = (title, count, extra) => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '2px 4px 8px' }}>
+      <div style={{ flex: 1, fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.05em', textTransform: 'uppercase' }}>{title}{count != null ? ` · ${count}` : ''}</div>
+      {extra}
+    </div>
+  );
+  const list = (children) => <div style={{ border: '1px solid var(--line)', borderRadius: 'var(--r-lg)', overflow: 'hidden', background: 'var(--surface)' }}>{children}</div>;
+  const rowStyle = (i, unread, clickable) => ({ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 12px', borderTop: i ? '1px solid var(--line)' : 'none', background: unread ? 'var(--accent-softer)' : 'transparent', cursor: clickable ? 'pointer' : 'default' });
+  const dot = (on) => <div style={{ width: 8, flex: 'none' }}>{on && <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--accent)' }} />}</div>;
+  const lines = (main, subs) => (
+    <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{main}</div>
+      {subs.filter(Boolean).map((t, i) => <div key={i} style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t}</div>)}
+    </div>
+  );
+  const fromLine = (n) => { const f = String(n.fromEmail || '').toLowerCase(); return f && f !== myEmail ? (n.fromName || n.fromEmail) : ''; };
+  const dismissBtn = (n) => <button onClick={(e) => { e.stopPropagation(); onDelete && onDelete(n.id); }} aria-label="Dismiss" title="Dismiss" style={{ ...iconBtn(false), width: 26, height: 26 }}><Icon name="x" style={{ width: 14, height: 14 }} /></button>;
+
+  /* one notice as a row: title, then body, sender (when it isn't you) and day */
+  const noticeRow = (n, i, { action, history } = {}) => {
+    const social = catOf(n) === 'social';
+    const unread = !n.read && !social && !history;
+    return (
+      <div key={n.id} onClick={history ? undefined : () => open(n)} style={{ ...rowStyle(i, unread, !history), opacity: social ? 0.85 : 1 }}>
+        {dot(unread)}
+        {lines(n.title || '(no subject)', [[n.body].filter(Boolean).join(''), [fromLine(n), noticeDay(n.createdAt)].filter(Boolean).join(' · ')])}
+        {n.urgent && <span className="badge badge-todo" style={{ flex: 'none' }}>Urgent</span>}
+        {action}
+        {history
+          ? <button onClick={() => onRestore && onRestore(n.id)} className="btn btn-ghost" style={pill()}><Icon name="refresh" style={{ width: 13, height: 13 }} /> Restore</button>
+          : dismissBtn(n)}
+      </div>
+    );
+  };
+  /* a job offer waiting for approval: the candidate's name, then role · office · day */
+  const offerRow = (n, i) => {
+    const name = String(n.title || '').replace(/^(Job offer|Offer ready for approval)\s*[·—-]\s*/, '');
+    // older notices wrote "Name (Role, Office) has an offer ready…"; newer ones write "Role · Office"
+    const m = /\(([^)]*)\)/.exec(n.body || '');
+    const detail = m ? m[1].split(/,\s*/).join(' · ') : (n.body || '');
+    return (
+      <div key={n.id} onClick={() => open(n)} style={rowStyle(i, !n.read, true)}>
+        {dot(!n.read)}
+        {lines(name, [[detail, noticeDay(n.createdAt)].filter(Boolean).join(' · ')])}
+        <button className="btn btn-primary" style={pill(true)} onClick={(e) => { e.stopPropagation(); open(n); }}>Review</button>
+        {dismissBtn(n)}
+      </div>
+    );
+  };
+  /* one Sent row: a single request, or a batch of shift offers shown as one span of days */
+  const sentRow = (row, i) => {
+    const rs = row.records; const first = rs[0]; const last = rs[rs.length - 1];
+    const d0 = describeApproval(first); const d1 = describeApproval(last);
+    const p = first.payload || {}; const s = p.shift || p;
+    const times = s.start ? pdTime12(s.start) + (s.end ? '–' + pdTime12(s.end) : '') : '';
+    const dayOf = (d) => String(d.when || '').split(',')[0];
+    let main, sub;
+    if (row.kind === 'swapOffer' || row.kind === 'swapAccept' || row.kind === 'schedEdit') {
+      const span = rs.length > 1 ? `${dayOf(d0)} – ${dayOf(d1)}` : dayOf(d0);
+      main = [s.office, span].filter(Boolean).join(' · ');
+      sub = [rs.length > 1 ? `${rs.length} shifts` : '', times].filter(Boolean).join(' · ');
+    } else {
+      main = d0.what;
+      sub = [d0.when, d0.detail].filter(Boolean).join(' · ');
+    }
+    const note = (first.steps || []).map(x => x.note).filter(Boolean).pop();
+    return (
+      <div key={row.key} style={rowStyle(i, false, false)}>
+        {dot(false)}
+        {lines(main, [sub, sentStatus(first), note ? `“${note}”` : ''])}
+      </div>
+    );
+  };
+  const empty = (text) => <div style={{ display: 'grid', placeItems: 'center', minHeight: 260, fontSize: 15, fontWeight: 700, color: 'var(--ink-2)' }}>{text}</div>;
+
+  // Sent: one group per kind of request, in the order they first appear
+  const sentGroups = [];
+  sent.forEach(row => { let g = sentGroups.find(x => x.kind === row.kind); if (!g) { g = { kind: row.kind, rows: [] }; sentGroups.push(g); } g.rows.push(row); });
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 85, background: 'oklch(0.3 0.03 250 / 0.4)', display: 'flex', justifyContent: 'flex-end' }}>
-      <div onClick={e => e.stopPropagation()} className="fade-in" style={{ width: 'min(440px, 94vw)', height: '100%', background: 'var(--surface)', boxShadow: 'var(--shadow-lg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '16px 20px', borderBottom: '1px solid var(--line)' }}>
+      <div onClick={e => { e.stopPropagation(); setSettingsOpen(false); }} className="fade-in" style={{ width: 'min(440px, 94vw)', height: '100%', background: 'var(--surface)', boxShadow: 'var(--shadow-lg)', display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '16px 18px 12px' }}>
           <Icon name="bell" style={{ width: 19, height: 19, color: 'var(--accent)' }} />
           <h2 style={{ fontSize: 18, flex: 1 }}>Notifications</h2>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 4 }}>
-            {[1, 2].map(n => (
-              <button key={n} onClick={() => pickSnd(n)} aria-label={sndNames[n - 1] || ('Sound ' + n)} style={sndCirc(!sndMuted && sndChoice === n)}>{n}</button>
-            ))}
-            <button onClick={toggleSndMute} aria-label={sndMuted ? 'Unmute notifications' : 'Mute notifications'} style={sndCirc(sndMuted)}>
-              <svg viewBox="0 0 20 20" style={{ width: 13, height: 13 }} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h2.5L10 5v10L6.5 12H4z" /><path d="M13.5 7.5l3.5 5M17 7.5l-3.5 5" /></svg>
-            </button>
-            <button onClick={() => setHistoryMode(v => !v)} aria-label={historyMode ? 'Back to inbox' : 'Notification history'} title={historyMode ? 'Inbox' : 'History'} style={sndCirc(historyMode)}>
-              <Icon name={historyMode ? 'bell' : 'clock'} style={{ width: 13, height: 13 }} />
-            </button>
+          <button onClick={(e) => { e.stopPropagation(); setSettingsOpen(o => !o); }} aria-label="Notification settings" title="Settings" style={iconBtn(settingsOpen)}>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ width: 17, height: 17 }}><path d="M10 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z" /><path d="M16 10.9V9.1l-1.8-.4-.5-1.2 1-1.5-1.3-1.3-1.5 1-1.2-.5L10.9 4H9.1l-.4 1.8-1.2.5-1.5-1-1.3 1.3 1 1.5-.5 1.2L4 9.1v1.8l1.8.4.5 1.2-1 1.5 1.3 1.3 1.5-1 1.2.5.4 1.8h1.8l.4-1.8 1.2-.5 1.5 1 1.3-1.3-1-1.5.5-1.2z" /></svg>
+          </button>
+          <button onClick={onClose} aria-label="Close" style={iconBtn(false)}><Icon name="x" style={{ width: 16, height: 16 }} /></button>
+        </div>
+        {settingsOpen && (
+          <div onClick={e => e.stopPropagation()} style={{ position: 'absolute', top: 54, right: 56, width: 250, background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 'var(--r-lg)', boxShadow: 'var(--shadow-lg)', padding: 12, zIndex: 3 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.05em', textAlign: 'center', textTransform: 'uppercase' }}>Alert Sound</div>
+            <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+              {sndNames.map((name, i) => { const on = !sndMuted && sndChoice === i + 1; return <button key={name} onClick={() => pickSnd(i + 1)} className={on ? 'btn btn-primary' : 'btn btn-ghost'} style={{ flex: 1, padding: '7px 4px', fontSize: 12.5, justifyContent: 'center' }}>{name}</button>; })}
+              <button onClick={muteSnd} className={sndMuted ? 'btn btn-primary' : 'btn btn-ghost'} style={{ flex: 1, padding: '7px 4px', fontSize: 12.5, justifyContent: 'center' }}>Off</button>
+            </div>
           </div>
-          <button className="btn btn-quiet" style={{ padding: 8 }} onClick={onClose}><Icon name="x" /></button>
+        )}
+        <div role="tablist" style={{ margin: '0 14px', padding: 4, background: 'var(--surface-2, var(--line-soft))', borderRadius: 'var(--r-lg)', display: 'flex', gap: 4 }}>
+          {NOTIF_TABS.map(t => {
+            const on = t === tab; const c = counts[t];
+            return (
+              <button key={t} role="tab" aria-selected={on} onClick={() => setTab(t)} style={{ flex: 1, height: 34, border: 'none', borderRadius: 'var(--r-md)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 13, fontWeight: on ? 700 : 600, cursor: 'pointer', background: on ? 'var(--accent)' : 'transparent', color: on ? 'var(--on-accent)' : 'var(--ink-2)' }}>
+                {t}
+                {c > 0 && <span style={{ minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, boxSizing: 'border-box', display: 'inline-grid', placeItems: 'center', fontSize: 11, fontWeight: 700, background: on ? 'var(--on-accent)' : 'var(--accent-softer)', color: on ? 'var(--accent-strong)' : 'var(--accent-strong)' }}>{c}</span>}
+              </button>
+            );
+          })}
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: 20, display: (fullyEmpty && !historyMode && !composing) ? 'flex' : 'block' }}>
-          {historyMode ? (
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                <Icon name="clock" style={{ width: 16, height: 16, color: 'var(--accent)' }} />
-                <h3 style={{ fontSize: 14, flex: 1 }}>Dismissed history</h3>
-              </div>
-              {dismissed.length === 0 && <p style={{ fontSize: 13, color: 'var(--ink-3)' }}>Nothing dismissed yet.</p>}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{dismissed.map(n => NoticeCard(n, true))}</div>
-            </div>
-          ) : (fullyEmpty && !composing) ? <ZenEmpty isMgr={isMgr} onCompose={() => setComposing(true)} /> : <>
-          {/* NEEDS YOU — approvals waiting on this person, then action-required notices */}
-          {(appr.toApprove.length > 0 || needYou.length > 0) && (
-            <div style={{ marginBottom: 24 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                <Icon name="bell" style={{ width: 16, height: 16, color: 'var(--accent)' }} />
-                <h3 style={{ fontSize: 14, flex: 1 }}>Needs you</h3>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {appr.toApprove.map(r => <ApprovalRow key={r.id} record={r} onDecide={decide} />)}
-                {needYou.map(n => NoticeCard(n, false))}
-              </div>
-            </div>
-          )}
-          {/* MY REQUESTS — what this person sent and where each one is */}
-          {appr.mine.length > 0 && (
-            <div style={{ marginBottom: 24 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                <Icon name="list" style={{ width: 16, height: 16, color: 'var(--accent)' }} />
-                <h3 style={{ fontSize: 14, flex: 1 }}>My requests</h3>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{appr.mine.map(r => <MyRequestRow key={r.id} record={r} />)}</div>
-            </div>
-          )}
-          {/* MESSAGES & MENTIONS — direct messages + comment/reply mentions, with composer */}
-          <div style={{ marginBottom: 24 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <Icon name="mail" style={{ width: 16, height: 16, color: 'var(--accent)' }} />
-              <h3 style={{ fontSize: 14, flex: 1 }}>Messages &amp; mentions</h3>
-              <button className="btn btn-ghost" style={{ padding: '5px 11px', fontSize: 12.5 }} onClick={() => setComposing(c => !c)}><Icon name="plus" /> New</button>
-            </div>
+        <div style={{ flex: 1, overflowY: 'auto', padding: 14 }}>
+          {tab === 'Inbox' && <>
+            {inbox.length > 0 && <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '2px 4px 10px' }}>
+              <button className="btn btn-primary" style={pill(true)} onClick={() => setComposing(c => !c)}><Icon name="plus" /> New Message</button>
+            </div>}
             {composing && <MessageComposer me={me} access={access} onCancel={() => setComposing(false)} onSend={(body) => { setComposing(false); Promise.resolve(onSend && onSend(body)).then(() => flash && flash('Message sent.')).catch(err => flash && flash((err && err.message) || 'Send failed.')); }} />}
-            {messages.length === 0 && !composing && <p style={{ fontSize: 13, color: 'var(--ink-3)' }}>No messages.</p>}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{messages.map(n => NoticeCard(n, false))}</div>
-          </div>
-          {/* ACTIVITY — reactions, lowkey (no badge, no ding) */}
-          {activity.length > 0 && (
-            <div style={{ marginBottom: 24 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                <Icon name="sparkle" style={{ width: 16, height: 16, color: 'var(--ink-3)' }} />
-                <h3 style={{ fontSize: 14, flex: 1, color: 'var(--ink-2)' }}>Activity</h3>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{activity.map(n => NoticeCard(n, false))}</div>
-            </div>
-          )}
-          {/* open shifts — managers/HR */}
-          {isMgr && (
-            <div style={{ marginBottom: 24 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                <Icon name="calendar" style={{ width: 16, height: 16, color: 'var(--accent)' }} />
-                <h3 style={{ fontSize: 14 }}>Open shifts {(typeof seesAll === 'function' ? seesAll(access, 'notifications') : access.caps.viewAll) ? '· all locations' : '· ' + me.loc}</h3>
-              </div>
-              {locs.length === 0 ? <p style={{ fontSize: 13, color: 'var(--ink-3)' }}>No open shifts.</p> : locs.map(loc => (
-                <div key={loc} style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="pin" style={{ width: 12, height: 12 }} /> {loc} · {openByOffice[loc].length}</div>
-                  {openByOffice[loc].map((s, i) => (
-                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--r-md)', border: '1px solid var(--line)', background: 'var(--warn-soft)', marginBottom: 6 }}>
-                      <div style={{ flex: 1 }}><div style={{ fontWeight: 600, fontSize: 13.5 }}>{s.label} shift</div><div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-2)' }}>{s.day}{s.time ? ' · ' + s.time : ''}</div></div>
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-          )}
-
+            {inbox.length ? list(inbox.map((n, i) => noticeRow(n, i))) : (!composing && <div style={{ display: 'flex', minHeight: 320 }}><ZenEmpty isMgr={access.caps.viewAll || access.caps.viewTeam} onCompose={() => setComposing(true)} /></div>)}
           </>}
+
+          {tab === 'Sent' && (sentGroups.length ? sentGroups.map(g => (
+            <div key={g.kind} style={{ marginBottom: 18 }}>
+              {groupHead(SENT_GROUP[g.kind] || (APPROVAL_KIND_LABEL[g.kind] || 'Requests'), g.rows.length)}
+              {list(g.rows.map(sentRow))}
+            </div>
+          )) : empty('Nothing Sent'))}
+
+          {tab === 'To Do' && (counts['To Do'] ? <>
+            {appr.toApprove.length > 0 && <div style={{ marginBottom: 18 }}>
+              {groupHead('Requests to Approve', appr.toApprove.length)}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{appr.toApprove.map(r => <ApprovalRow key={r.id} record={r} onDecide={decide} />)}</div>
+            </div>}
+            {offerNotices.length > 0 && <div style={{ marginBottom: 18 }}>
+              {groupHead('Job Offers to Approve', offerNotices.length)}
+              {list(offerNotices.map(offerRow))}
+            </div>}
+            {otherToDo.length > 0 && <div style={{ marginBottom: 18 }}>
+              {groupHead('Needs You', otherToDo.length)}
+              {list(otherToDo.map((n, i) => noticeRow(n, i)))}
+            </div>}
+          </> : empty('Nothing to Do'))}
+
+          {tab === 'History' && (dismissed.length ? list(dismissed.map((n, i) => noticeRow(n, i, { history: true }))) : empty('Nothing Dismissed'))}
         </div>
       </div>
     </div>

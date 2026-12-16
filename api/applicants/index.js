@@ -363,8 +363,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       for (const who of approver.emps.filter(e => (e.workEmail || '').toLowerCase() !== String(identity.email || '').toLowerCase())) {
         try {
           await writeNotice(context, { to: (who.workEmail || '').toLowerCase(), from: { email: identity.email, name: nameOf(me) }, recipient: who,
-            title: 'Offer ready for approval — ' + (rec.name || 'Applicant'),
-            body: `${rec.name || 'Applicant'} (${(rec.offer && rec.offer.role) || rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) has an offer ready for your review.`,
+            title: 'Job offer · ' + (rec.name || 'Applicant'),
+            body: [(rec.offer && rec.offer.role) || rec.role, rec.office].filter(Boolean).join(' · '),
             deepLink: { view: 'applicants', applicantId: rec.id }, why: 'Offer submitted for approval' });
         } catch (e) { context.log.warn('offer notice failed', e); }
       }
