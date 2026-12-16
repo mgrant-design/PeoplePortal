@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const db = require('./cosmos');
 const { workEmailFor } = require('./access-rules');
 const { broadcast } = require('./push');
+const onboarding = require('./onboarding');
 
 const ROSTER = db.collPath('roster');
 const lower = (v) => String(v || '').trim().toLowerCase();
@@ -104,6 +105,12 @@ async function hireSigned(context, rec, by) {
     const linked = { ...fresh, employeeId: employee.id, hirePending: false };
     const up = await db.cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: linked, partitionKey: linked.office, upsert: true });
     if (up.status !== 200 && up.status !== 201) throw new Error('applicant link save failed: ' + up.status);
+    // the signature starts the hire's onboarding run; a failure leaves the hire in place
+    try {
+      const { employees, support } = await db.loadRosterAndSupport();
+      await onboarding.startRun(context, { applicant: linked, employee, how: rehired ? 'rehired' : created ? 'created' : 'linked', employees, support });
+      broadcast(context, 'onboarding-changed', { empId: employee.id });
+    } catch (e) { context.log.error('starting the onboarding run failed', e); }
     return linked;
   } catch (e) {
     context.log.error('creating the employee for a signed offer failed', e);

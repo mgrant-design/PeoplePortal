@@ -198,29 +198,32 @@ async function loadRoster() {
   return data;
 }
 
-/* A link in a text message opens the portal on the page it is about: /schedule on the
-   Schedule page, /requests on the panel that lists the person's requests. The address goes
-   back to the portal's own once it is read, and the page is remembered through sign-in.
-   (api/_shared/texts.js writes these links.) */
+/* A link opens the portal on the page it is about: /schedule (a text message) on the
+   Schedule page, /requests on the panel that lists the person's requests, and
+   /onboarding/<run>/<step> (the onboarding Chat card) on that hire's run at that step.
+   The address goes back to the portal's own once it is read, and the page is remembered
+   through sign-in. (api/_shared/texts.js and api/_shared/onboardingcard.js write these links.) */
 let pdLinkPage = (() => {
-  const m = /^\/(schedule|requests)\/?$/.exec(location.pathname);
-  let page = m ? m[1] : null;
+  const m = /^\/(schedule|requests)\/?$/.exec(location.pathname) || /^\/(onboarding(?:\/[^/?#]+){0,2})\/?$/.exec(location.pathname);
+  let page = m ? decodeURIComponent(m[1]) : null;
   try {
     if (page) { sessionStorage.setItem('pd_link_page', page); history.replaceState(null, '', '/'); }
     else page = sessionStorage.getItem('pd_link_page');
   } catch (e) {}
-  return page === 'schedule' || page === 'requests' ? page : null;
+  return page === 'schedule' || page === 'requests' || /^onboarding(\/|$)/.test(page || '') ? page : null;
 })();
-/* the page a text's link asked for, handed out once */
+/* the page a link asked for, handed out once */
 function takeLinkPage() {
   const page = pdLinkPage; pdLinkPage = null;
   try { sessionStorage.removeItem('pd_link_page'); } catch (e) {}
   return page;
 }
+/* 'onboarding/onb-n1/accounts' → { run: 'onb-n1', step: 'accounts' } */
+const onboardingLink = (page) => { const p = String(page || '').split('/'); return p[0] === 'onboarding' && p[1] ? { run: p[1], step: p[2] || '' } : null; };
 
 function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPerson, people, onPickPerson, onLogout, t, setTweak }) {
   const [linkPage] = useState(takeLinkPage);
-  const [view, setView] = useState(linkPage === 'schedule' ? 'scheduler' : 'dashboard');
+  const [view, setView] = useState(linkPage === 'schedule' ? 'scheduler' : /^onboarding/.test(linkPage || '') ? 'onboarding' : 'dashboard');
   const [selectedEmp, setSelectedEmp] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileGroup, setMobileGroup] = useState(null);
@@ -371,6 +374,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
       'schedule-changed': (p) => { try { window.dispatchEvent(new CustomEvent('pd-schedule-changed', { detail: p })); } catch (e) {} },
       'roster-changed': (p) => { try { window.dispatchEvent(new CustomEvent('pd-roster-changed', { detail: p })); } catch (e) {} },
       'approvals-changed': (p) => { try { window.dispatchEvent(new CustomEvent('pd-approvals-changed', { detail: p })); } catch (e) {} },
+      'onboarding-changed': (p) => { try { window.dispatchEvent(new CustomEvent('pd-onboarding-changed', { detail: p })); } catch (e) {} },
     };
     connectNotifications(me.workEmail, onNotice, extra).then(c => { if (stopped && c) { try { c.stop(); } catch (e) {} } else { conn = c; } });
     return () => { stopped = true; if (conn) { try { conn.stop(); } catch (e) {} } };
@@ -544,7 +548,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
       case 'scheduler':
       case 'myschedule': return <SchedulePage me={me} access={access} />;
       case 'onboarding':
-      case 'onboardingstatus': return <OnboardingStatus me={me} access={access} employees={pageEmployees(me, access, 'onboardingstatus')} onApplicants={access.caps.recruiting && flagOn('applicants') ? () => go('applicants') : null} onNewHire={access.caps.recruiting && flagOn('applicants') ? () => go('newhire') : null} onOpenEmp={(e) => { if (canRecord(e)) openEmp(e); }} />;
+      case 'onboardingstatus': return <OnboardingStatus me={me} access={access} employees={pageEmployees(me, access, 'onboardingstatus')} onApplicants={access.caps.recruiting && flagOn('applicants') ? () => go('applicants') : null} onNewHire={access.caps.recruiting && flagOn('applicants') ? () => go('newhire') : null} onOpenEmp={(e) => { if (canRecord(e)) openEmp(e); }} onOutbox={access.caps.manageUsers ? () => go('outbox') : null} link={onboardingLink(linkPage)} flash={flash} />;
       case 'newhire': return <NewHireForm me={me} access={access} offices={(window.HR.offices || []).map(o => o.name)} onBack={() => go('onboarding')} onOpenApplicant={(id) => { setOpenApplicantId(id); go('applicants'); }} />;
       default: return <Dashboard me={me} access={access} employees={dashPeople} onNav={dashNav} onOpenEmp={openEmp} />;
     }

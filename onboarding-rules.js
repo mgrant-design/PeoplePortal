@@ -1,0 +1,154 @@
+/* onboarding-rules.js — a hire's onboarding run: which steps it has, and what each step
+   shows. Shared by the Onboarding page and the server (copied into api/_shared by npm run
+   sync and the deploy), so the page, the Chat card and the server always agree.
+
+   A run is saved by the server (api/_shared/onboarding.js) when an offer is signed. This
+   file only reads it: stepsFor(run) → [{ key, label, state, chip, text, card, mono }]
+     state  'done' | 'waiting' | 'flag' | 'error'. Only 'done' counts as done, so a run
+            with an error step never reads as all done.
+     chip   the badge on the page ("Sent · Test", "Mismatch", "1 of 2 Done")
+     text   the line under the step's name on the page
+     card   the text on the right of the step's line on the Chat card
+     mono   text is an error label, shown in code style */
+(function () {
+  const TZ = 'America/New_York';
+
+  /* Which accounts a hire needs, by role. Carried over from the old account rules; to be
+     confirmed with IT. */
+  const ACCOUNTS = {
+    dentist: [
+      { key: 'google', label: 'Google Workspace', detail: 'OU /Clinical/Providers · clinical@, providers@ · Business Standard' },
+      { key: 'denticon', label: 'Denticon', detail: 'Provider — Doctor · Linked to NPI' },
+      { key: 'dosespot', label: 'DoseSpot', detail: 'Clinician (EPCS) · Schedules II–V' },
+    ],
+    hygienist: [
+      { key: 'google', label: 'Google Workspace', detail: 'OU /Clinical/Hygiene · clinical@, hygiene@ · Business Starter' },
+      { key: 'denticon', label: 'Denticon', detail: 'Clinical — Hygienist · Linked to NPI' },
+    ],
+    frontdesk: [
+      { key: 'google', label: 'Google Workspace', detail: 'OU /FrontOffice · frontdesk@ · Business Starter' },
+      { key: 'denticon', label: 'Denticon', detail: 'Front Office' },
+      { key: 'nexhealth', label: 'NexHealth', detail: 'Front Desk Role' },
+    ],
+    insurance: [
+      { key: 'google', label: 'Google Workspace', detail: 'OU /Billing · billing@, insurance@ · Business Starter' },
+      { key: 'denticon', label: 'Denticon', detail: 'Billing & Insurance' },
+      { key: 'nexhealth', label: 'NexHealth', detail: 'Billing Role' },
+    ],
+  };
+
+  /* A provider whose title says dentist, DDS, DMD or doctor is a dentist; any other provider
+     is a hygienist. Insurance or billing in the department or title means insurance.
+     Everyone else is front desk. */
+  function roleKind({ provider, providerType, role, department }) {
+    const title = String(role || '');
+    if (provider) return /dentist|\bdds\b|\bdmd\b|doctor|^dr\.?\s/i.test(title) || providerType === 'Dentist' ? 'dentist' : 'hygienist';
+    if (/insurance|billing/i.test(String(department || '') + ' ' + title)) return 'insurance';
+    return 'frontdesk';
+  }
+  const accountsFor = (kind) => (ACCOUNTS[kind] || ACCOUNTS.frontdesk).map(a => ({ ...a }));
+
+  /* "Tue, Dec 15 · 4:12 PM" */
+  function when(ts) {
+    const d = new Date(ts);
+    if (!ts || isNaN(d)) return '';
+    return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: TZ }) + ' · ' +
+      d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TZ });
+  }
+  /* "9:02 AM" */
+  function time(ts) {
+    const d = new Date(ts);
+    return !ts || isNaN(d) ? '' : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TZ });
+  }
+  /* "Wed, Dec 16, 9:40 AM" */
+  function stamp(ts) {
+    const d = new Date(ts);
+    if (!ts || isNaN(d)) return '';
+    return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: TZ }) + ', ' + time(ts);
+  }
+  const label = (channel, reason) => {
+    const r = String(reason || 'not sent').trim();
+    return r.startsWith(channel + ' · ') ? r : channel + ' · ' + r.toLowerCase();
+  };
+  const err = (key, name, text) => ({ key, label: name, state: 'error', chip: 'Error', text, card: text, mono: true });
+
+  /* the NPI step, from run.npi: { status: 'match' | 'mismatch' | 'unreachable' | 'none', number, diffs, reviewedByName, reviewedAt } */
+  function npiStep(n) {
+    const name = 'NPI Check';
+    n = n || { status: 'none' };
+    if (n.status === 'match') return { key: 'npi', label: name, state: 'done', chip: 'Matched', text: [n.number, when(n.at)].filter(Boolean).join(' · '), card: 'Matched' };
+    if (n.status === 'mismatch' && n.reviewedAt) return { key: 'npi', label: name, state: 'done', chip: 'Reviewed', text: [n.number, n.reviewedByName, stamp(n.reviewedAt)].filter(Boolean).join(' · '), card: 'Reviewed by ' + (n.reviewedByName || 'HR') };
+    if (n.status === 'mismatch') return { key: 'npi', label: name, state: 'flag', chip: 'Mismatch', text: [n.number, ...(n.diffs || []).map(d => `${d.field.toLowerCase()} ${d.ours || '—'} ≠ ${d.registry || '—'}`)].join(' · '), card: 'Doesn’t match: look at it' };
+    if (n.status === 'unreachable') return { ...err('npi', name, 'npi · registry didn’t answer'), card: 'Registry didn’t answer' };
+    return { key: 'npi', label: name, state: 'waiting', chip: 'No NPI', text: 'Waiting on HR', card: 'No NPI given' };
+  }
+
+  function stepsFor(run) {
+    const r = run || {};
+    const steps = [];
+    steps.push({ key: 'offer', label: 'Offer Signed', state: 'done', chip: 'Done', text: when(r.signedAt), card: 'Signed ' + when(r.signedAt) });
+    const how = (r.record && r.record.how) || 'created';
+    steps.push({ key: 'record', label: 'Employee Record Created', state: 'done', chip: how === 'rehired' ? 'Rehired' : how === 'linked' ? 'Linked' : 'Done', text: r.workEmail || '', card: how === 'rehired' ? 'Rehired' : how === 'linked' ? 'Linked to existing record' : 'Done' });
+
+    const e = r.email || {};
+    if (e.outcome === 'sent') steps.push({ key: 'email', label: 'Welcome Email', state: 'done', chip: 'Sent', text: [e.to, time(e.at)].filter(Boolean).join(' · '), card: 'Sent ' + when(e.at) });
+    else if (e.outcome === 'test') steps.push({ key: 'email', label: 'Welcome Email', state: 'done', chip: 'Sent · Test', text: `${e.to} → test inbox · ${time(e.at)}`, card: 'Sent to test inbox ' + when(e.at) });
+    else steps.push(err('email', 'Welcome Email', label('email', e.reason)));
+
+    const t = r.text || {};
+    if (t.outcome === 'sent') steps.push({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Sent', text: [t.to, time(t.at)].filter(Boolean).join(' · '), card: 'Sent ' + when(t.at) });
+    else if (t.outcome === 'test') steps.push({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Sent · Test', text: `${t.to} → ${t.phones === 1 ? '1 test phone' : (t.phones || 2) + ' test phones'} · ${time(t.at)}`, card: 'Sent to test phones ' + when(t.at) });
+    else if (t.outcome === 'skipped') steps.push({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Skipped', text: 'Didn’t sign up for texts', card: 'Skipped: didn’t sign up for texts' });
+    else steps.push(err('text', 'Welcome Text', label('text', t.reason)));
+
+    if (r.provider) {
+      steps.push(npiStep(r.npi));
+      steps.push(err('license', 'State License Check', 'license · no registry connected'));
+      if (r.kind === 'dentist') steps.push(err('dea', 'DEA Check', 'dea · no registry connected'));
+    }
+
+    const items = r.accounts || [];
+    const checked = items.filter(a => a.doneAt).length;
+    const all = items.length > 0 && checked === items.length;
+    steps.push({ key: 'accounts', label: 'Accounts', state: all ? 'done' : 'waiting', chip: `${checked} of ${items.length} Done`, text: '', card: all ? 'Done' : 'Waiting on IT/HR', items });
+
+    steps.push(err('call', 'Welcome Call', 'voice · no provider connected'));
+
+    const c = r.chat || {};
+    if (c.outcome === 'posted') steps.push({ key: 'chat', label: 'Team Recap in Google Chat', state: 'done', chip: 'Posted', text: 'Card · ' + time(c.at), card: '' });
+    else if (c.outcome === 'test') steps.push({ key: 'chat', label: 'Team Recap in Google Chat', state: 'done', chip: 'Posted · Test', text: 'Card · ' + time(c.at), card: '' });
+    else steps.push(err('chat', 'Team Recap in Google Chat', label('chat', c.reason)));
+    return steps;
+  }
+
+  /* the step a link or a card points at: the first one waiting on a person, else the first not done */
+  function currentStep(steps) {
+    return steps.find(s => s.state === 'waiting' || s.state === 'flag') || steps.find(s => s.state !== 'done') || null;
+  }
+
+  /* "7 of 10 done · 1 waiting on IT/HR · 1 flag · 2 errors" */
+  function progressLine(steps) {
+    const n = (st) => steps.filter(s => s.state === st).length;
+    const plural = (k, one, many) => (k ? `${k} ${k === 1 ? one : many}` : '');
+    return [`${n('done')} of ${steps.length} done`, plural(n('waiting'), 'waiting on IT/HR', 'waiting on IT/HR'), plural(n('flag'), 'flag', 'flags'), plural(n('error'), 'error', 'errors')].filter(Boolean).join(' · ');
+  }
+
+  /* Compare our record with the NPI registry's answer → [{ field, ours, registry }] that differ.
+     ours: { first, last, type: 'Dentist' | 'Hygienist', state: 'NY' }.
+     registry: { first, last, type (taxonomy description), states: ['NY', …], status }. */
+  function npiDiffs(ours, registry) {
+    const fold = (v) => String(v || '').toLowerCase().replace(/[^a-z]/g, '');
+    const out = [];
+    const nameOk = fold(ours.last) === fold(registry.last) && (fold(registry.first).startsWith(fold(ours.first)) || fold(ours.first).startsWith(fold(registry.first)));
+    if (!nameOk) out.push({ field: 'Name', ours: `${ours.first || ''} ${ours.last || ''}`.trim(), registry: `${registry.first || ''} ${registry.last || ''}`.trim() });
+    if (ours.type && registry.type && !fold(registry.type).includes(fold(ours.type))) out.push({ field: 'Type', ours: ours.type, registry: registry.type });
+    const states = registry.states || [];
+    if (ours.state && states.length && !states.includes(ours.state)) out.push({ field: 'License State', ours: ours.state, registry: states.join(', ') });
+    if (registry.status && registry.status !== 'Active') out.push({ field: 'Status', ours: '—', registry: registry.status });
+    return out;
+  }
+
+  const api = { ACCOUNTS, roleKind, accountsFor, stepsFor, currentStep, progressLine, npiDiffs, when, time, stamp };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else window.PD_ONBOARDING = api;
+})();

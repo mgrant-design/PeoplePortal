@@ -20,7 +20,8 @@
    fixed pictures in /chat-card/ with nobody's information in them; Chat loads them from
    `base` without signing in.
 
-   Open in People Portal goes to the first step that isn't done: base + /onboarding/<run>/<step>. */
+   Open in People Portal goes to the first step waiting on a person, else the first that
+   isn't done: base + /onboarding/<run>/<step>. */
 
 const TZ = 'America/New_York';
 const BLUE = '#1f6594';
@@ -50,7 +51,8 @@ function build(run, { base = 'https://peopleportal.puredental.com' } = {}) {
   const pic = (f) => `${root}/chat-card/${f}`;
   const steps = (run.steps || []).filter(s => s && s.label);
   const done = steps.filter(s => s.state === 'done').length;
-  const current = steps.find(s => s.state !== 'done');
+  // the step the card points at: the first one waiting on a person, else the first not done
+  const current = steps.find(s => s.state === 'waiting') || steps.find(s => s.state !== 'done');
   const link = root + '/onboarding/' + encodeURIComponent(run.id) + (current ? '/' + encodeURIComponent(current.key) : '');
   const pct = steps.length ? Math.round(done / steps.length * 20) * 5 : 0;
 

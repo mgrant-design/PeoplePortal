@@ -40,11 +40,12 @@ function gmailClient() {
 }
 
 /* RFC 2822 message, base64url-encoded per the Gmail API's `raw` field. */
-function buildRawMessage({ to, cc, from, fromName, subject, html }) {
+function buildRawMessage({ to, cc, from, fromName, replyTo, subject, html }) {
   const headers = [
     `To: ${to}`,
     cc ? `Cc: ${cc}` : null,
     `From: ${fromName ? `"${fromName}" <${from}>` : from}`,
+    replyTo ? `Reply-To: ${replyTo}` : null,
     `Subject: ${subject}`,
     'MIME-Version: 1.0',
     'Content-Type: text/html; charset="UTF-8"',
@@ -56,13 +57,14 @@ function buildRawMessage({ to, cc, from, fromName, subject, html }) {
 /* Send one HTML email. Never throws — returns { sent, reason? } so callers can fall back
    to other notification channels without the whole request failing. `cc` may be a string
    or an array of addresses (e.g. the manager who requested the hire). */
-async function sendEmail({ to, cc, subject, html, fromName }) {
+async function sendEmail({ to, cc, subject, html, fromName, replyTo }) {
   if (!to) return { sent: false, reason: 'no recipient' };
   if (!emailConfigured()) return { sent: false, reason: 'not configured' };
   try {
     const gmail = gmailClient();
     const ccStr = Array.isArray(cc) ? cc.filter(Boolean).join(', ') : (cc || '');
-    const raw = buildRawMessage({ to, cc: ccStr, from: SEND_AS, fromName, subject, html });
+    const reply = Array.isArray(replyTo) ? replyTo.filter(Boolean).join(', ') : (replyTo || '');
+    const raw = buildRawMessage({ to, cc: ccStr, from: SEND_AS, fromName, replyTo: reply, subject, html });
     await gmail.users.messages.send({ userId: 'me', requestBody: { raw } });
     return { sent: true };
   } catch (e) {

@@ -1,0 +1,97 @@
+/* api/onboarding/index.js — the Onboarding page's runs.
+
+   GET  → { runs, testMode, canCheck, notStarted: [{ empId, name }] }
+          runs the caller may see: everyone's for company-wide view or See Everyone on the
+          Onboarding page, otherwise the hires in the caller's reporting tree.
+   POST (IT/HR: administrators and HR)
+     { action: 'check', id, item, username? }  marks one account made; saves who and when
+     { action: 'npiCheck', id }                 looks the NPI up again (the one on the staff record now)
+     { action: 'npiReviewed', id, note? }       a person looked at a mismatch; saves who, when and the note
+     { action: 'start', empId }                 starts a run for a hire signed before runs existed
+   Every change posts the hire's Chat card again and broadcasts onboarding-changed. */
+
+const { handler, resolveCaller, HttpError } = require('../_shared/caller');
+const db = require('../_shared/cosmos');
+const { reportingTree, seesAllOn, normLoc } = require('../_shared/access-rules');
+const ob = require('../_shared/onboarding');
+const outbound = require('../_shared/outbound');
+const { broadcast } = require('../_shared/push');
+
+const nameOf = (e) => e.name || `${e.first || ''} ${e.last || ''}`.trim();
+const canCheck = (c) => !!(c.access.flags.isAdmin || c.access.flags.isHR);
+
+function visible(c, runs) {
+  if (seesAllOn(c.access, 'onboardingstatus')) return runs;
+  const ids = new Set(reportingTree(c.me, c.employees).map(e => e.id));
+  return runs.filter(r => ids.has(r.empId));
+}
+
+module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
+  const c = await resolveCaller(req);
+  if (!c.access.caps.onboardStatus) throw new HttpError(403, 'No access to onboarding');
+
+  if (String(req.method).toUpperCase() === 'GET') {
+    const runs = visible(c, await ob.listRuns());
+    const have = new Set(runs.map(r => r.empId));
+    const notStarted = canCheck(c)
+      ? c.employees.filter(e => e.hiredFromApplicantId && e.status !== 'Terminated' && !have.has(e.id)).map(e => ({ empId: e.id, name: nameOf(e) }))
+      : [];
+    return { body: { runs, testMode: (await outbound.currentMode()) !== 'live', canCheck: canCheck(c), notStarted } };
+  }
+
+  const input = body || {};
+  if (!canCheck(c)) throw new HttpError(403, 'Only IT/HR can change onboarding steps');
+  const by = c.identity.email;
+  const byName = nameOf(c.me);
+  const done = async (id) => {
+    const run = await ob.refreshCard(context, id);
+    broadcast(context, 'onboarding-changed', { id });
+    return { body: { run: run || (await ob.getRun(id) || {}).run } };
+  };
+  const mustExist = async (id) => {
+    const got = await ob.getRun(String(id || ''));
+    if (!got) throw new HttpError(404, 'Onboarding run not found');
+    return got.run;
+  };
+
+  if (input.action === 'check') {
+    const run = await mustExist(input.id);
+    const item = (run.accounts || []).find(a => a.key === input.item);
+    if (!item) throw new HttpError(400, 'No such account on this run');
+    if (item.doneAt) throw new HttpError(409, 'Already marked done');
+    const username = String(input.username || '').trim().slice(0, 120);
+    const at = new Date().toISOString();
+    await ob.update(run.id, (r) => ({ ...r, accounts: (r.accounts || []).map(a => (a.key === item.key && !a.doneAt ? { ...a, doneAt: at, doneBy: by, doneByName: byName, ...(username ? { username } : {}) } : a)) }));
+    return done(run.id);
+  }
+
+  if (input.action === 'npiCheck') {
+    const run = await mustExist(input.id);
+    if (!run.provider) throw new HttpError(400, 'Only providers have an NPI check');
+    const emp = c.employees.find(e => e.id === run.empId) || {};
+    const office = ((c.support && c.support.offices) || []).find(o => normLoc(o.name) === normLoc(run.office)) || {};
+    const result = await ob.checkNpi(run, emp.npi || (run.npi && run.npi.number), office.state || 'NY');
+    await ob.update(run.id, (r) => ({ ...r, npi: result }));
+    return done(run.id);
+  }
+
+  if (input.action === 'npiReviewed') {
+    const run = await mustExist(input.id);
+    if (!run.npi || run.npi.status !== 'mismatch') throw new HttpError(409, 'There is no mismatch to review');
+    const note = String(input.note || '').trim().slice(0, 600);
+    const at = new Date().toISOString();
+    await ob.update(run.id, (r) => ({ ...r, npi: { ...r.npi, reviewedAt: at, reviewedBy: by, reviewedByName: byName, ...(note ? { note } : {}) } }));
+    return done(run.id);
+  }
+
+  if (input.action === 'start') {
+    const emp = c.employees.find(e => e.id === String(input.empId || ''));
+    if (!emp || !emp.hiredFromApplicantId) throw new HttpError(404, 'No hire with that id');
+    const applicant = (await db.listAll(db.collPath('applicants'))).map(db.strip).find(a => a.id === emp.hiredFromApplicantId) || { id: emp.hiredFromApplicantId };
+    const run = await ob.startRun(context, { applicant, employee: emp, how: emp.rehiredAt ? 'rehired' : 'created', employees: c.employees, support: c.support });
+    broadcast(context, 'onboarding-changed', { id: run.id });
+    return { body: { run } };
+  }
+
+  throw new HttpError(400, "action must be 'check', 'npiCheck', 'npiReviewed' or 'start'");
+});
