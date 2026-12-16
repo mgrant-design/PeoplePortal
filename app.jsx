@@ -131,63 +131,60 @@ const VIEW_LEVELS = [
   ['employee', 'Employee', 'Just their own stuff'],
 ];
 
+/* The View As menu, top to bottom: your own access; a person to see the portal as; the
+   roles, folded away; the phone-size box for checking mobile layouts. */
 function ViewSwitcher({ current, onPick, onClose, mobileView, onToggleMobile, people, viewPerson, onPickPerson }) {
   useEffect(() => { const h = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
   const [q, setQ] = useState('');
+  const [rolesOpen, setRolesOpen] = useState(!!current);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const found = words.length ? (people || []).filter(p => words.every(w => (p.name + ' ' + p.title).toLowerCase().includes(w))).slice(0, 8) : [];
+  const choice = (on, label, sub, onClick, key) => (
+    <button key={key} onClick={onClick}
+      style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: 'var(--r-md)', padding: '9px 11px', fontFamily: 'var(--font-body)',
+        border: on ? '1.5px solid var(--accent)' : '1px solid var(--line)', background: on ? 'var(--accent-softer)' : 'var(--surface)' }}>
+      <span style={{ flex: 1 }}>
+        <span style={{ display: 'block', fontWeight: 600, fontSize: 13.5, color: 'var(--ink)' }}>{label}</span>
+        {sub && <span style={{ display: 'block', fontSize: 11.5, color: 'var(--ink-3)', marginTop: 1 }}>{sub}</span>}
+      </span>
+      {on && <Icon name="check" style={{ width: 16, height: 16, color: 'var(--accent-strong)' }} />}
+    </button>
+  );
+  const head = (text) => <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.05em', textTransform: 'uppercase', margin: '14px 2px 6px' }}>{text}</div>;
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 90 }}>
       <div onClick={e => e.stopPropagation()} className="fade-in cust-menu"
         style={{ position: 'fixed', top: 64, right: 'clamp(12px, 2vw, 22px)', width: 'min(300px, 92vw)', background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 16, boxShadow: '0 12px 30px rgba(0,0,0,0.16), 0 30px 70px rgba(0,0,0,0.2)', padding: 16, maxHeight: 'calc(100vh - 80px)', overflowY: 'auto', scrollbarWidth: 'none' }}>
-        <div style={{ position: 'relative', marginBottom: 6 }}>
-          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 19, lineHeight: 1.25, textAlign: 'center', padding: '0 22px' }}>Switch view</div>
-          <button onClick={onClose} style={{ position: 'absolute', top: -3, right: -3, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', padding: 4 }}><Icon name="x" style={{ width: 16, height: 16 }} /></button>
+        <div style={{ position: 'relative', marginBottom: 10 }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 19, lineHeight: 1.25, textAlign: 'center', padding: '0 22px' }}>View As</div>
+          <button onClick={onClose} aria-label="Close" style={{ position: 'absolute', top: -3, right: -3, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', padding: 4 }}><Icon name="x" style={{ width: 16, height: 16 }} /></button>
         </div>
-        <button onClick={() => onToggleMobile(!mobileView)}
-          style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: 'var(--r-md)', padding: '9px 11px', marginBottom: 8, fontFamily: 'var(--font-body)',
-            border: mobileView ? '1.5px solid var(--accent)' : '1px solid var(--line)', background: mobileView ? 'var(--accent-softer)' : 'var(--surface)' }}>
-          <span style={{ flex: 1 }}>
-            <span style={{ display: 'block', fontWeight: 600, fontSize: 13.5, color: 'var(--ink)' }}>Mobile view</span>
-            <span style={{ display: 'block', fontSize: 11.5, color: 'var(--ink-3)', marginTop: 1 }}>Clamp to a portrait phone box. Geometry only — the mobile CSS breakpoints still read the real window width.</span>
-          </span>
-          {mobileView && <Icon name="check" style={{ width: 16, height: 16, color: 'var(--accent-strong)' }} />}
+
+        {choice(!current && !viewPerson, 'My Access', '', () => onPick(''), 'me')}
+
+        {head('A Person')}
+        {viewPerson && <div style={{ marginBottom: 6 }}>{choice(true, viewPerson.name, viewPerson.jobTitle || '', () => {}, 'person')}</div>}
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search by Name or Job Title" autoFocus
+          style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 'var(--r-md)', border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontFamily: 'var(--font-body)', fontSize: 13 }} />
+        {found.map(p => (
+          <button key={p.email} onClick={() => onPickPerson(p.email)}
+            style={{ display: 'block', width: '100%', textAlign: 'left', cursor: 'pointer', border: 'none', background: 'none', padding: '7px 4px', fontFamily: 'var(--font-body)', borderBottom: '1px solid var(--line)' }}>
+            <span style={{ display: 'block', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>{p.name}</span>
+            <span style={{ display: 'block', fontSize: 11.5, color: 'var(--ink-3)' }}>{p.title}</span>
+          </button>
+        ))}
+        {words.length > 0 && !found.length && <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 6 }}>No One Found</div>}
+
+        <button onClick={() => setRolesOpen(o => !o)} aria-expanded={rolesOpen}
+          style={{ display: 'flex', alignItems: 'center', width: '100%', border: 'none', background: 'none', cursor: 'pointer', padding: 0, fontFamily: 'var(--font-body)' }}>
+          <span style={{ flex: 1, textAlign: 'left' }}>{head('A Role')}</span>
+          <Icon name="chevron" style={{ width: 14, height: 14, marginTop: 8, color: 'var(--ink-3)', transform: rolesOpen ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
         </button>
-        <div style={{ marginBottom: 10, padding: 10, border: '1px solid var(--line)', borderRadius: 'var(--r-md)' }}>
-          <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink)' }}>View as a person</div>
-          <div style={{ fontSize: 11.5, color: 'var(--ink-3)', margin: '1px 0 7px' }}>See the portal exactly as they do. Read-only: nothing can be saved as them.</div>
-          {viewPerson && (
-            <button onClick={() => onPickPerson('')} className="btn btn-quiet" style={{ width: '100%', marginBottom: 7, fontSize: 12.5, fontWeight: 600, background: 'var(--accent-softer)', color: 'var(--accent-strong)' }}>
-              Viewing as {viewPerson.name}. Switch back to me
-            </button>
-          )}
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name or job title" autoFocus
-            style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 'var(--r-md)', border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontFamily: 'var(--font-body)', fontSize: 13 }} />
-          {found.map(p => (
-            <button key={p.email} onClick={() => onPickPerson(p.email)}
-              style={{ display: 'block', width: '100%', textAlign: 'left', cursor: 'pointer', border: 'none', background: 'none', padding: '7px 4px', fontFamily: 'var(--font-body)', borderBottom: '1px solid var(--line)' }}>
-              <span style={{ display: 'block', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>{p.name}</span>
-              <span style={{ display: 'block', fontSize: 11.5, color: 'var(--ink-3)' }}>{p.title}</span>
-            </button>
-          ))}
-          {words.length > 0 && !found.length && <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 6 }}>No one found</div>}
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {VIEW_LEVELS.map(([val, label, desc]) => {
-            const on = current === val;
-            return (
-              <button key={val || 'real'} onClick={() => onPick(val)}
-                style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: 'var(--r-md)', padding: '9px 11px', fontFamily: 'var(--font-body)',
-                  border: on ? '1.5px solid var(--accent)' : '1px solid var(--line)', background: on ? 'var(--accent-softer)' : 'var(--surface)' }}>
-                <span style={{ flex: 1 }}>
-                  <span style={{ display: 'block', fontWeight: 600, fontSize: 13.5, color: 'var(--ink)' }}>{label}</span>
-                  <span style={{ display: 'block', fontSize: 11.5, color: 'var(--ink-3)', marginTop: 1 }}>{desc}</span>
-                </span>
-                {on && <Icon name="check" style={{ width: 16, height: 16, color: 'var(--accent-strong)' }} />}
-              </button>
-            );
-          })}
-        </div>
+        {rolesOpen && <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {VIEW_LEVELS.slice(1).map(([val, label, desc]) => choice(current === val, label, desc, () => onPick(val), val))}
+        </div>}
+
+        <div style={{ marginTop: 14 }}>{choice(mobileView, 'Mobile View', '', () => onToggleMobile(!mobileView), 'mobile')}</div>
       </div>
     </div>
   );
@@ -284,8 +281,9 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
   // so you can always switch back). Long-press the user chip to open the switcher.
   const canSwitchView = !!(realAccess && realAccess.caps && realAccess.caps.manageUsers);
   const applyViewOverride = (val) => {
-    setViewOverride(val ? val : null);
     setViewSwitchOpen(false);
+    if (viewPerson) { Promise.resolve(onPickPerson('')).then(() => setViewOverride(val ? val : null)); return; }
+    setViewOverride(val ? val : null);
     setView('dashboard');
     window.scrollTo({ top: 0 });
   };
@@ -296,16 +294,6 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
     document.documentElement.classList.toggle('pd-mobile-view', mobileView);
     return () => document.documentElement.classList.remove('pd-mobile-view');
   }, [mobileView]);
-  const chipHold = useRef({ t: null, fired: false, x: 0, y: 0 });
-  const chipDown = (e) => {
-    if (!canSwitchView) return;
-    const h = chipHold.current; h.fired = false; h.x = e.clientX; h.y = e.clientY;
-    if (h.t) clearTimeout(h.t);
-    h.t = setTimeout(() => { h.t = null; h.fired = true; setViewSwitchOpen(true); }, 550);
-  };
-  const chipMove = (e) => { const h = chipHold.current; if (h.t && (Math.abs(e.clientX - h.x) > 8 || Math.abs(e.clientY - h.y) > 8)) { clearTimeout(h.t); h.t = null; } };
-  const chipUp = () => { const h = chipHold.current; if (h.t) { clearTimeout(h.t); h.t = null; } };
-  const chipClick = () => { if (chipHold.current.fired) { chipHold.current.fired = false; return; } go('me'); };
   const [navMode, setNavMode] = useState(() => { try { return (loadAppearance(me.id).navMode) || 'all'; } catch (e) { return 'all'; } });
   const [notices, setNotices] = useState([]);
   const notifsLoadedRef = React.useRef(false);
@@ -678,14 +666,11 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
             <span>{viewPerson ? 'As ' + viewPerson.name : viewOverride ? 'As ' + ((VIEW_LEVELS.find(v => v[0] === viewOverride) || [])[1] || viewOverride) : 'View as'}</span>
           </button>
         )}
-        <button className="userchip" onClick={chipClick}
-          onPointerDown={chipDown} onPointerMove={chipMove} onPointerUp={chipUp} onPointerLeave={chipUp}
-          onContextMenu={canSwitchView ? (e) => e.preventDefault() : undefined}
-          style={{ border: '1px solid var(--line)', cursor: 'pointer', position: 'relative', WebkitUserSelect: 'none', userSelect: 'none', touchAction: 'manipulation' }}
-          title={canSwitchView ? 'My profile · hold to switch view' : 'My profile'}>
+        <button className="userchip" onClick={() => go('me')}
+          style={{ border: '1px solid var(--line)', cursor: 'pointer', position: 'relative' }}
+          title="My profile">
           <div className="meta"><b>{me.name}</b><span>{access.label}</span></div>
           <PhotoAvatar emp={me} size={34} />
-          {canSwitchView && viewOverride && <span title="Previewing another view" style={{ position: 'absolute', top: -4, right: -4, width: 12, height: 12, borderRadius: 99, background: 'var(--accent)', border: '2px solid var(--surface)' }} />}
         </button>
         <button className="btn btn-quiet" style={{ padding: 9 }} onClick={onLogout} title="Sign out"><Icon name="arrowRight" /></button>
       </header>
@@ -785,7 +770,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
       {helpOpen && <HelpPanel view={view} onClose={closeHelp} />}
       {notifOpen && <NotificationsPanel me={me} access={access} flash={flash} notices={notices} onSend={(body) => sendNotice(body)} onMarkRead={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, read: true } : n)); if (typeof markNoticeRead === 'function') markNoticeRead(id).catch(() => {}); }} onDelete={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: true } : n)); if (typeof deleteNotice === 'function') deleteNotice(id).catch(() => {}); }} onRestore={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: false } : n)); if (typeof restoreNotice === 'function') restoreNotice(id).catch(() => {}); }} onOpenDeepLink={(dl) => { if (dl && dl.view === 'applicants' && dl.applicantId) { setOpenApplicantId(dl.applicantId); go('applicants'); } else if (dl && (dl.view === 'scheduler' || dl.view === 'myschedule')) { go(dl.view); } else if (dl && dl.view === 'feedback') { go('feedback'); } setNotifOpen(false); }} onClose={() => { setNotifOpen(false); refreshNotifs(); }} />}
       {appearanceOpen && <AppearanceMenu me={me} onClose={() => setAppearanceOpen(false)} onNav={setNavMode} />}
-      {viewSwitchOpen && canSwitchView && <ViewSwitcher current={viewOverride || ''} onPick={applyViewOverride} onClose={() => setViewSwitchOpen(false)} mobileView={mobileView} onToggleMobile={setMobileView} people={people} viewPerson={viewPerson} onPickPerson={(em) => { setViewSwitchOpen(false); onPickPerson(em); }} />}
+      {viewSwitchOpen && canSwitchView && <ViewSwitcher current={viewOverride || ''} onPick={applyViewOverride} onClose={() => setViewSwitchOpen(false)} mobileView={mobileView} onToggleMobile={setMobileView} people={people} viewPerson={viewPerson} onPickPerson={(em) => { setViewSwitchOpen(false); return onPickPerson(em); }} />}
       {celebs.length > 0 && <CelebrationOverlay emp={me} celebrations={celebs} onClose={() => setCelebs([])} />}
       <main className="main">{(modulesAllReady || view === 'dashboard') ? renderView() : (
         <div className="fade-in" style={{ display: 'grid', placeItems: 'center', minHeight: '50vh' }}>
