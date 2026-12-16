@@ -129,8 +129,11 @@ const VIEW_LEVELS = [
   ['employee', 'Employee', 'Just their own stuff'],
 ];
 
-function ViewSwitcher({ current, onPick, onClose, mobileView, onToggleMobile }) {
+function ViewSwitcher({ current, onPick, onClose, mobileView, onToggleMobile, people, viewPerson, onPickPerson }) {
   useEffect(() => { const h = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
+  const [q, setQ] = useState('');
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = words.length ? (people || []).filter(p => words.every(w => (p.name + ' ' + p.title).toLowerCase().includes(w))).slice(0, 8) : [];
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 90 }}>
       <div onClick={e => e.stopPropagation()} className="fade-in cust-menu"
@@ -148,6 +151,25 @@ function ViewSwitcher({ current, onPick, onClose, mobileView, onToggleMobile }) 
           </span>
           {mobileView && <Icon name="check" style={{ width: 16, height: 16, color: 'var(--accent-strong)' }} />}
         </button>
+        <div style={{ marginBottom: 10, padding: 10, border: '1px solid var(--line)', borderRadius: 'var(--r-md)' }}>
+          <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink)' }}>View as a person</div>
+          <div style={{ fontSize: 11.5, color: 'var(--ink-3)', margin: '1px 0 7px' }}>See the portal exactly as they do. Read-only: nothing can be saved as them.</div>
+          {viewPerson && (
+            <button onClick={() => onPickPerson('')} className="btn btn-quiet" style={{ width: '100%', marginBottom: 7, fontSize: 12.5, fontWeight: 600, background: 'var(--accent-softer)', color: 'var(--accent-strong)' }}>
+              Viewing as {viewPerson.name}. Switch back to me
+            </button>
+          )}
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name or job title" autoFocus
+            style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 'var(--r-md)', border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontFamily: 'var(--font-body)', fontSize: 13 }} />
+          {found.map(p => (
+            <button key={p.email} onClick={() => onPickPerson(p.email)}
+              style={{ display: 'block', width: '100%', textAlign: 'left', cursor: 'pointer', border: 'none', background: 'none', padding: '7px 4px', fontFamily: 'var(--font-body)', borderBottom: '1px solid var(--line)' }}>
+              <span style={{ display: 'block', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>{p.name}</span>
+              <span style={{ display: 'block', fontSize: 11.5, color: 'var(--ink-3)' }}>{p.title}</span>
+            </button>
+          ))}
+          {words.length > 0 && !found.length && <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 6 }}>No one found</div>}
+        </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {VIEW_LEVELS.map(([val, label, desc]) => {
             const on = current === val;
@@ -197,7 +219,7 @@ function takeLinkPage() {
   return page;
 }
 
-function Portal({ me, access, realAccess, viewOverride, setViewOverride, onLogout, t, setTweak }) {
+function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPerson, people, onPickPerson, onLogout, t, setTweak }) {
   const [linkPage] = useState(takeLinkPage);
   const [view, setView] = useState(linkPage === 'schedule' ? 'scheduler' : 'dashboard');
   const [selectedEmp, setSelectedEmp] = useState(null);
@@ -643,10 +665,10 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, onLogou
           {notifN > 0 && <span style={{ position: 'absolute', top: 5, right: 6, minWidth: 15, height: 15, padding: '0 3px', borderRadius: 99, background: 'var(--warn)', color: '#3a2a00', fontSize: 9.5, fontWeight: 800, display: 'grid', placeItems: 'center', border: '1.5px solid var(--surface)' }}>{notifN}</span>}
         </button>
         {canSwitchView && (
-          <button className="btn btn-quiet" style={{ padding: '8px 11px', fontSize: 12.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6, ...(viewOverride ? { background: 'var(--accent-softer)', color: 'var(--accent-strong)' } : {}) }}
+          <button className="btn btn-quiet" style={{ padding: '8px 11px', fontSize: 12.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6, ...(viewOverride || viewPerson ? { background: 'var(--accent-softer)', color: 'var(--accent-strong)' } : {}) }}
             onClick={() => setViewSwitchOpen(true)} title="Switch which role you are looking at the portal as">
             <Icon name="shield" style={{ width: 15, height: 15 }} />
-            <span>{viewOverride ? 'As ' + ((VIEW_LEVELS.find(v => v[0] === viewOverride) || [])[1] || viewOverride) : 'View as'}</span>
+            <span>{viewPerson ? 'As ' + viewPerson.name : viewOverride ? 'As ' + ((VIEW_LEVELS.find(v => v[0] === viewOverride) || [])[1] || viewOverride) : 'View as'}</span>
           </button>
         )}
         <button className="userchip" onClick={chipClick}
@@ -756,7 +778,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, onLogou
       {helpOpen && <HelpPanel view={view} onClose={closeHelp} />}
       {notifOpen && <NotificationsPanel me={me} access={access} flash={flash} notices={notices} onSend={(body) => sendNotice(body)} onMarkRead={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, read: true } : n)); if (typeof markNoticeRead === 'function') markNoticeRead(id).catch(() => {}); }} onDelete={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: true } : n)); if (typeof deleteNotice === 'function') deleteNotice(id).catch(() => {}); }} onRestore={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: false } : n)); if (typeof restoreNotice === 'function') restoreNotice(id).catch(() => {}); }} onOpenDeepLink={(dl) => { if (dl && dl.view === 'applicants' && dl.applicantId) { setOpenApplicantId(dl.applicantId); go('applicants'); } else if (dl && (dl.view === 'scheduler' || dl.view === 'myschedule')) { go(dl.view); } else if (dl && dl.view === 'feedback') { go('feedback'); } setNotifOpen(false); }} onClose={() => { setNotifOpen(false); refreshNotifs(); }} />}
       {appearanceOpen && <AppearanceMenu me={me} onClose={() => setAppearanceOpen(false)} onNav={setNavMode} />}
-      {viewSwitchOpen && canSwitchView && <ViewSwitcher current={viewOverride || ''} onPick={applyViewOverride} onClose={() => setViewSwitchOpen(false)} mobileView={mobileView} onToggleMobile={setMobileView} />}
+      {viewSwitchOpen && canSwitchView && <ViewSwitcher current={viewOverride || ''} onPick={applyViewOverride} onClose={() => setViewSwitchOpen(false)} mobileView={mobileView} onToggleMobile={setMobileView} people={people} viewPerson={viewPerson} onPickPerson={(em) => { setViewSwitchOpen(false); onPickPerson(em); }} />}
       {celebs.length > 0 && <CelebrationOverlay emp={me} celebrations={celebs} onClose={() => setCelebs([])} />}
       <main className="main">{(modulesAllReady || view === 'dashboard') ? renderView() : (
         <div className="fade-in" style={{ display: 'grid', placeItems: 'center', minHeight: '50vh' }}>
@@ -813,6 +835,10 @@ function App() {
   const [rosterError, setRosterError] = useState('');
   // Admin-only "preview as" override. null = the signed-in user's real access. Seeded from
   // any login-screen dev pick so that choice carries in and stays switchable in-app.
+  // "View as a person": the real signed-in person is kept aside while `me` is the person being viewed
+  const [realMe, setRealMe] = useState(null);
+  const [viewPerson, setViewPerson] = useState(null);
+  const keep = useRef({ access: null, people: [] });
   const [viewOverride, setViewOverride] = useState(() => { try { return window.__PD_DEV_VIEW || null; } catch (e) { return null; } });
 
   useEffect(() => {
@@ -851,6 +877,7 @@ function App() {
       // The login spinner stays up (loadingRoster is still true) during this wait.
       if (window.__PD_MODULES_READY) await window.__PD_MODULES_READY;
       saveSession(meEmp);
+      setRealMe(meEmp);
       setMe(meEmp);
     } catch (e) {
       setRosterError(e.status === 401 ? 'Your sign-in expired. Sign in again.' : (e.message || 'Could not load your roster.'));
@@ -890,7 +917,21 @@ function App() {
 
   // closing or refreshing the tab with unpublished schedule changes asks first, wherever the person is
   useEffect(() => { window.addEventListener('beforeunload', (e) => { if (typeof PD_DRAFTS !== 'undefined' && PD_DRAFTS.hasAny()) { e.preventDefault(); e.returnValue = ''; } }); }, []);
-  const logout = () => { if (typeof PD_DRAFTS !== 'undefined') PD_DRAFTS.clearAll(); saveSession(null); setMe(null); window.PD_GOOGLE_TOKEN = ''; window.__PD_SIGNIN_EMAIL = ''; try { sessionStorage.removeItem('pd_google_token'); } catch (e) {} };
+  const pickPerson = async (email) => {
+    setLoadingRoster(true);
+    try {
+      window.PD_VIEW_AS = email || '';
+      await loadRoster();
+      const target = findByEmail(email || (realMe && realMe.emailLower));
+      if (!target) throw new Error('Could not find that person');
+      setViewOverride(null); setViewPerson(email ? target : null); setMe(target);
+      window.scrollTo({ top: 0 });
+    } catch (e) {
+      window.PD_VIEW_AS = viewPerson ? viewPerson.emailLower : '';
+      window.alert(e.message || 'Could not switch view');
+    } finally { setLoadingRoster(false); }
+  };
+  const logout = () => { window.PD_VIEW_AS = ''; setViewPerson(null); setRealMe(null); if (typeof PD_DRAFTS !== 'undefined') PD_DRAFTS.clearAll(); saveSession(null); setMe(null); window.PD_GOOGLE_TOKEN = ''; window.__PD_SIGNIN_EMAIL = ''; try { sessionStorage.removeItem('pd_google_token'); } catch (e) {} };
   // an expired sign-in anywhere (request.js) sends the person back to sign-in with this message
   useEffect(() => { window.PD_ON_SIGNED_OUT = (message) => { logout(); setRosterError(message); }; }, []);
   const previewAs = async (emp) => { if (window.__PD_MODULES_READY) await window.__PD_MODULES_READY; saveSession(emp); setMe(emp); window.scrollTo({ top: 0 }); };
@@ -925,10 +966,14 @@ function App() {
   // Real access (no override) gates who may use the view switcher. Then apply the
   // override (if any) to derive the access the app actually renders with.
   window.__PD_DEV_VIEW = '';
-  const realAccess = deriveAccess(me);
+  if (!viewPerson) {   // while viewing as someone, the roster is theirs, so keep the real person's access and the full people list from before
+    keep.current.access = deriveAccess(me);
+    keep.current.people = (window.EMPLOYEES || []).filter(e => e.emailLower && e.status !== 'Terminated').map(e => ({ email: e.emailLower, name: e.name, title: e.jobTitle || '' })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  const realAccess = keep.current.access || deriveAccess(me);
   window.__PD_DEV_VIEW = viewOverride || '';
   const access = deriveAccess(me);
-  return <Portal key={me.id} me={me} access={access} realAccess={realAccess} viewOverride={viewOverride} setViewOverride={setViewOverride} onLogout={() => { if (typeof PD_DRAFTS !== 'undefined' && PD_DRAFTS.hasAny() && !window.confirm('You have unpublished schedule changes. Signing out discards them. Sign out anyway?')) return; logout(); }} t={t} setTweak={setTweak} />;
+  return <Portal key={me.id} me={me} access={access} realAccess={realAccess} viewOverride={viewOverride} setViewOverride={setViewOverride} viewPerson={viewPerson} people={keep.current.people} onPickPerson={pickPerson} onLogout={() => { if (typeof PD_DRAFTS !== 'undefined' && PD_DRAFTS.hasAny() && !window.confirm('You have unpublished schedule changes. Signing out discards them. Sign out anyway?')) return; logout(); }} t={t} setTweak={setTweak} />;
 }
 
 // Tiered boot (see index.html + deferred-loader.js):
