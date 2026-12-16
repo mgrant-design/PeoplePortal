@@ -102,7 +102,7 @@ function OutboxAskAgain({ say, onClose }) {
     </label>
   );
   const note = (t) => <div style={{ padding: 20, textAlign: 'center', color: 'var(--ink-3)', fontSize: 13.5 }}>{t}</div>;
-  return (
+  return ReactDOM.createPortal((
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
       <div role="dialog" aria-modal="true" aria-labelledby="ask-title" className="card" style={{ width: 'min(520px,100%)', maxHeight: '90vh', display: 'flex', flexDirection: 'column', padding: 'var(--pad)' }}>
         <h2 id="ask-title" style={{ fontSize: 20, margin: 0 }}>Send the text pop-up again</h2>
@@ -137,7 +137,7 @@ function OutboxAskAgain({ say, onClose }) {
         </div>
       </div>
     </div>
-  );
+  ), document.body);
 }
 
 function Outbox({ flash }) {
