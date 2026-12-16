@@ -46,3 +46,11 @@ test('the server asks for exactly the live site\'s Node major, so the build cann
   assert.equal(pkg.engines.node, `${runtime}.x`);
   assert.equal(lock.packages[''].engines.node, `${runtime}.x`);
 });
+
+test('package.json names no entry file that is missing', () => {
+  /* The Azure Functions worker loads the file named by "main" as the app's entry point and fails every
+     function with "Worker was unable to load entry point" when it does not exist. This API is one folder
+     per function with a function.json, so it has no root entry file and no "main". From 2026-12-15 every
+     /api address answered 500 for this reason. */
+  assert.ok(!pkg.main || fs.existsSync(path.join(API, pkg.main)), `package.json "main" points to ${pkg.main}, which does not exist`);
+});
