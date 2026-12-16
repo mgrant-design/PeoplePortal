@@ -13,6 +13,12 @@
     "exclude": ["/*.{jsx,js,css,json,png,jpg,jpeg,svg,gif,woff,woff2,ico}"]
   },
   "routes": [
+    { "route": "/*.md", "statusCode": 404 },
+    { "route": "/docs/*", "statusCode": 404 },
+    { "route": "/.github/*", "statusCode": 404 },
+    { "route": "/.gitignore", "statusCode": 404 },
+    { "route": "/gitignore", "statusCode": 404 },
+    { "route": "/.thumbnail", "statusCode": 404 },
     { "route": "/text-updates", "rewrite": "/text-updates.html" },
     { "route": "/terms", "rewrite": "/text-updates.html" },
     { "route": "/privacy", "rewrite": "/text-updates.html" },
