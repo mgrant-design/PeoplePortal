@@ -18,7 +18,7 @@
         while the portal is Live.
    Administrators only. */
 
-const { handler, resolveCaller, HttpError } = require('../_shared/caller');
+const { handler, resolveCaller, HttpError, requireApp } = require('../_shared/caller');
 const { strip } = require('../_shared/cosmos');
 const outbound = require('../_shared/outbound');
 const optin = require('../_shared/textoptin');
@@ -39,6 +39,7 @@ async function activePeople(employees) {
 
 module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
   const c = await resolveCaller(req);
+  requireApp(c, 'outbox');
   if (!c.access.caps.manageUsers) throw new HttpError(403, 'Only an administrator can open the Outbox');
 
   if (req.method === 'GET') {

@@ -231,7 +231,7 @@
       recruiting: isAdmin || isHR || isExec || isManager,
       feedbackView: isAdmin || isHR || isExec || isManager,
     };
-    return { level, label: LEVEL_LABELS[level], seeAll, flags: { isExec, isHR, isAccounting, isManager, isSupervisor, isAdmin, isDeveloper: developer }, caps, perms };
+    return { level, label: LEVEL_LABELS[level], seeAll, flags: { isExec, isHR, isAccounting, isManager, isSupervisor, isAdmin, isDeveloper: developer }, previewing: !!viewAs, caps, perms };
   }
 
   /* a birth date as month and day only ("03-14"), from "1990-03-14" or "3/14/1990"; managers
@@ -251,7 +251,71 @@
     return m && MONTH_NAMES[+m[1] - 1] ? MONTH_NAMES[+m[1] - 1] + ' ' + (+m[2]) : (v || '');
   }
 
-  const api = { monthDay, birthdayLabel, COMPANY_DOMAINS, LEVEL_LABELS, FEATURE_DEFAULTS, isActive, seesAllOn, scheduleLevel, editableOfficeNames, canScheduleTeam, reportingTree, offboardingInTree, domainForOffice, workEmailFor, normLoc, schedulableOffices, domainAllowed, deriveAccessCore, DEVELOPERS, isDeveloper, DEFAULT_SKILLS, skillCatalog, heldSkillIds, skillsLacking, reportingIssues };
+
+  /* ---------- who may open each app and report ----------
+     Every app and report is listed here once, with the roles that open it today. An admin can
+     then, per item: turn it off, change its roles (several are fine: any one of them opens it),
+     or name people who may open it. A separate "sees everything" list names people who open all
+     of them. An item the admin has not touched keeps these defaults. New apps and reports are
+     added to this list, so none can be left out of the Security page. */
+  const APP_ROLES = [
+    ['admin', 'Administrator'], ['hr', 'HR & Payroll'], ['leadership', 'Leadership'], ['accounting', 'Accounting'],
+    ['manager', 'Manager'], ['supervisor', 'Supervisor'], ['everyone', 'Everyone'],
+  ];
+  const MGMT = ['admin', 'hr', 'leadership', 'manager', 'supervisor'];
+  const APP_REGISTRY = [
+    { id: 'dashboard', label: 'Home', group: 'Everyone', roles: ['everyone'] },
+    { id: 'people', label: 'Directory', group: 'People', roles: ['everyone'] },
+    { id: 'applicants', label: 'Applicants', group: 'People', roles: ['admin', 'hr', 'leadership', 'manager'] },
+    { id: 'onboarding', label: 'Onboarding', group: 'People', roles: MGMT },
+    { id: 'offboarding', label: 'Offboarding', group: 'People', roles: ['admin', 'hr', 'leadership', 'manager'] },
+    { id: 'reviews', label: 'Reviews', group: 'People', roles: ['everyone'] },
+    { id: 'scheduler', label: 'Schedule', group: 'My work', roles: ['everyone'] },
+    { id: 'timeclock', label: 'Time clock', group: 'My work', roles: ['everyone'] },
+    { id: 'library', label: 'Learning', group: 'My work', roles: ['everyone'] },
+    { id: 'scrubs', label: 'Uniforms', group: 'My work', roles: ['everyone'] },
+    { id: 'ask', label: 'Ask Riley', group: 'My work', roles: ['everyone'] },
+    { id: 'askhr', label: 'Ask HR', group: 'Management', roles: MGMT },
+    { id: 'reports', label: 'Reports', group: 'Reports', roles: [...MGMT, 'accounting'] },
+    { id: 'feedback', label: 'Roadmap', group: 'Management', roles: ['admin', 'hr', 'leadership', 'manager'] },
+    { id: 'offices', label: 'Offices', group: 'Settings', roles: ['admin', 'hr'] },
+    { id: 'organization', label: 'Organization', group: 'Settings', roles: ['admin'] },
+    { id: 'security', label: 'Permissions', group: 'Settings', roles: ['admin'] },
+    { id: 'modules', label: 'Modules', group: 'Settings', roles: ['admin'] },
+    { id: 'rileysettings', label: 'Riley settings', group: 'Settings', roles: ['admin'] },
+    { id: 'outbox', label: 'Outbox', group: 'Settings', roles: ['admin'] },
+    { id: 'appaccess', label: 'App and report security', group: 'Settings', roles: ['admin'] },
+  ];
+  const APP_IDS = APP_REGISTRY.map(a => a.id);
+  const ROLE_IDS = APP_ROLES.map(r => r[0]);
+  /* the roles a person holds right now, from their access */
+  function rolesHeld(access) {
+    const f = (access && access.flags) || {};
+    const out = ['everyone'];
+    if (f.isAdmin) out.push('admin'); if (f.isHR) out.push('hr'); if (f.isExec) out.push('leadership');
+    if (f.isAccounting) out.push('accounting'); if (f.isManager) out.push('manager'); if (f.isSupervisor) out.push('supervisor');
+    return out;
+  }
+  const emailsIn = (list) => (Array.isArray(list) ? list : []).map(x => String((x && x.email) || x || '').trim().toLowerCase()).filter(Boolean);
+  /* true / false when the admin's settings decide, null when they have nothing to say (the
+     screen's own rule then applies, as before). Developers are never locked out, except while
+     previewing another view. */
+  function appAllowed(appId, access, email, settings) {
+    if (!access) return null;
+    if (access.flags && access.flags.isDeveloper && !access.previewing) return true;
+    const cfg = settings && settings.apps && settings.apps[appId];
+    const em = String(email || '').trim().toLowerCase();
+    const everything = emailsIn(settings && settings.seeEverything).includes(em);
+    if (!cfg && !everything) return null;
+    if (cfg && cfg.on === false) return false;
+    if (everything || (cfg && emailsIn(cfg.people).includes(em))) return true;
+    const reg = APP_REGISTRY.find(a => a.id === appId);
+    const roles = cfg && Array.isArray(cfg.roles) ? cfg.roles : (reg ? reg.roles : []);
+    const held = rolesHeld(access);
+    return roles.some(r => held.includes(r));
+  }
+
+  const api = { APP_ROLES, APP_REGISTRY, APP_IDS, ROLE_IDS, rolesHeld, appAllowed, monthDay, birthdayLabel, COMPANY_DOMAINS, LEVEL_LABELS, FEATURE_DEFAULTS, isActive, seesAllOn, scheduleLevel, editableOfficeNames, canScheduleTeam, reportingTree, offboardingInTree, domainForOffice, workEmailFor, normLoc, schedulableOffices, domainAllowed, deriveAccessCore, DEVELOPERS, isDeveloper, DEFAULT_SKILLS, skillCatalog, heldSkillIds, skillsLacking, reportingIssues };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_ACCESS_RULES = api;
 })();

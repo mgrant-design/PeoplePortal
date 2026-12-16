@@ -9,7 +9,7 @@
    A person has at most one open punch, stored as "open-<empId>"; clocking out writes the
    finished punch as "p-<empId>-<clock-in time>" and removes the open one. */
 
-const { handler, resolveCaller, HttpError } = require('../_shared/caller');
+const { handler, resolveCaller, HttpError, requireApp } = require('../_shared/caller');
 const { cosmos, listAll, queryAll, strip, collPath } = require('../_shared/cosmos');
 const { reportingTree, seesAllOn, normLoc } = require('../_shared/access-rules');
 
@@ -31,6 +31,7 @@ async function write(doc, { create = false, etag } = {}) {
 
 module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
   const c = await resolveCaller(req);
+  requireApp(c, 'timeclock');
   const { me, employees, access } = c;
   const now = Date.now();
   const weekStart = Number.isFinite((c.support || {}).weekStart) ? c.support.weekStart : 1;

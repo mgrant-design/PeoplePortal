@@ -9,7 +9,7 @@
    Admins, HR, leadership and managers can open it. Managers see and write only their own office. */
 
 const crypto = require('crypto');
-const { handler, resolveCaller, accessFor } = require('../_shared/caller');
+const { handler, resolveCaller, accessFor, requireApp } = require('../_shared/caller');
 const { dayLabel } = require('../_shared/approvals-text');
 const { normLoc, isActive } = require('../_shared/access-rules');
 const { cosmos, listAll, strip, collPath } = require('../_shared/cosmos');
@@ -194,6 +194,7 @@ function withoutSignatureImage(rec) {
 
 module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const c = await resolveCaller(req);
+  requireApp(c, 'applicants');
   const { identity, me } = c;
   const viewAll = c.access.caps.viewAll;
   const seesPay = c.access.caps.payroll;

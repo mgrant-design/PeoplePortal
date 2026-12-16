@@ -20,7 +20,7 @@
    and read as empty weeks. Templates live in the same container as
    { id: 'template__...', template: true, office, name, shifts: [{empId,dow,start,end}] }. */
 
-const { handler, resolveCaller } = require('../_shared/caller');
+const { handler, resolveCaller, requireApp } = require('../_shared/caller');
 const { cosmos, listAll, queryAll, strip, collPath } = require('../_shared/cosmos');
 const { scheduleLevel, canScheduleTeam, skillCatalog, skillsLacking } = require('../_shared/access-rules');
 const { broadcast } = require('../_shared/push');
@@ -70,6 +70,7 @@ const send = (status, body) => ({ status, body });
 
 module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const c = await resolveCaller(req);
+  requireApp(c, 'scheduler');
   const { identity, me, employees } = c;
   /* the caller's role flags and settings, as the level rule and the team limit read them */
   const access = { ...c.access.flags, viewAll: c.access.caps.viewAll, caps: c.access.caps, perms: c.access.perms || {} };
