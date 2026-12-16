@@ -88,7 +88,7 @@ function OutboxAskAgain({ say, onClose }) {
   const term = q.trim().toLowerCase();
   const shown = (people || []).filter(p => !term || p.name.toLowerCase().includes(term) || p.email.includes(term));
   const chosen = Object.keys(picked).filter(k => picked[k]);
-  const ready = choice === 'everyone' ? !!people && people.length > 0 : chosen.length > 0;
+  const ready = choice === 'everyone' ? !!people && people.some(p => !p.signedUp) : chosen.length > 0;
   const send = () => {
     setBusy(true); setError('');
     pdApi('/api/outbox', { method: 'POST', body: choice === 'everyone' ? { action: 'askAgain', everyone: true } : { action: 'askAgain', emails: chosen } })
@@ -116,15 +116,16 @@ function OutboxAskAgain({ say, onClose }) {
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search" aria-label="Search" style={fld} />
             <div style={{ overflowY: 'auto', minHeight: 0, maxHeight: 'min(320px, 40vh)', marginTop: 8, border: '1px solid var(--line)', borderRadius: 'var(--r-md)' }}>
               {!people && !error && note('Loading…')}
-              {people && !people.length && note('Everyone is signed up')}
+              {people && !people.length && note('No active employees')}
               {people && !!people.length && !shown.length && note('No match')}
               {shown.map((p, i) => (
                 <label key={p.email} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', cursor: 'pointer', borderTop: i ? '1px solid var(--line)' : 'none' }}>
                   <input type="checkbox" checked={!!picked[p.email]} onChange={e => setPicked(m => ({ ...m, [p.email]: e.target.checked }))} style={{ width: 16, height: 16, margin: 0, flex: 'none', accentColor: 'var(--accent)' }} />
-                  <span style={{ minWidth: 0 }}>
+                  <span style={{ minWidth: 0, flex: 1 }}>
                     <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>{p.name}</span>
                     <span style={{ display: 'block', fontSize: 12.5, color: 'var(--ink-3)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.email}</span>
                   </span>
+                  {p.signedUp && <span className="badge badge-ok" style={{ flex: 'none' }}>Signed Up</span>}
                 </label>
               ))}
             </div>
