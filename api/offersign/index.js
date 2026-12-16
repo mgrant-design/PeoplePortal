@@ -62,7 +62,7 @@ module.exports = async function (context, req) {
     context.res = { status: 200, headers, body: JSON.stringify({
       offer: {
         name: rec.name, role: o.role, startDate: o.startDate, pay: o.pay, payType: o.payType,
-        jobDescription: o.jobDescription, extra: o.extra, office: rec.office,
+        jobDescription: o.jobDescription, extra: o.extra, office: rec.office, provider: !!rec.provider,
       },
       declineReasons: OFFER_DECLINE_REASONS,
     }) };
@@ -86,7 +86,10 @@ module.exports = async function (context, req) {
     if (drawn != null && !(typeof drawn === 'string' && drawn.length <= 300000 && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(drawn))) {
       context.res = { status: 400, headers, body: JSON.stringify({ error: 'The drawn signature couldn’t be read. Clear it and draw it again.' }) }; return;
     }
-    nextOffer = { ...o, status: 'signed', signature, ...(drawn ? { signatureImage: drawn } : {}), signedAt: Date.now(), signedVia: 'candidate-email-link', signToken: null, signTokenExpires: null };
+    // a provider's NPI number, optional: ten digits, or left blank
+    const npi = String(body.npi || '').replace(/\D/g, '');
+    if (body.npi && String(body.npi).trim() && (!rec.provider || npi.length !== 10)) { context.res = { status: 400, headers, body: JSON.stringify({ error: 'An NPI number is 10 digits. Check it, or leave it blank.' }) }; return; }
+    nextOffer = { ...o, status: 'signed', signature, ...(npi ? { npi } : {}), ...(drawn ? { signatureImage: drawn } : {}), signedAt: Date.now(), signedVia: 'candidate-email-link', signToken: null, signTokenExpires: null };
   } else {
     const declineReason = body.declineReason;
     if (!OFFER_DECLINE_REASONS.includes(declineReason)) { context.res = { status: 400, headers, body: JSON.stringify({ error: 'A valid decline reason is required' }) }; return; }

@@ -44,7 +44,7 @@ async function employeeFromApplicant(rec, by) {
       ...known, status: 'Active', startDate: offer.startDate || '', jobTitle: role || known.jobTitle || '',
       department: rec.dept || rec.department || known.department || '', location: rec.office || known.location || '',
       ...(manager ? { manager: `${manager.first || ''} ${manager.last || ''}`.trim(), managerEmail: lower(manager.workEmail) } : {}),
-      ...(employmentType ? { employmentType } : {}), personalEmail: rec.email || known.personalEmail || '', mobile: rec.phone || known.mobile || '',
+      ...(employmentType ? { employmentType } : {}), ...(offer.npi ? { npi: offer.npi } : {}), personalEmail: rec.email || known.personalEmail || '', mobile: rec.phone || known.mobile || '',
       hiredFromApplicantId: rec.id, rehiredAt: new Date().toISOString(), updatedBy: by,
     };
     const r = await db.cosmos({ verb: 'POST', resId: ROSTER, path: `/${ROSTER}/docs`, body: back, partitionKey: {}, upsert: true });
@@ -77,7 +77,7 @@ async function employeeFromApplicant(rec, by) {
     jobTitle: role, department: rec.dept || rec.department || '', location: rec.office || '',
     manager: manager ? `${manager.first || ''} ${manager.last || ''}`.trim() : '', managerEmail: manager ? lower(manager.workEmail) : '',
     workEmail, personalEmail: rec.email || '', mobile: rec.phone || '', startDate: offer.startDate || '', ...(employmentType ? { employmentType } : {}),
-    ...(rec.provider ? { provider: true, providerType: /dent|dds|dmd/i.test(role) ? 'Dentist' : 'Hygienist' } : {}),
+    ...(rec.provider ? { provider: true, providerType: /dent|dds|dmd/i.test(role) ? 'Dentist' : 'Hygienist' } : {}), ...(offer.npi ? { npi: offer.npi } : {}),
     hiredFromApplicantId: rec.id, createdBy: by, createdAt: new Date().toISOString(),
   };
   const r = await db.cosmos({ verb: 'POST', resId: ROSTER, path: `/${ROSTER}/docs`, body: doc, partitionKey: {}, upsert: false });
