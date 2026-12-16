@@ -8,17 +8,26 @@
      id, name, role, office, manager, start ('2027-01-05'),
      steps: [{ key, label, state: 'done' | 'waiting' | 'error', text }]
    }
-   A step's text is what shows under its name: "Signed Tue, Dec 15 · 2:14 PM",
+   A step's text is what shows on the right of its line: "Signed Tue, Dec 15 · 2:14 PM",
    "Waiting on IT/HR", or an error label such as "license · no registry connected".
    Steps are shown top to bottom in the order given. A step in an error state never counts
    as done.
+
+   The card, top to bottom: the striped strip; the name, with role and office under it;
+   Manager and Starts side by side; "Progress · 4 of 5 Done" with its bar; one line per
+   step, its name on the left and its text on the right; the Open in People Portal button.
+   Every word is text, so Chat search finds it. The strip, the bar and the step icons are
+   fixed pictures in /chat-card/ with nobody's information in them; Chat loads them from
+   `base` without signing in.
 
    Open in People Portal goes to the first step that isn't done: base + /onboarding/<run>/<step>. */
 
 const TZ = 'America/New_York';
 const BLUE = '#1f6594';
 const RED = '#9c2e1a';
-const ICON = { done: 'check_circle', waiting: 'pending', error: 'error' };
+const GRAY = '#444746';
+const ICON = { done: 'check.png', waiting: 'ring.png', error: 'error.png' };
+const BUTTON = { red: 46 / 255, green: 123 / 255, blue: 176 / 255, alpha: 1 };   // #2e7bb0
 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -36,30 +45,42 @@ function when(ts) {
     d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TZ });
 }
 
-function build(run, { base = '' } = {}) {
+function build(run, { base = 'https://peopleportal.puredental.com' } = {}) {
+  const root = String(base).replace(/\/+$/, '');
+  const pic = (f) => `${root}/chat-card/${f}`;
   const steps = (run.steps || []).filter(s => s && s.label);
   const done = steps.filter(s => s.state === 'done').length;
   const current = steps.find(s => s.state !== 'done');
-  const link = String(base).replace(/\/+$/, '') + '/onboarding/' + encodeURIComponent(run.id) + (current ? '/' + encodeURIComponent(current.key) : '');
+  const link = root + '/onboarding/' + encodeURIComponent(run.id) + (current ? '/' + encodeURIComponent(current.key) : '');
+  const pct = steps.length ? Math.round(done / steps.length * 20) * 5 : 0;
 
   const stepRow = (s) => {
-    const isCurrent = s === current;
-    const color = s.state === 'error' ? RED : isCurrent ? BLUE : '';
+    const color = s.state === 'error' ? RED : s === current ? BLUE : '';
     const name = `<b>${esc(s.label)}</b>`;
-    return { decoratedText: {
-      startIcon: { materialIcon: { name: ICON[s.state] || ICON.waiting } },
-      text: color ? `<font color="${color}">${name}</font>` : name,
-      ...(s.text ? { bottomLabel: String(s.text) } : {}),
-    } };
+    return { columns: { columnItems: [
+      { horizontalSizeStyle: 'FILL_AVAILABLE_SPACE', horizontalAlignment: 'START', verticalAlignment: 'CENTER', widgets: [{ decoratedText: {
+        startIcon: { iconUrl: pic(ICON[s.state] || ICON.waiting), altText: s.state === 'done' ? 'Done' : s.state === 'error' ? 'Error' : 'Waiting' },
+        text: color ? `<font color="${color}">${name}</font>` : name,
+      } }] },
+      { horizontalSizeStyle: 'FILL_MINIMUM_SPACE', horizontalAlignment: 'END', verticalAlignment: 'CENTER', widgets: [{ textParagraph: {
+        text: `<font color="${color || GRAY}">${esc(s.text || '')}</font>`,
+      } }] },
+    ] } };
   };
   const fact = (label, value) => ({ widgets: [{ decoratedText: { topLabel: label, text: `<b>${esc(value || '—')}</b>` } }] });
 
   const card = {
-    header: { title: String(run.name || ''), subtitle: [run.role, run.office].filter(Boolean).join(' · ') },
     sections: [
+      { widgets: [
+        { image: { imageUrl: pic('stripe.png'), altText: '' } },
+        { decoratedText: { text: `<b>${esc(run.name)}</b>`, bottomLabel: [run.role, run.office].filter(Boolean).join(' · ') } },
+      ] },
       { widgets: [{ columns: { columnItems: [fact('Manager', run.manager), fact('Starts', day(run.start))] } }] },
-      { header: `Progress · ${done} of ${steps.length} Done`, widgets: steps.map(stepRow) },
-      { widgets: [{ buttonList: { buttons: [{ text: 'Open in People Portal', onClick: { openLink: { url: link } } }] } }] },
+      { header: `Progress · ${done} of ${steps.length} Done`, widgets: [
+        { image: { imageUrl: pic(`progress-${pct}.png`), altText: `${done} of ${steps.length} done` } },
+        ...steps.map(stepRow),
+      ] },
+      { widgets: [{ buttonList: { buttons: [{ text: 'Open in People Portal', color: BUTTON, onClick: { openLink: { url: link } } }] } }] },
     ],
   };
 

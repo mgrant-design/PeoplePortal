@@ -114,42 +114,67 @@ const run = {
     { key: 'denticon', label: 'Denticon', state: 'waiting', text: 'Waiting on IT/HR' },
   ],
 };
-test('the card: name, role and office on top, manager and start date side by side, steps in order', () => {
+const stepCols = (w) => w.columns.columnItems;
+test('the card: strip, then name with role and office, then manager and start date side by side', () => {
   installStubs();
   const { build } = require(path.join(SHARED, 'onboardingcard.js'));
   const { message } = build(run, { base: 'https://peopleportal.puredental.com/' });
   const c = message.cardsV2[0];
   assert.equal(c.cardId, 'onboarding-r1');
-  assert.deepEqual(c.card.header, { title: 'Jordan Alvarez', subtitle: 'Dental Hygienist · Manorville' });
-  const cols = c.card.sections[0].widgets[0].columns.columnItems.map(i => i.widgets[0].decoratedText);
+  assert.equal(c.card.header, undefined);
+  const top = c.card.sections[0].widgets;
+  assert.equal(top[0].image.imageUrl, 'https://peopleportal.puredental.com/chat-card/stripe.png');
+  assert.deepEqual(top[1].decoratedText, { text: '<b>Jordan Alvarez</b>', bottomLabel: 'Dental Hygienist · Manorville' });
+  const cols = c.card.sections[1].widgets[0].columns.columnItems.map(i => i.widgets[0].decoratedText);
   assert.deepEqual(cols.map(d => [d.topLabel, d.text]), [['Manager', '<b>Dana Brooks</b>'], ['Starts', '<b>Tue, Jan 5</b>']]);
-  const steps = c.card.sections[1];
+});
+test('progress: the count, the bar to the nearest 5%, and one line per step with its text on the right', () => {
+  installStubs();
+  const { build } = require(path.join(SHARED, 'onboardingcard.js'));
+  const { message } = build(run, { base: 'https://p.test' });
+  const steps = message.cardsV2[0].card.sections[2];
   assert.equal(steps.header, 'Progress · 2 of 4 Done');   // an error is never done
-  assert.deepEqual(steps.widgets.map(w => w.decoratedText.startIcon.materialIcon.name), ['check_circle', 'check_circle', 'error', 'pending']);
-  assert.deepEqual(steps.widgets.map(w => w.decoratedText.bottomLabel), run.steps.map(s => s.text));
+  assert.equal(steps.widgets[0].image.imageUrl, 'https://p.test/chat-card/progress-50.png');
+  const rows = steps.widgets.slice(1);
+  assert.deepEqual(rows.map(w => stepCols(w)[0].widgets[0].decoratedText.startIcon.iconUrl.split('/').pop()), ['check.png', 'check.png', 'error.png', 'ring.png']);
+  assert.deepEqual(rows.map(w => stepCols(w)[1].horizontalAlignment), ['END', 'END', 'END', 'END']);
+  assert.equal(stepCols(rows[0])[1].widgets[0].textParagraph.text, '<font color="#444746">Signed Tue, Dec 15 · 2:14 PM</font>');
+  const third = build({ ...run, steps: [run.steps[0], run.steps[3], { ...run.steps[3], key: 'b' }] }, { base: 'https://p.test' });
+  assert.equal(third.message.cardsV2[0].card.sections[2].widgets[0].image.imageUrl, 'https://p.test/chat-card/progress-35.png');
 });
 test('the button opens the first step that is not done, and the current step stands out', () => {
   installStubs();
   const { build } = require(path.join(SHARED, 'onboardingcard.js'));
   const { message, summary } = build(run, { base: 'https://peopleportal.puredental.com/' });
   const sections = message.cardsV2[0].card.sections;
-  const button = sections[2].widgets[0].buttonList.buttons[0];
+  const button = sections[3].widgets[0].buttonList.buttons[0];
   assert.equal(button.text, 'Open in People Portal');
   assert.equal(button.onClick.openLink.url, 'https://peopleportal.puredental.com/onboarding/r1/license');
-  assert.equal(sections[1].widgets[2].decoratedText.text, '<font color="#9c2e1a"><b>State License</b></font>');
+  assert.equal(stepCols(sections[2].widgets[3])[0].widgets[0].decoratedText.text, '<font color="#9c2e1a"><b>State License</b></font>');
   assert.ok(summary.includes('× State License · license · no registry connected'));
   const allDone = build({ ...run, steps: run.steps.map(s => ({ ...s, state: 'done' })) }, { base: 'https://p.test' });
-  assert.equal(allDone.message.cardsV2[0].card.sections[2].widgets[0].buttonList.buttons[0].onClick.openLink.url, 'https://p.test/onboarding/r1');
+  assert.equal(allDone.message.cardsV2[0].card.sections[3].widgets[0].buttonList.buttons[0].onClick.openLink.url, 'https://p.test/onboarding/r1');
   const waiting = build({ ...run, steps: [run.steps[0], run.steps[3]] }, { base: 'https://p.test' });
-  assert.equal(waiting.message.cardsV2[0].card.sections[1].widgets[1].decoratedText.text, '<font color="#1f6594"><b>Denticon</b></font>');
+  assert.equal(stepCols(waiting.message.cardsV2[0].card.sections[2].widgets[2])[0].widgets[0].decoratedText.text, '<font color="#1f6594"><b>Denticon</b></font>');
+});
+test('every picture the card uses is in the portal', () => {
+  installStubs();
+  const fs = require('fs');
+  const { build } = require(path.join(SHARED, 'onboardingcard.js'));
+  const dir = path.join(__dirname, '..', '..', 'chat-card');
+  for (let p = 0; p <= 100; p += 5) assert.ok(fs.existsSync(path.join(dir, `progress-${p}.png`)), `progress-${p}.png`);
+  const urls = JSON.stringify(build(run, { base: 'https://p.test' }).message).match(/https:\/\/p\.test\/chat-card\/[\w.-]+/g);
+  for (const u of urls) assert.ok(fs.existsSync(path.join(dir, u.split('/').pop())), u);
 });
 test('names are written as text, never as markup', () => {
   installStubs();
   const { build } = require(path.join(SHARED, 'onboardingcard.js'));
-  const { message } = build({ ...run, manager: '<b>Dana</b>', steps: [{ key: 'x', label: 'A <i>&</i>', state: 'done' }] }, {});
+  const { message } = build({ ...run, name: 'J <b>', manager: '<b>Dana</b>', steps: [{ key: 'x', label: 'A <i>&</i>', state: 'done', text: '<x>' }] }, {});
   const s = message.cardsV2[0].card.sections;
-  assert.equal(s[0].widgets[0].columns.columnItems[0].widgets[0].decoratedText.text, '<b>&lt;b&gt;Dana&lt;/b&gt;</b>');
-  assert.equal(s[1].widgets[0].decoratedText.text, '<b>A &lt;i&gt;&amp;&lt;/i&gt;</b>');
+  assert.equal(s[0].widgets[1].decoratedText.text, '<b>J &lt;b&gt;</b>');
+  assert.equal(s[1].widgets[0].columns.columnItems[0].widgets[0].decoratedText.text, '<b>&lt;b&gt;Dana&lt;/b&gt;</b>');
+  assert.equal(stepCols(s[2].widgets[1])[0].widgets[0].decoratedText.text, '<b>A &lt;i&gt;&amp;&lt;/i&gt;</b>');
+  assert.equal(stepCols(s[2].widgets[1])[1].widgets[0].textParagraph.text, '<font color="#444746">&lt;x&gt;</font>');
 });
 test('times are written out in the offices\' time zone', () => {
   installStubs();
