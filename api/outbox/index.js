@@ -6,11 +6,12 @@
         Leave `chat` out to keep the saved Chat link; the link is never sent back to a screen.
    POST { action: 'setTestMode', testMode: true|false } → the Test mode switch. On: messages go
         only to the test addresses. Off: they go to the real recipients.
-   POST { action: 'textAskList' } → { people: [{ email, name }] }: active employees who are not
-        signed up for texts, A to Z. Someone who said no is in it.
+   POST { action: 'textAskList' } → { people: [{ email, name, signedUp }] }: every active
+        employee, A to Z, each marked with whether they are signed up for texts.
    POST { action: 'askAgain', everyone: true } or { action: 'askAgain', emails: [...] }
         → { ok, asked }: the text pop-up is shown again at those people's next sign-in.
-        Only people in the list above are asked; anyone already signed up is left out.
+        "everyone" means everyone not signed up. Picked people are asked whether or not they
+        are signed up; a signed-up person who answers no there stops getting texts.
    POST { action: 'clear' } → delete every entry.
    POST { action: 'test' }  → push one sample email, text and Chat post through the
         checkpoint, addressed to a made-up person, to prove where messages land. Refused
@@ -26,15 +27,13 @@ const texts = require('../_shared/texts');
 
 const SHOWN = 300;
 
-/* Active employees who are not signed up for texts, A to Z by name. Not signed up means the
-   rule that decides who may be texted (textoptin.consentFor) finds no number for them, so it
-   includes someone who said no. */
-async function notSignedUp(employees) {
+/* Every active employee, A to Z by name, with signedUp: whether the rule that decides who may
+   be texted (textoptin.consentFor) finds a number for them. Someone who said no is not. */
+async function activePeople(employees) {
   const agreed = optin.consentFor(await optin.listAnswers());
   const nameOf = (e) => `${e.first || ''} ${e.last || ''}`.trim() || e.name || e.workEmail;
   return (employees || []).filter(e => rules.isActive(e) && e.workEmail)
-    .filter(e => !agreed({ email: e.workEmail, to: texts.mobileOf(e) }))
-    .map(e => ({ email: e.workEmail.toLowerCase(), name: nameOf(e) }))
+    .map(e => ({ email: e.workEmail.toLowerCase(), name: nameOf(e), signedUp: !!agreed({ email: e.workEmail, to: texts.mobileOf(e) }) }))
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.email.localeCompare(b.email));
 }
 
@@ -59,11 +58,11 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
     catch (e) { throw new HttpError(500, e.message); }
     return { status: 200, body: { ok: true, status: await outbound.status() } };
   }
-  if (input.action === 'textAskList') return { status: 200, body: { people: await notSignedUp(c.employees) } };
+  if (input.action === 'textAskList') return { status: 200, body: { people: await activePeople(c.employees) } };
   if (input.action === 'askAgain') {
-    const list = await notSignedUp(c.employees);
+    const list = await activePeople(c.employees);
     let chosen;
-    if (input.everyone === true) chosen = list;
+    if (input.everyone === true) chosen = list.filter(p => !p.signedUp);
     else if (Array.isArray(input.emails) && input.emails.length) { const want = new Set(input.emails.map(x => String(x).toLowerCase())); chosen = list.filter(p => want.has(p.email)); }
     else throw new HttpError(400, 'Choose everyone, or pick the people');
     try { await optin.askAgain(chosen.map(p => p.email), c.identity.email); }

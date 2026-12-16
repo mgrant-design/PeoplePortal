@@ -436,16 +436,20 @@ function askWorld(records = []) {
   return { docs, call, asked, list: async () => (await call(ada, { action: 'textAskList' })).body.people.map(p => p.name) };
 }
 
-test('the list is active employees who are not signed up, A to Z, and leaves out anyone who is signed up', live(async () => {
+test('the list is every active employee, A to Z, each marked signed up or not', live(async () => {
   const w = askWorld([optin(ELI), optin(PAT)]);   // Eli and Pat have numbers on file that said yes
-  assert.deepEqual(await w.list(), ['Ada Adason', 'Kim Kimson', 'Mia Miason', 'Sue Sueson']);
+  assert.deepEqual(await w.list(), ['Ada Adason', 'Eli Elison', 'Kim Kimson', 'Mia Miason', 'Pat Patson', 'Sue Sueson']);
+  const up = (await w.call(ada, { action: 'textAskList' })).body.people.filter(p => p.signedUp).map(p => p.name);
+  assert.deepEqual(up, ['Eli Elison', 'Pat Patson']);
   const k = askWorld([pref(kim, 'yes', KIM), optin(KIM)]);   // Kim says yes in the pop-up
-  assert.ok(!(await k.list()).includes('Kim Kimson'));
+  assert.equal((await k.call(ada, { action: 'textAskList' })).body.people.find(p => p.name === 'Kim Kimson').signedUp, true);
 }));
-test('someone who said no is in the list, and so is someone whose pop-up yes has no number record', live(async () => {
+test('someone who said no, or whose pop-up yes has no number record, is not signed up; a terminated employee is not listed', live(async () => {
   const w = askWorld([optin(PAT), pref(eli, 'no'), pref(kim, 'yes', KIM)]);   // Kim's yes has no matching number record
-  const names = await w.list();
-  assert.ok(names.includes('Eli Elison')); assert.ok(names.includes('Kim Kimson')); assert.ok(!names.includes('Pat Patson')); assert.ok(!names.includes('Gus Guson'));
+  const people = (await w.call(ada, { action: 'textAskList' })).body.people;
+  const up = (n) => people.find(p => p.name === n).signedUp;
+  assert.equal(up('Eli Elison'), false); assert.equal(up('Kim Kimson'), false); assert.equal(up('Pat Patson'), true);
+  assert.ok(!people.some(p => p.name === 'Gus Guson'));
 }));
 test('"everyone" marks each person who has an answer on record, and someone who is signed up is never marked', live(async () => {
   const w = askWorld([optin(PAT), pref(eli, 'no'), pref(pat, 'yes', PAT)]);
@@ -466,13 +470,21 @@ test('a marked "no" is asked at the next sign-in even inside two months, and ans
   assert.equal(w.docs[emp(eli)].askAgain, undefined);
   assert.equal((await w.asked(eli).call({ method: 'GET' })).body.ask, false);
 }));
-test('picked people only: the ones picked are marked, a signed-up person picked anyway is not, and nothing picked is refused', live(async () => {
+test('picked people only: the ones picked are marked, signed up or not, and nothing picked is refused', live(async () => {
   const w = askWorld([pref(eli, 'no'), pref(kim, 'no'), pref(pat, 'yes', PAT), optin(PAT)]);
   const r = await w.call(ada, { action: 'askAgain', emails: ['eli@puredental.com', 'pat@puredental.com'] });
-  assert.equal(r.status, 200); assert.equal(r.body.asked, 1);
-  assert.equal(w.docs[emp(eli)].askAgain, true); assert.equal(w.docs[emp(kim)].askAgain, undefined); assert.equal(w.docs[emp(pat)].askAgain, undefined);
+  assert.equal(r.status, 200); assert.equal(r.body.asked, 2);
+  assert.equal(w.docs[emp(eli)].askAgain, true); assert.equal(w.docs[emp(kim)].askAgain, undefined); assert.equal(w.docs[emp(pat)].askAgain, true);
   assert.equal((await w.call(ada, { action: 'askAgain' })).status, 400);
   assert.equal((await w.call(ada, { action: 'askAgain', emails: [] })).status, 400);
+}));
+test('a signed-up person who is asked again and says no stops getting texts', live(async () => {
+  const w = askWorld([pref(pat, 'yes', PAT), optin(PAT)]);
+  await w.call(ada, { action: 'askAgain', emails: ['pat@puredental.com'] });
+  assert.equal((await w.asked(pat).call({ method: 'GET' })).body.ask, true);
+  await w.asked(pat).call({ method: 'POST', body: { answer: 'no' } });
+  assert.equal(w.docs[emp(pat)].answer, 'no'); assert.equal(w.docs[emp(pat)].askAgain, undefined);
+  assert.equal((await w.call(ada, { action: 'textAskList' })).body.people.find(p => p.name === 'Pat Patson').signedUp, false);
 }));
 test('only an administrator can see the list or send the pop-up again', live(async () => {
   const w = askWorld();
