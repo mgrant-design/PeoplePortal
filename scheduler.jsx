@@ -1189,7 +1189,7 @@ function ShiftModal({ modal, offices, weekShifts, timeOff, regIndex, onSave, onD
           )}
           {offices.length > 1 && !s && (
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, fontWeight: 700, color: 'var(--ink-2)' }}>Office
-              <select value={office} onChange={e => { setOffice(e.target.value); setEmpId(''); }} style={{ padding: '8px 10px', border: '1px solid var(--line)', borderRadius: 'var(--r-sm)', fontSize: 13.5, background: 'var(--surface)' }}>
+              <select value={office} onChange={e => setOffice(e.target.value)} style={{ padding: '8px 10px', border: '1px solid var(--line)', borderRadius: 'var(--r-sm)', fontSize: 13.5, background: 'var(--surface)' }}>
                 {offices.map(o => <option key={o}>{o}</option>)}
               </select>
             </label>
