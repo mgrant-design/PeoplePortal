@@ -1,8 +1,8 @@
 /* notifications.jsx — the bell panel, in four tabs:
      Inbox    messages, mentions and reactions
-     Sent     requests this person sent, one row per batch, with who has to answer
+     Sent     requests this person sent that nobody has answered yet, one row per batch, with who has to answer
      To Do    approvals waiting on this person, and notices that need them to act
-     History  notices they dismissed, to restore
+     History  finished: their requests that were approved, denied or cancelled, and notices they dismissed (to restore)
    The alert sound lives behind the settings button. Colors and fonts follow the theme. */
 
 /* Empty-state: no "0 notifications" noise — just a soft, satisfied kaomoji that
@@ -298,9 +298,10 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
   };
   const empty = (text) => <div style={{ display: 'grid', placeItems: 'center', minHeight: 260, fontSize: 15, fontWeight: 700, color: 'var(--ink-2)' }}>{text}</div>;
 
-  // Sent: one group per kind of request, in the order they first appear
-  const sentGroups = [];
-  sent.forEach(row => { let g = sentGroups.find(x => x.kind === row.kind); if (!g) { g = { kind: row.kind, rows: [] }; sentGroups.push(g); } g.rows.push(row); });
+  // Sent: requests still waiting on someone, one group per kind; finished ones go to History
+  const groupByKind = (rows) => { const out = []; rows.forEach(row => { let g = out.find(x => x.kind === row.kind); if (!g) { g = { kind: row.kind, rows: [] }; out.push(g); } g.rows.push(row); }); return out; };
+  const sentGroups = groupByKind(sent.filter(row => row.records[0].status === 'pending'));
+  const finishedGroups = groupByKind(sent.filter(row => row.records[0].status !== 'pending'));
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 85, background: 'oklch(0.3 0.03 250 / 0.4)', display: 'flex', justifyContent: 'flex-end' }}>
@@ -365,7 +366,18 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
             </div>}
           </> : empty('Nothing to Do'))}
 
-          {tab === 'History' && (dismissed.length ? list(dismissed.map((n, i) => noticeRow(n, i, { history: true }))) : empty('Nothing Dismissed'))}
+          {tab === 'History' && (finishedGroups.length || dismissed.length ? <>
+            {finishedGroups.map(g => (
+              <div key={g.kind} style={{ marginBottom: 18 }}>
+                {groupHead(SENT_GROUP[g.kind] || (APPROVAL_KIND_LABEL[g.kind] || 'Requests'), g.rows.length)}
+                {list(g.rows.map(sentRow))}
+              </div>
+            ))}
+            {dismissed.length > 0 && <div style={{ marginBottom: 18 }}>
+              {groupHead('Dismissed', dismissed.length)}
+              {list(dismissed.map((n, i) => noticeRow(n, i, { history: true })))}
+            </div>}
+          </> : empty('Nothing Here Yet'))}
         </div>
       </div>
     </div>
