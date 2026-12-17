@@ -290,7 +290,11 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     // Once an offer is sent, signed or declined, only the approver changes it. Anyone else's
     // save of the applicant (feedback, notes, stage) goes through with the stored offer kept.
     const storedOffer = (prevRec && prevRec.offer) || null;
-    if (storedOffer && LOCKED.includes(storedOffer.status) && !isTheApprover) doc = { ...doc, offer: storedOffer };
+    // reopening a rejected applicant starts their offer over, whoever reopens them; someone a
+    // signed offer already made an employee stays hired with it (below)
+    const reopening = doc._offerAction === 'reopen' && !!(prevRec && prevRec.rejected) && !(prevRec.employeeId || prevRec.hirePending);
+    if (reopening) doc = { ...doc, offer: null };
+    else if (storedOffer && LOCKED.includes(storedOffer.status) && !isTheApprover) doc = { ...doc, offer: storedOffer };
     if (doc.offer && doc.offer.status === 'sent' && (!storedOffer || storedOffer.status !== 'sent') && !isApproveAction) {
       return { status: 400, body: { error: 'An offer is sent by approving it' } };
     }

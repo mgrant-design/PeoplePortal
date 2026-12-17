@@ -908,6 +908,7 @@ function Applicants({ me, access, paychexOn, flash, openApplicantId, onOpenedApp
         : tx && tx.sent ? ' Texted to them as well.'
         : tx && tx.reason === 'not configured' ? ' No text sent — text messages aren’t set up yet.'
         : tx && tx.reason === 'no mobile number on file' ? ' No text sent — no mobile number on file for them.'
+        : tx && tx.reason === 'not signed up for texts' ? ' No text sent — they haven’t signed up for texts.'
         : tx ? ' The text failed to send (' + tx.reason + ').' : '';
       if (flash) flash(base + emailNote + textNote);
       // Keep the email outcome attached to the record (UI-only — not round-tripped to the
@@ -933,15 +934,13 @@ function Applicants({ me, access, paychexOn, flash, openApplicantId, onOpenedApp
   const reject = (id) => { const r = list.find(a => a.id === id); if (!r) return; update(id, { rejected: true, rejectedAt: Date.now(), rejectedFrom: r.stage && r.stage !== 'rejected' ? r.stage : (r.rejectedFrom || 'applied') }); setSel(null); };
   /* Bringing someone back returns them to the stage they were archived from and KEEPS
      their job title — clearing it meant re-typing what you already knew, and the title is
-     what the pipeline gates advancement on. */
+     what the pipeline gates advancement on. Their old offer is cleared, so a new one can be
+     written (the server keeps someone hired once their signed offer made them an employee). */
   const reopen = (id) => {
     const r = list.find(a => a.id === id); if (!r) return;
-    const next = { ...r, rejected: false, rejectedAt: null, stage: r.rejectedFrom || (r.stage === 'rejected' ? 'applied' : r.stage) || 'applied' };
-    // a sent, signed or declined offer is the approver's to reopen; anyone else's reopen leaves it as it is (the server keeps it)
-    const locked = next.offer && ['sent', 'signed', 'declined'].includes(next.offer.status);
-    if (next.offer && next.offer.status !== 'draft' && (!locked || isApprover)) next.offer = { ...next.offer, status: 'draft' };
-    commitOne(next);
-    if (flash) flash(locked && !isApprover ? `${r.name} reopened. The ${next.offer.status} offer stays as it is; only ${offerApprover().name} can reopen it.` : r.name + ' reopened — set a role / title to continue');
+    const { offer: _old, ...rest } = r;
+    commitOne({ ...rest, offer: null, rejected: false, rejectedAt: null, stage: r.rejectedFrom || (r.stage === 'rejected' ? 'applied' : r.stage) || 'applied', _offerAction: 'reopen' });
+    if (flash) flash(r.name + ' reopened — set a role / title to continue');
   };
   const addApplicant = async (drafts) => {
     const arr = Array.isArray(drafts) ? drafts : [drafts];
