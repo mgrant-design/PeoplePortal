@@ -298,7 +298,7 @@ function ScheduleRead({ me, access }) {
                         : list.find(s => s._was) ? <span className="wk-chg">Changed · was {shiftRange(list.find(s => s._was)._was)}</span> : null}
                     </div>
                     <div className="wk-loc">{list.length === 0 ? <span className="wk-off">{to ? 'Time off' : 'Off'}</span>
-                      : [...new Set(list.map(s => s._office))].map(o => <span key={o} className={o !== me.loc ? 'away' : ''}>{o}</span>)}
+                      : [...new Set(list.map(s => s._office))].map(o => <span key={o}>{o}</span>)}
                       {isToday && !coverMode && <i className="wk-today">Today</i>}</div>
                     </div>
                   </>
