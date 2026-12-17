@@ -828,7 +828,6 @@ div:has(> .sched-aside){position:relative}
 .wk.seven .wk-st{min-height:38px}   /* room for a status line (two lines when the cards are narrow), so cards keep their size when one comes or goes */
 .wk-st .wk-stat,.wk-st .wk-hint,.wk-st .wk-chg{font-size:12px !important;font-weight:600 !important;line-height:1.3}
 .wk-loc{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-height:20px;padding-top:4px;font-size:12px;font-weight:600;color:var(--ink-2)}
-.wk-loc .away{color:oklch(0.42 0.12 65);background:var(--warn-soft);border-radius:var(--r-pill);padding:2px 8px}
 .wk-loc .wk-off{font-size:12px !important;font-weight:600 !important;color:var(--ink-3) !important}
 .wk-day.to .wk-loc .wk-off{color:var(--danger) !important}
 
