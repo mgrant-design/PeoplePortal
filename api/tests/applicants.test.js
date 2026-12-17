@@ -298,13 +298,16 @@ test('someone who may not see pay is told whether pay is on file, without the am
   assert.match(src, /const noPay = !o \|\| !\(o\.pay \|\| o\.payOnFile\);/);
   assert.match(src, /disabled=\{noPay\}/);
 });
-test('reopening a rejected applicant clears their offer, whoever reopens them, so a new one can be written', async () => {
-  const declined = { ...stored()[0], rejected: true, rejectedFrom: 'offer', offer: { status: 'declined', role: 'Hygienist', payType: 'Hourly', pay: '$30.00' } };
+test('reopening a rejected applicant starts them over, with their old offer back as an ordinary draft', async () => {
+  const declined = { ...stored()[0], rejected: true, rejectedFrom: 'offer', offer: { status: 'declined', role: 'Hygienist', payType: 'Hourly', pay: '$30.00', startDate: '2027-01-04', sentAt: 1, sentBy: 'Hal HR', declinedAt: 2, declineReason: 'Pay' } };
   const ep = as(mia.workEmail, [declined]);
-  const r = await ep.call({ method: 'POST', body: { ...declined, rejected: false, rejectedAt: null, stage: 'offer', offer: null, _offerAction: 'reopen' } });
+  // a manager's screen carries no pay; the draft keeps the stored pay all the same
+  const r = await ep.call({ method: 'POST', body: { ...declined, rejected: false, rejectedAt: null, rejectedFrom: null, stage: 'applied', offer: { status: 'draft', role: 'Hygienist' }, _offerAction: 'reopen' } });
   assert.equal(r.status, 200);
-  assert.equal(saved(ep).body.offer, null);
-  assert.equal(saved(ep).body.rejected, false);
+  const o = saved(ep).body.offer;
+  assert.equal(o.status, 'draft'); assert.equal(o.role, 'Hygienist'); assert.equal(o.pay, '$30.00'); assert.equal(o.startDate, '2027-01-04');
+  for (const k of ['sentAt', 'sentBy', 'declinedAt', 'declineReason']) assert.equal(k in o, false, k);
+  assert.equal(saved(ep).body.stage, 'applied'); assert.equal(saved(ep).body.rejected, false);
   assert.equal('_offerAction' in saved(ep).body, false);
 });
 test('an ordinary save by someone other than the approver still keeps a sent, signed or declined offer', async () => {
@@ -316,7 +319,7 @@ test('an ordinary save by someone other than the approver still keeps a sent, si
 test('someone a signed offer already made an employee keeps that offer when reopened', async () => {
   const hired = { ...stored()[0], stage: 'hired', rejected: true, employeeId: 'e9', offer: { status: 'signed', role: 'Hygienist', payType: 'Hourly', pay: '$30.00' } };
   const ep = as(mia.workEmail, [hired]);
-  await ep.call({ method: 'POST', body: { ...hired, rejected: false, offer: null, _offerAction: 'reopen' } });
+  await ep.call({ method: 'POST', body: { ...hired, rejected: false, offer: { status: 'draft' }, _offerAction: 'reopen' } });
   assert.equal(saved(ep).body.offer.status, 'signed');
 });
 test('the offer records whether the job is full-time, part-time or per diem', () => {

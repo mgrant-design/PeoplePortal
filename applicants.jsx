@@ -143,6 +143,16 @@ function AttachPicker({ onPick, onClose }) {
     </ModalShell>
   );
 }
+/* an earlier offer as a fresh draft: the letter (role, dates, pay, description, attachments)
+   without anything that happened to it (submitted, approved, sent, signed, declined) */
+const OFFER_HISTORY = ['status', 'submittedAt', 'submittedBy', 'approvedAt', 'approvedBy', 'sentAt', 'sentBy', 'signedAt', 'signature', 'signatureImage',
+  'signToken', 'signTokenExpires', 'declinedAt', 'declinedBy', 'declineReason', 'declineReasons', 'declineNote'];
+function offerAsDraft(o) {
+  if (!o) return null;
+  const d = { ...o };
+  OFFER_HISTORY.forEach(k => { delete d[k]; });
+  return { ...d, status: 'draft', createdAt: Date.now() };
+}
 function draftOffer(a) {
   const start = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
   return { status: 'draft', role: a.role, startDate: start, payType: atsRoleKey(a) === 'dentist' ? 'Salary' : 'Hourly', pay: '', jobDescription: JD_TEMPLATES[atsRoleKey(a)] || '', extra: '', attachments: [{ name: a.role + ' — Job Description.pdf', kind: 'jd' }], createdAt: Date.now() };
@@ -932,14 +942,13 @@ function Applicants({ me, access, paychexOn, flash, openApplicantId, onOpenedApp
      identical to someone who made it through a working interview — and that difference is
      the whole point of tracking a pipeline. */
   const reject = (id) => { const r = list.find(a => a.id === id); if (!r) return; update(id, { rejected: true, rejectedAt: Date.now(), rejectedFrom: r.stage && r.stage !== 'rejected' ? r.stage : (r.rejectedFrom || 'applied') }); setSel(null); };
-  /* Bringing someone back returns them to the stage they were archived from and KEEPS
-     their job title — clearing it meant re-typing what you already knew, and the title is
-     what the pipeline gates advancement on. Their old offer is cleared, so a new one can be
-     written (the server keeps someone hired once their signed offer made them an employee). */
+  /* Bringing someone back starts them over: back to the first stage. Their old offer comes
+     back as an ordinary draft, so its boxes are already filled in when they reach the offer
+     again, and nothing about it is sent, signed or locked (the server keeps someone hired once
+     their signed offer made them an employee). Their job title stays. */
   const reopen = (id) => {
     const r = list.find(a => a.id === id); if (!r) return;
-    const { offer: _old, ...rest } = r;
-    commitOne({ ...rest, offer: null, rejected: false, rejectedAt: null, stage: r.rejectedFrom || (r.stage === 'rejected' ? 'applied' : r.stage) || 'applied', _offerAction: 'reopen' });
+    commitOne({ ...r, offer: offerAsDraft(r.offer), rejected: false, rejectedAt: null, rejectedFrom: null, stage: 'applied', _offerAction: 'reopen' });
     if (flash) flash(r.name + ' reopened — set a role / title to continue');
   };
   const addApplicant = async (drafts) => {
