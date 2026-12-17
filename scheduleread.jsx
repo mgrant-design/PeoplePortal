@@ -49,6 +49,10 @@ function ScheduleRead({ me, access }) {
   const [hint, setHint] = useState(null);               // { date, text, n } — why a day can't be picked
   const [calOpen, setCalOpen] = useState(false);        // the time-off calendar
   const [typeMenu, setTypeMenu] = useState(false);      // the one question the week view asks: which type
+  /* a request on its way: a second click before it lands sends nothing. A ref, because two
+     clicks can arrive before the screen redraws. */
+  const sendingRef = useRef(false);
+  const [sending, setSending] = useState(false);
   const [five, setFive] = useState(() => localStorage.getItem('pd-sched-days') !== '7');   // 5 days or 7, remembered per person
   const setDays = n => { localStorage.setItem('pd-sched-days', String(n)); setFive(n === 5); };
   const [daysFlash, setDaysFlash] = useState(null);
@@ -220,13 +224,16 @@ function ScheduleRead({ me, access }) {
               <button className="sb-cal" aria-label="Calendar" title="Calendar" onClick={() => { setCoverMode(false); setCoverSel([]); setTypeMenu(false); setCalOpen(true); }}><Icon name="calendar" style={{ width: 17, height: 17 }} /></button>
               {typeMenu && <div className="sb-menu fade-in" role="menu">
                 <div className="sb-menu-lbl">Type</div>
-                {TIMEOFF_TYPES_NOW().map(t => <button key={t} role="menuitem" onClick={async () => {
+                {TIMEOFF_TYPES_NOW().map(t => <button key={t} role="menuitem" disabled={sending} onClick={async () => {
+                  if (sendingRef.current) return;
+                  sendingRef.current = true; setSending(true);
                   const picked = allShifts.filter(s => coverSel.includes(s.id));
                   const mins = x => { const [h, m] = String(x).split(':').map(Number); return h * 60 + (m || 0); };
                   try {
                     for (const s of picked) await submitApproval('timeoff', { start: s.date, end: s.date, hours: Math.min(8, (mins(s.end) - mins(s.start)) / 60), type: t, reason: '', coverShifts: [{ office: s._office, weekKey: s._weekKey || weekKey, shiftId: s.id }] });
                     flash(`Time off requested for ${picked.length} ${picked.length === 1 ? 'day' : 'days'}`);
                   } catch (e) { flash(e.message, false); }
+                  sendingRef.current = false; setSending(false);
                   setTypeMenu(false); setCoverMode(false); setCoverSel([]);
                 }}>{t}</button>)}
               </div>}
@@ -464,12 +471,15 @@ function TimeOffCal({ myShifts, onClose, onSent, weekKey }) {
   const fmtDay = iso => { const d = parseISO(iso); return `${FULL_DAY[DAY_NAMES[d.getDay()].slice(0, 3)]}, ${FULL_MONTH[d.getMonth()]} ${d.getDate()}`; };
   const nDays = start ? daysCounted(start, last) : 0;
   const total = Math.round(Number(hours || 0) * nDays * 2) / 2;
+  const sendingRef = useRef(false);   // two quick clicks send one request
   const send = async () => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     setBusy(true); setErr('');
     try {
       await submitApproval('timeoff', { start, end: last, hours: total, hoursPerDay: Number(hours), type, reason: reason.trim(), coverShifts: covered.map(s => ({ office: s._office, weekKey: s._weekKey || weekKey, shiftId: s.id })) });
       onSent(covered.length);
-    } catch (e) { setBusy(false); setErr('Couldn’t send the request: ' + ((e && e.message) || 'error')); }
+    } catch (e) { sendingRef.current = false; setBusy(false); setErr('Couldn’t send the request: ' + ((e && e.message) || 'error')); }
   };
   return (
     ReactDOM.createPortal(<div className="tc-back" onClick={onClose}>
