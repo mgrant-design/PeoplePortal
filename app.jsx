@@ -221,7 +221,7 @@ function takeLinkPage() {
 /* 'onboarding/onb-n1/accounts' → { run: 'onb-n1', step: 'accounts' } */
 const onboardingLink = (page) => { const p = String(page || '').split('/'); return p[0] === 'onboarding' && p[1] ? { run: p[1], step: p[2] || '' } : null; };
 
-function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPerson, people, onPickPerson, onLogout, t, setTweak }) {
+function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverride, viewPerson, people, onPickPerson, onLogout, t, setTweak }) {
   const [linkPage] = useState(takeLinkPage);
   const [view, setView] = useState(linkPage === 'schedule' ? 'scheduler' : /^onboarding/.test(linkPage || '') ? 'onboarding' : 'dashboard');
   const [selectedEmp, setSelectedEmp] = useState(null);
@@ -686,8 +686,9 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
         <button className="userchip" onClick={() => go('me')}
           style={{ border: '1px solid var(--line)', cursor: 'pointer', position: 'relative' }}
           title="My profile">
-          <div className="meta"><b>{me.name}</b><span>{access.label}</span></div>
-          <PhotoAvatar emp={me} size={34} />
+          {/* always the person signed in, whoever they are viewing as */}
+          <div className="meta"><b>{(signedIn || me).name}</b><span>{(realAccess || access).label}</span></div>
+          <PhotoAvatar emp={signedIn || me} size={34} />
         </button>
         <button className="btn btn-quiet" style={{ padding: 9 }} onClick={onLogout} title="Sign out"><Icon name="arrowRight" /></button>
       </header>
@@ -982,7 +983,7 @@ function App() {
   const realAccess = keep.current.access || deriveAccess(me);
   window.__PD_DEV_VIEW = viewOverride || '';
   const access = deriveAccess(me);
-  return <Portal key={me.id} me={me} access={access} realAccess={realAccess} viewOverride={viewOverride} setViewOverride={setViewOverride} viewPerson={viewPerson} people={keep.current.people} onPickPerson={pickPerson} onLogout={() => { if (typeof PD_DRAFTS !== 'undefined' && PD_DRAFTS.hasAny() && !window.confirm('You have unpublished schedule changes. Signing out discards them. Sign out anyway?')) return; logout(); }} t={t} setTweak={setTweak} />;
+  return <Portal key={me.id} me={me} signedIn={realMe || me} access={access} realAccess={realAccess} viewOverride={viewOverride} setViewOverride={setViewOverride} viewPerson={viewPerson} people={keep.current.people} onPickPerson={pickPerson} onLogout={() => { if (typeof PD_DRAFTS !== 'undefined' && PD_DRAFTS.hasAny() && !window.confirm('You have unpublished schedule changes. Signing out discards them. Sign out anyway?')) return; logout(); }} t={t} setTweak={setTweak} />;
 }
 
 // Tiered boot (see index.html + deferred-loader.js):
