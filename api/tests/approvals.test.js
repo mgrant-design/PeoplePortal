@@ -185,18 +185,14 @@ test('nobody starts a notice for themselves, for someone who has left, or twice 
   assert.equal((await send('e1')).status, 409);
 });
 
-test('the time-off form fills 8 hours for each weekday in the range, not for weekend days', () => {
-  const fs = require('fs'), path = require('path'), vm = require('vm');
+test('the time-off calendar asks for hours per day, at most 8, and sends the total with it', () => {
+  const fs = require('fs'), path = require('path');
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'scheduleread.jsx'), 'utf8');
-  const at = src.indexOf('function weekdaysBetween(');
-  assert.ok(at >= 0);
-  const ctx = {}; vm.runInNewContext(src.slice(at, src.indexOf('\n}', at) + 2) + '\nthis.f = weekdaysBetween;', ctx);
-  assert.equal(ctx.f('2026-11-13', '2026-11-16'), 2);   // Friday to Monday
-  assert.equal(ctx.f('2026-11-14', '2026-11-15'), 0);   // a weekend
-  assert.equal(ctx.f('2026-11-16', '2026-11-20'), 5);
-  assert.match(src, /weekdaysBetween\(n\.start, n\.end\) \* 8/);
+  const cal = src.slice(src.indexOf('function TimeOffCal('), src.indexOf('function SchedulePage('));
+  assert.match(cal, /Hours per day/);
+  assert.match(cal, /Math\.min\(8, Number\(v\)\)/);
+  assert.match(cal, /hours: total, hoursPerDay: Number\(hours\)/);
 });
-
 test('reading approvals asks the database for the matching requests instead of reading them all', async () => {
   const { loadEndpoint: load } = require('./helpers/endpoint');
   const mia = { id: 'm1', first: 'Mia', last: 'Mgr', workEmail: 'mia@puredental.com', department: 'Front Desk', jobTitle: 'Office Manager', location: 'Manorville', status: 'Active' };
