@@ -73,7 +73,8 @@ test('every function the two old schedule files defined still exists, or was del
   const was = ['useSchedFit', 'schedOffices', 'editableOffices', 'officeRoster', 'deptHue', 'SchedShift', 'Scheduler', 'WeekStartModal', 'PublishAsk', 'Dropdown', 'SchedPortal', 'ShiftModal', 'ApprovalsPanel', 'NameModal', 'LoadTplModal',
     'RouseSchedFit', 'schedAll', 'RoschedOffices', 'RoofficeRoster', 'RodeptHue', 'RoSchedShift', 'ScheduleRead', 'ClaimConfirm', 'TimeOffDialog', 'SchedulePage'];
   const deletedOnPurpose = ['RouseSchedFit', 'RoschedOffices', 'RoofficeRoster', 'RodeptHue', 'RoSchedShift',   // replaced by the shared ones
-    'ApprovalsPanel'];   // offers, claims and supervisors' changes are decided in the bell now
+    'ApprovalsPanel',   // offers, claims and supervisors' changes are decided in the bell now
+    'TimeOffDialog'];   // time off is requested on the Schedule page's calendar window (TimeOffCal) now
   const now = new Set(['scheduler.jsx', 'scheduleread.jsx', 'schedgrid.jsx'].flatMap(topLevelNames));
   assert.deepEqual(was.filter(n => !now.has(n) && !deletedOnPurpose.includes(n)), []);
   assert.deepEqual(deletedOnPurpose.filter(n => now.has(n)), []);

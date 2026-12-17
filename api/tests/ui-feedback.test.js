@@ -7,11 +7,11 @@ test('the time-off form belongs to the Schedule page; Notifications has no way t
   const bell = read('notifications.jsx');
   assert.doesNotMatch(bell, /TimeOffForm|weekdaysBetween|TIMEOFF_TYPES/);
   assert.doesNotMatch(bell, />Time off<\/h3>/);
-  assert.match(read('scheduleread.jsx'), /function TimeOffForm\(/);
+  assert.match(read('scheduleread.jsx'), /function TimeOffCal\(/);
 });
 test('the time-off form does not explain itself, and shows a refusal inside the form', () => {
   const src = read('scheduleread.jsx');
-  const form = src.slice(src.indexOf('function TimeOffForm('), src.indexOf('function TimeOffDialog('));
+  const form = src.slice(src.indexOf('function TimeOffCal('), src.indexOf('function SchedulePage('));
   assert.doesNotMatch(form, /Goes to your manager|final approver|approves it as paid/);
   assert.match(form, /setErr\(/); assert.match(form, /\{err && </);
 });

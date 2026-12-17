@@ -1,12 +1,9 @@
-/* scheduleread.jsx — THE schedule: the published week for every office, everyone's shifts,
-   readable by everyone, plus the personal actions that used to live on a separate page —
-   your note, offering a shift you can't work, claiming an offered one, and requesting time off.
-   It is a clone of the builder (scheduler.jsx) with every editing control removed, so the
-   grid, week/office/view controls and phone layout match exactly. Only weeks a manager has
-   published are ever shown; the server strips other people's shift notes and never sends a
-   draft.
-
-   It is a clone on purpose: the builder is not modified to serve two jobs.
+/* scheduleread.jsx — THE schedule page everyone reads: your week as day cards (Sunday to
+   Saturday, weekends shown when you work them or when you ask), who is in the office on a
+   day you pick, open shifts you can claim, and requesting time off, either by picking days
+   on the cards or on a calendar. Only weeks a manager has published are shown; the server
+   strips other people's shift notes and never sends a draft. The same page stacks into one
+   column when it is narrow (a phone, or a narrow window).
 
    SchedulePage (bottom of this file) is the page itself: this view, plus the Builder as a
    second tab for anyone who may schedule. */
@@ -44,8 +41,7 @@ function ScheduleRead({ me, access }) {
      conflict checks all draw from; the grid below still scopes to `offices`. */
   const [allShifts, setAllShifts] = useState([]);
   const [tick, setTick] = useState(0);
-  const [weekKey, setWeekKey] = useState(() => thisWeekKey());
-  const [view, setView] = useState('dept');
+  const [weekKey, setWeekKey] = useState(() => sundayWeekKey());
   const [pickDay, setPickDay] = useState(null);   // the day whose team is shown
   const [pickOffice, setPickOffice] = useState(null);   // the location shown; null = where you work that day
   const [coverMode, setCoverMode] = useState(false);    // picking shifts for a coverage request
@@ -65,6 +61,7 @@ function ScheduleRead({ me, access }) {
     const place = () => {
       const nav = document.querySelector('.wknav'), wk = document.querySelector('.wk'), cov = document.querySelector('.cov'), h1 = document.querySelector('h1');
       if (!nav || !wk || !cov || !h1) return;
+      if (wk.classList.contains('nar')) { nav.style.position = 'static'; nav.style.left = ''; return; }
       const box = nav.offsetParent.getBoundingClientRect();
       const r = document.createRange(); r.selectNodeContents(h1.firstChild); const tRight = Math.max(r.getBoundingClientRect().right, h1.querySelector('.h1-who') ? (() => { const q = document.createRange(); q.selectNodeContents(h1.querySelector('.h1-who')); return q.getBoundingClientRect().right; })() : 0);
       const w = nav.offsetWidth, k = wk.getBoundingClientRect(), c = cov.getBoundingClientRect();
@@ -86,15 +83,23 @@ function ScheduleRead({ me, access }) {
   const [docs, setDocs] = useState({});           // office → week doc
   const [appr, setAppr] = useState([]);   // my pending offers and claims, from the approvals
   const [loading, setLoading] = useState(true);
-  const [dept, setDept] = useState('');           // '' = every department
-  const [collapsed, setCollapsed] = useState({}); // 'office|dept' → true
-  const [boOpen, setBoOpen] = useState(false);
   const [confirmClaim, setConfirmClaim] = useState(null); // shift pending claim confirm
   const [toast, setToast] = useState(null);
-  /* phone layout (see useSchedFit in schedgrid.jsx): which day is showing */
-  const fit = useSchedFit();
-  const narrow = fit.narrow;
-  const [mDay, setMDay] = useState(null);       // ISO date | null = auto (today, else Mon)
+  /* Narrow: when the five day cards and the header no longer fit side by side, the same page
+     stacks instead (a phone, or a narrow window). Measured on .main, which the text-size
+     setting zooms; 40px of slack on the way back up so it can't flicker between the two. */
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const host = document.querySelector('.main') || document.body;
+    const measure = () => {
+      const cs = getComputedStyle(host);
+      const w = host.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      setNarrow(n => (n ? w < 720 : w < 680));
+    };
+    measure();
+    const ro = new ResizeObserver(measure); ro.observe(host);
+    return () => ro.disconnect();
+  }, []);
   /* ok = false shows the message as a refusal, not with the success check */
   const flash = (m, ok = true) => { setToast({ m, ok }); setTimeout(() => setToast(null), 3200); };
 
@@ -104,19 +109,6 @@ function ScheduleRead({ me, access }) {
   const sunKey = sundayOf(weekKey);
   const wkDays = useMemo(() => weekDaysFor(sunKey), [sunKey]);
   const readKeys = sunKey < weekKey ? [addWeeks(weekKey, -1), weekKey] : [weekKey];
-  /* on a Sunday, when the stored week starts Monday, today belongs to next week's Sunday-first view */
-  useEffect(() => { if (!narrow) setWeekKey(sundayWeekKey()); }, []);
-  const search = '';
-  const roster = useMemo(() => {
-    let r = offices.flatMap(o => officeRoster(o, schedAll()));
-    if (dept) r = r.filter(p => p.dept === dept);
-    return r;
-  }, [offices, dept]);
-  const multi = offices.length > 1;
-  const allRoster = useMemo(() => offices.flatMap(o => officeRoster(o, schedAll())), [offices]);
-  /* every department present across the selected offices — "only the Dental Assistants
-     in the offices I pick", which the name-only search box could never do */
-  const DEPTS = useMemo(() => [...new Set(allRoster.map(p => p.dept).filter(Boolean))].sort(), [allRoster]);
 
   /* every displayed shift, tagged with its office — only weeks a manager has published */
   const shifts = useMemo(() => offices.flatMap(o => ((docs[o] && docs[o].published) ? ((docs[o].shifts) || []).map(s => ({ ...s, _office: o })) : [])), [docs, offices]);
@@ -185,10 +177,6 @@ function ScheduleRead({ me, access }) {
     day: d,
     list: myShifts.filter(s => s.date === d.date).sort((a, b) => timeMins(a.start) - timeMins(b.start)),
   })), [wkDays, myShifts]);
-  const myNext = useMemo(() => {
-    const today = isoDate(new Date());
-    return myShifts.slice().sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).find(s => s.date >= today) || null;
-  }, [myShifts]);
 
   /* ---- personal actions: offer a shift you can't work, retract it, claim someone else's
           offered/unassigned one. Each is a server write with no local draft — the grid
@@ -214,232 +202,9 @@ function ScheduleRead({ me, access }) {
     if (c.shifts.length || c.timeOff) setConfirmClaim({ shift: s, conflict: c });
     else claim(s);
   };
-  /* the offer/withdraw/claim-pending controls rendered under the viewer's own shift chip */
-  const myShiftActions = (s) => {
-    if (s.empId !== me.id) return null;
-    if (s.offered) {
-      return pendingClaimIds.has(s.id)
-        ? <span style={{ display: 'block', marginTop: 5, fontSize: 10.5, color: 'var(--ink-3)' }}>claim awaiting manager</span>
-        : <button onClick={(e) => { e.stopPropagation(); retract(s); }} className="btn btn-quiet" style={{ marginTop: 5, padding: '3px 9px', fontSize: 11, width: '100%', justifyContent: 'center' }}>Withdraw offer</button>;
-    }
-    if (pendingOfferIds.has(s.id)) return <span style={{ display: 'block', marginTop: 5, fontSize: 10.5, color: 'var(--ink-3)' }}>offer awaiting manager</span>;
-    if (!s.open) return <button onClick={(e) => { e.stopPropagation(); offer(s); }} className="btn btn-ghost" style={{ marginTop: 5, padding: '3px 9px', fontSize: 11, width: '100%', justifyContent: 'center' }}>Can’t work — offer it</button>;
-    return <span style={{ display: 'block', marginTop: 5, fontSize: 10.5, fontWeight: 700, color: 'oklch(0.45 0.12 65)' }}>Up for grabs — yours until a claim is approved</span>;
-  };
-
-
-  /* ---- row groups ----
-     Dept view: one group per office+department ("Clinical Team — Islandia").
-     Membership = everyone whose HOME office is that office (so unscheduled people
-     have a row to click) PLUS anyone with a shift AT that office this week, even
-     if their home is elsewhere — each row shows only that office's shifts. */
-  const rows = useMemo(() => {
-    const list = roster;
-    if (view === 'person') {
-      const seen = new Set();
-      const people = list.filter(p => seen.has(p.id) ? false : seen.add(p.id)).sort((a, b) => a.name.localeCompare(b.name));
-      return [{ office: null, dept: null, people }];
-    }
-    const all = schedAll();
-    const q = search.trim().toLowerCase();
-    const groups = {};
-    const put = (office, p) => {
-      const k = office + '|' + p.dept;
-      groups[k] = groups[k] || { office, dept: p.dept, people: [] };
-      if (!groups[k].people.some(x => x.id === p.id)) groups[k].people.push(p);
-    };
-    list.forEach(p => put(p.office, p));
-    /* guests: scheduled at an office that isn't their home */
-    shifts.forEach(s => {
-      if (!s.empId) return;
-      const e = all.find(x => x.id === s.empId);
-      if (!e || (e.loc || e.location) === s._office) return;
-      if (q && !(e.name || '').toLowerCase().includes(q)) return;
-      const d = e.department || 'Unassigned';
-      if (dept && d !== dept) return;   /* guests obey the department filter too */
-      put(s._office, { id: e.id, name: e.name, dept: d, office: s._office });
-    });
-    return Object.values(groups)
-      .sort((a, b) => a.dept.localeCompare(b.dept) || a.office.localeCompare(b.office))
-      .map(g => ({ ...g, people: g.people.sort((a, b) => a.name.localeCompare(b.name)) }));
-  }, [roster, view, shifts, dept]);
-
-  /* dept view rows show only that group's office; person view shows all selected */
-  const cellShifts = (pid, date, office) => shifts.filter(s => s.empId === pid && s.date === date && (!office || s._office === office));
-
-  const openLane = useMemo(() => shifts.filter(s => !s.empId), [shifts]);
-  const openOn = (date) => openLane.filter(s => s.date === date);
-  /* approved time off — shown only on the person's own row */
-  const boFor = (pid, date) => pid === me.id && timeOff.some(t => t.dates.includes(date));
-  const colTemplate = `${fit.name}px repeat(7, minmax(${fit.day}px, 1fr))`;
-
-  const toggleOffice = (o) => setOffices(cur => cur.length === OFFICES.length ? [o] : cur.includes(o) ? (cur.length > 1 ? cur.filter(x => x !== o) : cur) : [...cur, o]);
-
-  /* ================= PHONE LAYOUT =================
-     A separate render path, reached only when useSchedFit() says the week grid cannot fit. The desktop
-     return below is untouched: same state, same handlers. One axis at a
-     time — a week strip picks the day, the body lists that day's people in one column.
-     Everything here is namespaced .schm-* in styles.css so it cannot reach the desktop. */
-  if (narrow) {
-    const today = isoDate(new Date());
-    const dayISO = mDay && days.some(d => d.date === mDay) ? mDay
-      : (days.some(d => d.date === today) ? today : days[0].date);
-    const dayShifts = (pid, office) => cellShifts(pid, dayISO, office);
-    const nOn = iso => shifts.filter(s => s.date === iso && !s.open).length;
-    const nOpenOn = iso => shifts.filter(s => s.date === iso && (s.open || s.offered)).length;
-    const dayGroups = rows.map(g => {
-      const people = g.people.map(p => ({ p, list: dayShifts(p.id, g.office) }));
-      return { ...g, on: people.filter(x => x.list.length), off: people.filter(x => !x.list.length) };
-    }).filter(g => g.on.length || g.off.length);
-    const dayTotal = dayGroups.reduce((a, g) => a + g.on.reduce((b, x) => b + x.list.filter(s => !s.open).length, 0), 0);
-    const dayHrs = Math.round(dayGroups.reduce((a, g) => a + g.on.reduce((b, x) => b + x.list.reduce((c, s) => c + (s.open ? 0 : shiftHrs(s)), 0), 0), 0) * 10) / 10;
-
-    return (
-      <StepShell icon="grid" title="Schedule">
-
-        {/* Week: name, back, forward, refresh, time off. No menus anywhere on this
-           screen — nothing here writes to the schedule except your own offer or claim. */}
-        <SchedWeekRow weekKey={weekKey} setWeekKey={setWeekKey} onRefresh={load} />
-
-        <div className="schm-acts">
-          <button onClick={() => setBoOpen(true)}>Request time off</button>
-        </div>
-
-        <SchedOfficeChips OFFICES={OFFICES} offices={offices} setOffices={setOffices} toggleOffice={toggleOffice} />
-
-        <SchedViewChips view={view} setView={setView} />
-
-        {/* a button per department becomes a wall once there are more than a few, and this
-            screen already stacks several control rows — one picker instead */}
-        <SchedRolePick DEPTS={DEPTS} dept={dept} setDept={setDept} />
-
-        <div className="schr-next">
-          {myNext ? (
-            <>
-              <span className="schr-next-lbl">Your next shift</span>
-              <b>{myNext.date === isoDate(new Date()) ? 'Today' : myNext.date} · {shiftRange(myNext)}</b>
-              <span className="mono">{shiftHrs(myNext)}h · {myNext._office}</span>
-            </>
-          ) : <span className="schr-next-lbl">Nothing scheduled for you this week</span>}
-        </div>
-
-        {/* the week, as seven tap targets — the second axis without rendering it */}
-        <SchedDayStrip days={days} dayISO={dayISO} today={today} nOn={nOn} nOpenOn={nOpenOn} setMDay={setMDay} />
-
-        <div className="schm-status">
-          <span className="mono schm-status-tot">{dayTotal} today · {dayHrs}h</span>
-        </div>
-
-        {openOn(dayISO).length > 0 && (
-          <div className="schm-group">
-            <div className="schm-group-head" style={{ background: 'var(--warn-soft)', color: 'oklch(0.42 0.11 60)' }}>
-              <Icon name="bell" style={{ width: 13, height: 13, flex: 'none' }} />
-              <span>Unassigned</span>
-              <small>{openOn(dayISO).length} unassigned</small>
-            </div>
-            {openOn(dayISO).map(s2 => (
-              <div key={s2.id} className="schm-row" style={{ borderLeftColor: 'var(--warn)' }}>
-                <span className="schm-row-txt">
-                  <span className="schm-row-name">Unassigned</span>
-                  <span className="schm-row-time mono">{shiftRange(s2)}</span>
-                  <span className="schm-row-sub">{shiftHrs(s2)}h{multi ? ' · ' + s2._office : ''}</span>
-                  {s2.note && <span className="schm-row-note"><Icon name="chat" style={{ width: 11, height: 11, flex: 'none' }} /> {s2.note}</span>}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {loading ? <div className="schm-empty">Loading…</div> : dayGroups.length === 0 ? (
-          <div className="schm-empty">No one on the roster for this selection.</div>
-        ) : dayGroups.map(g => {
-          const gk = g.office + '|' + g.dept;
-          const closed = !!collapsed[gk];
-          const hue = deptHue(g.dept || 'Unassigned');
-          return (
-            <div className="schm-group" key={gk || 'all'}>
-              <button className="schm-group-head" onClick={() => setCollapsed(c => ({ ...c, [gk]: !closed }))}
-                style={{ background: `color-mix(in oklab, oklch(0.65 0.1 ${hue}) 8%, var(--surface))`, color: `color-mix(in oklab, oklch(0.5 0.13 ${hue}) 70%, var(--ink))` }}>
-                <Icon name="chevron" style={{ width: 13, height: 13, flex: 'none', transform: closed ? 'none' : 'rotate(90deg)', transition: 'transform .12s' }} />
-                <span>{g.dept ? `${g.dept}${multi ? ' — ' + g.office : ''}` : (multi ? offices.length + ' offices' : offices[0])}</span>
-                <small>{g.on.length} on{g.off.length ? ` · ${g.off.length} off` : ''}</small>
-              </button>
-              {!closed && (
-                <>
-                  {g.on.map(({ p, list }) => list.map(s => {
-                    const bo = boFor(p.id, dayISO);
-                    const mine = p.id === me.id;
-                    return (
-                      <div key={s.id} className="schm-row"
-                        style={{ borderLeftColor: s.open ? 'var(--warn)' : s.offered ? 'oklch(0.6 0.16 320)' : s.pub ? 'oklch(0.55 0.14 150)' : `oklch(0.58 0.14 ${hue})` }}>
-                        <Avatar name={p.name} size={38} style={{ background: `linear-gradient(150deg, oklch(0.7 0.1 ${deptHue(p.dept)}), oklch(0.55 0.12 ${deptHue(p.dept)}))` }} />
-                        <span className="schm-row-txt">
-                          <span className="schm-row-name">{p.name}{mine ? ' · you' : ''}</span>
-                          <span className="schm-row-time mono">{shiftRange(s)}</span>
-                          <span className="schm-row-sub">
-                            {s.open ? (s.empId ? 'Up for grabs' : 'Unassigned') : s.offered ? 'Offered for swap' : `${shiftHrs(s)}h`}
-                            {multi ? ` · ${s._office}` : ''}{bo ? ' · time off' : ''}
-                          </span>
-                          {s.note && <span className="schm-row-note"><Icon name="chat" style={{ width: 11, height: 11, flex: 'none' }} /> {s.note}</span>}
-                          {mine && myShiftActions(s)}
-                        </span>
-                      </div>
-                    );
-                  }))}
-                  {g.off.length > 0 && (
-                    <div className="schm-off">
-                      {g.off.map(({ p }) => (
-                        <span key={p.id} className={boFor(p.id, dayISO) ? 'bo' : ''}
-                          title={boFor(p.id, dayISO) ? 'Approved time off — this person can’t work this day' : 'Not scheduled'}>
-                          {p.name}{boFor(p.id, dayISO) ? ' ⃰' : ''}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          );
-        })}
-
-        {board.length > 0 && (
-          <div className="schm-group">
-            <div className="schm-group-head" style={{ background: 'oklch(0.96 0.04 320)', color: 'oklch(0.45 0.15 320)' }}>
-              <Icon name="refresh" style={{ width: 13, height: 13, flex: 'none' }} />
-              <span>Up for grabs this week</span>
-            </div>
-            {board.sort((a, b) => a.date.localeCompare(b.date)).map(s => {
-              const owner = schedAll().find(e => e.id === s.empId);
-              const claimed = pendingClaimIds.has(s.id);
-              return (
-                <div key={s.id + s._office} className="schm-row">
-                  <span className="schm-row-txt">
-                    <span className="schm-row-name">{s.date} · {shiftRange(s)}</span>
-                    <span className="schm-row-sub">{s.empId ? `${owner ? owner.name + "'s shift, " : ''}up for grabs` : 'Unassigned'} · {s._office}</span>
-                  </span>
-                  {claimed ? <span className="badge badge-warn" style={{ fontSize: 10.5 }}>claim pending</span> :
-                    <button className="btn btn-primary" style={{ padding: '4px 13px', fontSize: 12 }} onClick={() => startClaim(s)}>Claim</button>}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {toast && (
-          <div className="fade-in" style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', zIndex: 95, background: 'var(--ink)', color: 'var(--surface)', padding: '11px 20px', borderRadius: 'var(--r-pill)', fontSize: 13.5, fontWeight: 600, boxShadow: 'var(--shadow-lg)', display: 'flex', alignItems: 'center', gap: 9 }}>
-            <Icon name={toast.ok ? 'check' : 'x'} style={{ width: 16, height: 16, color: toast.ok ? 'oklch(0.8 0.13 155)' : 'var(--warn)' }} /> {toast.m}
-          </div>
-        )}
-
-        {boOpen && <TimeOffDialog flash={flash} onClose={() => setBoOpen(false)} />}
-        {confirmClaim && <ClaimConfirm confirmClaim={confirmClaim} onCancel={() => setConfirmClaim(null)} onClaim={() => claim(confirmClaim.shift)} />}
-      </StepShell>
-    );
-  }
-
   return (
     <StepShell icon="grid" title={<>Schedule<span className="h1-who">for {me.name}</span></>}
-      aside={<div className="sched-aside" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', minWidth: 0, flex: '0 1 auto' }}><div className="wknav" style={{ height: 42, display: 'flex', alignItems: 'center' }}><SchedWeekNav weekKey={weekKey} setWeekKey={setWeekKey} label={weekLabel(sunKey)} home={sundayWeekKey()} /></div>
+      aside={<div className={"sched-aside" + (narrow ? " nar" : "")} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', minWidth: 0, flex: '0 1 auto' }}><div className="wknav" style={{ height: 42, display: 'flex', alignItems: 'center' }}><SchedWeekNav weekKey={weekKey} setWeekKey={setWeekKey} label={weekLabel(sunKey)} home={sundayWeekKey()} /></div>
         <div className="cov">
           {!coverMode ? (
             <div className="sb">
@@ -480,7 +245,7 @@ function ScheduleRead({ me, access }) {
         </div>
       </div>}>
 
-      {/* her week first — one line per day, short enough that the office grid stays in view */}
+      {/* your week, one card a day */}
       {(() => {
         const ROLE_ORDER = ['Dentist', 'Hygienist', 'Dental Assistant', 'Front Desk', 'Office Manager'];
         const rank = r => ROLE_ORDER.indexOf(r) + 1 || 98;
@@ -491,16 +256,9 @@ function ScheduleRead({ me, access }) {
         const picked = pickDay && myWeek.some(w => w.day.date === pickDay) ? pickDay : null;   // a day you clicked
         const sel = picked || auto;
         const selW = myWeek.find(w => w.day.date === sel);
-        const offerCtl = s => {
-          if (s.date < todayISO) return null;
-          const stop = fn => e => { e.stopPropagation(); fn(s); };
-          if (s.offered) return pendingClaimIds.has(s.id) ? <span className="cr-st">Claimed · awaiting approval</span> : <button className="btn btn-quiet cr-btn" onClick={stop(retract)}>Cancel request</button>;
-          if (pendingOfferIds.has(s.id)) return <span className="cr-st">Coverage requested</span>;
-          return <button className="btn btn-ghost cr-btn" onClick={stop(offer)}>Request coverage</button>;
-        };
         return (
           <>
-            <div className={"wk" + (coverMode ? " picking" : "") + (shownWeek.length > 5 ? " seven" : "")} style={{ gridTemplateColumns: `repeat(${shownWeek.length}, minmax(0, 1fr))` }}>
+            <div className={"wk" + (coverMode ? " picking" : "") + (shownWeek.length > 5 ? " seven" : "") + (narrow ? " nar" : "")} style={{ gridTemplateColumns: `repeat(${shownWeek.length}, minmax(0, 1fr))` }}>
               {shownWeek.map(({ day, list }) => {
                 const isToday = day.date === todayISO;
                 const to = timeOff.some(t => t.dates.includes(day.date));
@@ -552,7 +310,7 @@ function ScheduleRead({ me, access }) {
                 .sort((a, b) => timeMins(a.s.start) - timeMins(b.s.start) || a.p.name.localeCompare(b.p.name));
               const roles = [...new Set(crew.map(c => c.role))].sort((a, b) => rank(a) - rank(b));
               return (
-                <div className="card tp">
+                <div className={"card tp" + (narrow ? " nar" : "")}>
                   <div className="tp-hd tp-3">
                     <div className="tp-mid">In the Office</div>
                     <div className={"tp-sub" + (sel === todayISO ? " is-today" : "")}>{({ Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' })[selW.day.dname.slice(0, 3)] || selW.day.dname}, {({ Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', May: 'May', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Oct: 'October', Nov: 'November', Dec: 'December' })[selW.day.month]} {selW.day.dnum}</div>
@@ -588,7 +346,7 @@ function ScheduleRead({ me, access }) {
       })()}
 
       {board.length > 0 && (
-        <div className="card cr-open">
+        <div className={"card cr-open" + (narrow ? " nar" : "")}>
           <div className="os-hd"><h3>Open Shifts</h3><span>{board.length} {board.length === 1 ? 'shift' : 'shifts'}</span></div>
           {board.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).map(s => {
             const owner = schedAll().find(e => e.id === s.empId);
@@ -606,7 +364,6 @@ function ScheduleRead({ me, access }) {
         </div>
       )}
 
-      {boOpen && <TimeOffDialog flash={flash} onClose={() => setBoOpen(false)} />}
       {confirmClaim && <ClaimConfirm confirmClaim={confirmClaim} onCancel={() => setConfirmClaim(null)} onClaim={() => claim(confirmClaim.shift)} />}
 
       {toast && (
@@ -640,69 +397,8 @@ function ClaimConfirm({ confirmClaim, onCancel, onClaim }) {
   );
 }
 
-/* the bell's time-off request form, opened from the Schedule tab */
-/* Monday-to-Friday days from start to end, both included (YYYY-MM-DD) */
-function weekdaysBetween(start, end) {
-  let n = 0;
-  for (let t = Date.parse(start + 'T00:00:00Z'), last = Date.parse(end + 'T00:00:00Z'); t <= last; t += 86400000) {
-    const dow = new Date(t).getUTCDay();
-    if (dow !== 0 && dow !== 6) n++;
-  }
-  return n;
-}
-
-/* a time-off request: first and last day, hours, type and an optional reason */
+/* the kinds of time off before any are set on the Organization page */
 const TIMEOFF_TYPES = ['Vacation', 'Sick', 'Unpaid', 'Bereavement'];
-function TimeOffForm({ onDone, onCancel, flash }) {
-  const [f, setF] = useState({ type: 'Vacation', start: '', end: '', hours: '', reason: '' });
-  const [busy, setBusy] = useState(false);
-  const inp = { width: '100%', padding: '9px 11px', borderRadius: 'var(--r-md)', border: '1.5px solid var(--line)', fontSize: 13.5, background: 'var(--surface)', color: 'var(--ink)', outline: 'none', fontFamily: 'var(--font-body)' };
-  const lab = { fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', color: 'var(--ink-3)', marginBottom: 5 };
-  const days = f.start && f.end && f.end >= f.start ? Math.round((Date.parse(f.end) - Date.parse(f.start)) / 86400000) + 1 : 0;
-  // hours follow the dates (8 for each weekday) until the person types their own
-  const setDates = (patch) => setF(cur => { const n = { ...cur, ...patch }; const h = n.start && n.end && n.end >= n.start ? weekdaysBetween(n.start, n.end) * 8 : 0; return cur.hoursTyped ? n : { ...n, hours: h ? String(h) : '' }; });
-  const endBeforeStart = f.start && f.end && f.end < f.start;
-  const ok = days > 0 && Number(f.hours) > 0 && !busy;
-  const [err, setErr] = useState('');
-  const send = () => {
-    setBusy(true); setErr('');
-    submitApproval('timeoff', { start: f.start, end: f.end, hours: Number(f.hours), type: f.type, reason: f.reason.trim() })
-      .then(() => { flash && flash('Time-off request sent to your manager.'); onDone && onDone(); })
-      .catch(e => { setBusy(false); setErr('Couldn’t send the request: ' + ((e && e.message) || 'error')); });
-  };
-  return (
-    <div className="card" style={{ padding: 14, marginBottom: 12, borderColor: 'var(--accent)', background: 'var(--accent-softer)' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9, marginBottom: 9 }}>
-        <label><div style={lab}>First day</div><input type="date" value={f.start} onChange={e => setDates({ start: e.target.value, end: f.end || e.target.value })} style={inp} /></label>
-        <label><div style={lab}>Last day</div><input type="date" value={f.end} min={f.start || undefined} onChange={e => setDates({ end: e.target.value })} style={inp} /></label>
-        <label><div style={lab}>Type</div>
-          <select value={f.type} onChange={e => setF({ ...f, type: e.target.value })} style={{ ...inp, appearance: 'auto' }}>{TIMEOFF_TYPES_NOW().map(t => <option key={t}>{t}</option>)}</select></label>
-        <label><div style={lab}>Hours</div><input type="number" min="1" step="0.5" value={f.hours} onChange={e => setF({ ...f, hours: e.target.value, hoursTyped: e.target.value !== '' })} style={inp} /></label>
-      </div>
-      {endBeforeStart && <div style={{ fontSize: 12, color: 'var(--danger)', marginBottom: 8 }}>The last day is before the first day.</div>}
-      {days > 0 && !(Number(f.hours) > 0) && <div style={{ fontSize: 12, color: 'var(--danger)', marginBottom: 8 }}>Enter the hours.</div>}
-      <textarea value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} rows={2} placeholder="Reason (optional)" style={{ ...inp, resize: 'vertical' }} />
-      {err && <div style={{ fontSize: 12.5, color: 'var(--danger)', marginTop: 9 }}>{err}</div>}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
-        <button className="btn btn-quiet" style={{ padding: '6px 12px', fontSize: 13 }} onClick={onCancel}>Cancel</button>
-        <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: 13 }} disabled={!ok} onClick={send}><Icon name="check" /> {busy ? 'Sending…' : 'Send request'}</button>
-      </div>
-    </div>
-  );
-}
-
-function TimeOffDialog({ flash, onClose }) {
-  return (
-    <>
-      <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'oklch(0.2 0.02 230 / 0.4)', zIndex: 80 }} />
-      <div className="fade-in" style={{ position: 'fixed', top: '3vh', left: 0, right: 0, margin: '0 auto', maxHeight: '94vh', overflowY: 'auto', zIndex: 81, width: 'min(440px, calc(100vw - 32px))' }}>
-        <h3 style={{ fontSize: 16, margin: '0 0 8px', color: '#fff' }}>Request time off</h3>
-        <TimeOffForm flash={flash} onCancel={onClose} onDone={onClose} />
-      </div>
-    </>
-  );
-}
-
 /* Request time off: pick a day or a range on the calendar, then the type, hours and an
    optional reason. Days you are scheduled in the range also get a coverage request. */
 function TimeOffCal({ myShifts, onClose, onSent, weekKey }) {
@@ -839,4 +535,4 @@ function SchedulePage({ me, access }) {
   );
 }
 
-Object.assign(window, { ScheduleRead, SchedulePage, TimeOffForm, TimeOffCal });
+Object.assign(window, { ScheduleRead, SchedulePage, TimeOffCal });
