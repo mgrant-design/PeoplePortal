@@ -64,8 +64,10 @@ async function sendWelcomeEmail(run, office) {
     to: run.personalEmail, subject: msg.subject, html: msg.html, fromName: run.manager || 'Pure Dental',
     replyTo: [run.managerEmail, HR_MAILBOX].filter(Boolean), why: 'Welcome email for ' + run.name,
   });
-  if (r.sent && r.redirected) return { outcome: 'test', to: run.personalEmail, at };
-  if (r.sent) return { outcome: 'sent', to: run.personalEmail, at };
+  // the email as sent, so the Onboarding page can show it (View)
+  const view = { subject: msg.subject, html: msg.html };
+  if (r.sent && r.redirected) return { outcome: 'test', to: run.personalEmail, at, view };
+  if (r.sent) return { outcome: 'sent', to: run.personalEmail, at, view };
   return { outcome: 'failed', reason: r.reason || 'not sent', at };
 }
 
@@ -73,8 +75,8 @@ async function sendWelcomeText(run) {
   const at = new Date().toISOString();
   const { text } = welcome.build({ first: run.first, officeName: run.office, office: { name: run.office }, start: run.start });
   const r = await outbound.sendText({ to: run.mobile, name: run.name, body: text, why: 'Welcome text for ' + run.name });
-  if (r.sent && r.redirected) return { outcome: 'test', to: run.mobile, phones: (r.sentTo || []).length, at };
-  if (r.sent) return { outcome: 'sent', to: run.mobile, at };
+  if (r.sent && r.redirected) return { outcome: 'test', to: run.mobile, phones: (r.sentTo || []).length, at, body: text };
+  if (r.sent) return { outcome: 'sent', to: run.mobile, at, body: text };
   if (/not signed up/.test(r.reason || '')) return { outcome: 'skipped', at };
   return { outcome: 'failed', reason: r.reason || 'not sent', at };
 }
@@ -172,7 +174,7 @@ async function startRun(context, { applicant, employee, how, employees, support 
   const run = {
     id, type: TYPE, empId: employee.id, applicantId: applicant.id,
     name: nameOf(employee) || applicant.name || '', first: employee.first || applicant.first || '', last: employee.last || applicant.last || '',
-    role, office: office.name || officeName, start: offer.startDate || employee.startDate || '', arrival: offer.arrival || '',
+    role, office: office.name || officeName, start: offer.startDate || employee.startDate || '', arrival: offer.arrival || '8:00 AM',
     manager: nameOf(mgr) || employee.manager || '', managerEmail: lower(employee.managerEmail), managerTitle: (mgr && mgr.jobTitle) || '',
     provider, kind, workEmail: employee.workEmail || '', personalEmail: applicant.email || employee.personalEmail || '', mobile: applicant.phone || employee.mobile || '',
     signedAt: offer.signedAt ? new Date(offer.signedAt).toISOString() : new Date().toISOString(),
