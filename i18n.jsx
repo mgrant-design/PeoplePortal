@@ -144,7 +144,7 @@ function pickVoice(lang) {
   const base = want.slice(0, 2);
   // 1) premium neural / natural voices first
   const natural = vs.filter(x => x.lang && x.lang.startsWith(base) && /natural|neural|online|premium|enhanced/i.test(x.name));
-  const femaleNames = ['Aria', 'Jenny', 'Ava', 'Samantha', 'Sonia', 'Emma', 'Libby', 'Michelle', 'Google US English', 'Google español', 'Sabina', 'Paulina', 'Polina', 'Zira'];
+  const femaleNames = ['Aria', 'Jenny', 'Samantha', 'Sonia', 'Emma', 'Libby', 'Michelle', 'Google US English', 'Google español', 'Sabina', 'Paulina', 'Polina', 'Zira'];
   let v = natural.find(x => femaleNames.some(n => x.name.includes(n))) || natural[0];
   if (!v) v = vs.find(x => x.lang === want && femaleNames.some(n => x.name.includes(n)));
   if (!v) v = vs.find(x => x.lang === want);
