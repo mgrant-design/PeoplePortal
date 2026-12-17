@@ -72,6 +72,14 @@ const SUBMIT_CHECKS = {
   },
   /* time off can carry the sender's own shifts in it, to offer to coworkers once it is approved */
   async timeoff(c, p) {
+    /* one request per day: a day already asked off, waiting or approved, cannot be asked again */
+    const email = (c.me.workEmail || '').toLowerCase();
+    if (isDay(p.start) && isDay(p.end)) {
+      const mine = (await queryAll(COLL, [['kind', '=', 'timeoff'], ['submittedBy', '=', email]])).map(strip);
+      const taken = mine.filter(r => (r.status === 'pending' || r.status === 'approved') && r.payload && r.payload.start <= p.end && r.payload.end >= p.start)
+        .map(r => (r.payload.start > p.start ? r.payload.start : p.start)).sort()[0];
+      if (taken) throw new HttpError(409, `You already asked for time off on ${dayLabel(taken)}. Cancel that request in Sent to change it.`);
+    }
     const list = Array.isArray(p.coverShifts) ? p.coverShifts.slice(0, 60) : [];
     const coverShifts = [];
     for (const x of list) {
@@ -384,7 +392,15 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const payload = check ? await check(c, input.payload || {}, all) : input.payload;
     let fresh = createRecord({ kind: input.kind, payload, submitter: c.me, employees: c.employees, approvers: (c.support || {}).approvers, now: Date.now() });
     let record;
-    if (ONE_PER_SHIFT[input.kind]) {
+    if (input.kind === 'timeoff') {
+      // the same days asked twice in the same moment get the same id; the second is refused
+      const n = (await queryAll(COLL, [['kind', '=', 'timeoff'], ['submittedBy', '=', fresh.submittedBy], ['payload.start', '=', payload.start], ['payload.end', '=', payload.end]])).length;
+      fresh = { ...fresh, id: `timeoff-${fresh.submittedBy}-${payload.start}-${payload.end}-${n}`.replace(/[\/\\?#]/g, '_') };
+      const r = await cosmos({ verb: 'POST', resId: COLL, path: `/${COLL}/docs`, body: fresh, partitionKey: fresh.id, upsert: false });
+      if (r.status === 409) throw new HttpError(409, `You already asked for time off on ${dayLabel(payload.start)}.`);
+      if (r.status !== 200 && r.status !== 201) throw new Error('approval write failed: ' + r.status);
+      record = strip(r.body);
+    } else if (ONE_PER_SHIFT[input.kind]) {
       fresh = { ...fresh, id: perShiftId(input.kind, payload, all) };
       const r = await cosmos({ verb: 'POST', resId: COLL, path: `/${COLL}/docs`, body: fresh, partitionKey: fresh.id, upsert: false });
       if (r.status === 409) throw new HttpError(409, ONE_PER_SHIFT[input.kind]);

@@ -35,7 +35,8 @@ function world(shifts) {
   const decide = (who, id, extra = {}) => ep(who).call({ method: 'POST', body: { action: 'decide', id, decision: 'approve', ...extra } });
   const mine = async (who) => (await ep(who).call({ method: 'GET' })).body.mine;
   const week = () => store.schedules[`${WEEK}__Manorville`];
-  return { store, submit, decide, mine, week };
+  const cancel = (who, id) => ep(who).call({ method: 'POST', body: { action: 'cancel', id } });
+  return { store, submit, decide, mine, week, cancel };
 }
 const at = (shiftId) => ({ office: 'Manorville', weekKey: WEEK, shiftId });
 const TO = (extra = {}) => ({ start: '2099-01-06', end: '2099-01-07', hours: 16, hoursPerDay: 8, type: 'Vacation', reason: '', coverShifts: [at('s1'), at('s2')], ...extra });
@@ -89,4 +90,27 @@ test('Sent shows where a coverage request stands: open, claimed, then covered', 
   await w.decide(mia, claim);
   const covered = await stage();
   assert.equal(covered.stage, 'covered'); assert.equal(covered.claimedName, 'Pat Patson');
+});
+
+test('one request per day: a day already asked off cannot be asked again until that request is cancelled', async () => {
+  const w = world([shift('s1', 'e1', '2099-01-06')]);
+  const one = { start: '2099-01-06', end: '2099-01-06', hours: 8, type: 'Vacation' };
+  const first = await w.submit(eli, 'timeoff', one);
+  assert.equal(first.status, 200);
+  const again = await w.submit(eli, 'timeoff', one);
+  assert.equal(again.status, 409); assert.match(again.body.error, /already asked for time off/);
+  // a range that takes in that day is refused too
+  assert.equal((await w.submit(eli, 'timeoff', { start: '2099-01-05', end: '2099-01-07', hours: 24, type: 'Vacation' })).status, 409);
+  // another person's request for the same day is theirs
+  assert.equal((await w.submit(pat, 'timeoff', one)).status, 200);
+  // once cancelled, the day can be asked again
+  assert.equal((await w.cancel(eli, first.body.record.id)).status, 200);
+  assert.equal((await w.submit(eli, 'timeoff', one)).status, 200);
+});
+test('the same request sent twice in the same moment is saved once', async () => {
+  const w = world([shift('s1', 'e1', '2099-01-06')]);
+  const one = { start: '2099-01-06', end: '2099-01-06', hours: 8, type: 'Vacation' };
+  const [a, b] = await Promise.all([w.submit(eli, 'timeoff', one), w.submit(eli, 'timeoff', one)]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+  assert.equal(Object.values(w.store.approvals).filter(r => r.kind === 'timeoff').length, 1);
 });
