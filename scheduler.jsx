@@ -315,10 +315,12 @@ function Scheduler({ me, access, onBack }) {
   /* ---- publish (§2.4) — publishes every selected office's week in view ---- */
   const unpubCount = shifts.filter(s => !s.pub).length;
   const [pubAsk, setPubAsk] = useState(false);   // publish-type step
+  const [publishing, setPublishing] = useState(false);   // the Publish button shows it is working
   const [wkAsk, setWkAsk] = useState(false);     // which weekday a week starts on
   const publish = async (notifyMode) => {
     setPubAsk(false);
     publishingRef.current = true;
+    setPublishing(true);
     /* pulled out before the office loop below: a self-triggered live-update reload
        (guarded off above, but belt-and-suspenders) must never race this array empty
        before these are written */
@@ -360,7 +362,7 @@ function Scheduler({ me, access, onBack }) {
       if (sum) flash(sum.m, sum.ok, sum.ms);
       PD_DRAFTS.setRepeats(repeatsRef.current);
       load('keep');   // anything that failed to save stays as a draft
-    } finally { publishingRef.current = false; }
+    } finally { publishingRef.current = false; setPublishing(false); }
   };
 
   /* ---- lay standing regular hours onto the week ----
@@ -775,8 +777,10 @@ function Scheduler({ me, access, onBack }) {
 
         {/* Publish is the one thing you are always about to do — pinned, never scrolled away */}
         <div className="schm-pubbar">
-          <button className="btn btn-primary" disabled={!dirty && unpubCount === 0} onClick={() => setPubAsk(true)}>
-            <Icon name="check" /> Publish{unpubCount ? ` (${unpubCount})` : ''}
+          <button className="btn btn-primary" disabled={publishing || (!dirty && unpubCount === 0)} onClick={() => setPubAsk(true)}>
+            {publishing
+              ? <><span className="spin" style={{ width: 14, height: 14, border: '2px solid currentColor', borderTopColor: 'transparent', borderRadius: '50%', display: 'inline-block', flex: 'none' }} /> Publishing…</>
+              : <><Icon name="check" /> Publish{unpubCount ? ` (${unpubCount})` : ''}</>}
           </button>
         </div>
 
@@ -825,8 +829,10 @@ function Scheduler({ me, access, onBack }) {
               ['Delete all shifts', 'Removes every displayed shift — irreversible', () => { if (window.confirm(deleteAllConfirmMsg)) bulk('delete'); }, true],
             ]} />}
           </div>
-          <button className="btn btn-primary" disabled={!dirty && unpubCount === 0} onClick={() => setPubAsk(true)}>
-            <Icon name="check" /> Publish{unpubCount ? ` (${unpubCount})` : ''}
+          <button className="btn btn-primary" disabled={publishing || (!dirty && unpubCount === 0)} onClick={() => setPubAsk(true)}>
+            {publishing
+              ? <><span className="spin" style={{ width: 14, height: 14, border: '2px solid currentColor', borderTopColor: 'transparent', borderRadius: '50%', display: 'inline-block', flex: 'none' }} /> Publishing…</>
+              : <><Icon name="check" /> Publish{unpubCount ? ` (${unpubCount})` : ''}</>}
           </button>
         </div>
       }>
