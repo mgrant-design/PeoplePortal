@@ -30,15 +30,14 @@ async function resolveCaller(req) {
   const access = accessFor(me, { employees, support });
 
   /* "View as": an admin or developer can look at the portal as another active person. The
-     server then answers as that person, so what appears is exactly what they would see.
-     It is read-only, so nothing can be saved in someone else's name. */
+     server then answers as that person, so what appears is exactly what they would see, and
+     anything done is done as them, with their permissions. */
   const hdrs = req.headers || {};
   const viewAs = String(hdrs['x-view-as'] || hdrs['X-View-As'] || '').trim().toLowerCase();
   if (viewAs && viewAs !== email) {
     if (!access.caps.manageUsers) throw new HttpError(403, 'Not allowed to view as someone else');
     const target = employees.find(e => (e.workEmail || '').toLowerCase() === viewAs);
     if (!target || !rules.isActive(target)) throw new HttpError(400, 'That person is not an active employee');
-    if (String(req.method || 'GET').toUpperCase() !== 'GET') throw new HttpError(403, 'Read-only while viewing as another person. Switch back to make changes.');
     return {
       identity: { ...identity, email: viewAs }, me: target, access: accessFor(target, { employees, support }),
       employees, support: support || {}, usersByEmail, viewingAs: { by: email },
