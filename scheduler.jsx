@@ -578,7 +578,8 @@ function Scheduler({ me, access, onBack }) {
     : statusHi === 'grabs' ? !(s.empId && (s.open || s.offered))
     : false;
 
-  const toggleOffice = (o) => setOffices(cur => cur.length === OFFICES.length ? [o] : cur.includes(o) ? (cur.length > 1 ? cur.filter(x => x !== o) : cur) : [...cur, o]);
+  // unselecting the only selected location goes back to All
+  const toggleOffice = (o) => setOffices(cur => cur.length === OFFICES.length ? [o] : cur.includes(o) ? (cur.length > 1 ? cur.filter(x => x !== o) : OFFICES) : [...cur, o]);
 
   /* ---- working one role at a time ----
      The week opens on everyone, at every office, which is what a scheduler asked for —
