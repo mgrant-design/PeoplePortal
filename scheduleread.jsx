@@ -255,7 +255,18 @@ function ScheduleRead({ me, access }) {
             </button>
             <span className="tip" role="tooltip">{coverMode ? "Cancel" : "Show/Hide Weekends"}</span>
           </div>
-          {calOpen && <TimeOffCal myShifts={myShifts} onClose={() => setCalOpen(false)} onSent={(n) => { flash(n ? `Time off requested · coverage requested for ${n} ${n === 1 ? 'shift' : 'shifts'}` : 'Time off requested'); setCalOpen(false); }} weekKey={sunKey} />}
+          {calOpen && <TimeOffCal myShifts={myShifts} onClose={() => setCalOpen(false)} weekKey={sunKey} onSend={(payload) => {
+            /* confirmed at once, like the type menu: the window closes and the days show "Time off
+               requested" now; if the server refuses, the days go back and its reason is shown */
+            const n = (payload.coverShifts || []).length;
+            const temp = { id: 'sending-cal-' + Date.now(), kind: 'timeoff', status: 'pending', payload: { start: payload.start, end: payload.end } };
+            setAppr(cur => [...cur, temp]);
+            setCalOpen(false);
+            flash(n ? `Time off requested · coverage requested for ${n} ${n === 1 ? 'shift' : 'shifts'}` : 'Time off requested');
+            submitApproval('timeoff', payload)
+              .catch(e => { setAppr(cur => cur.filter(r => r.id !== temp.id)); flash(e.message, false); })
+              .then(() => refresh());
+          }} />}
         </div>
       </div>}>
 
@@ -415,7 +426,7 @@ function ClaimConfirm({ confirmClaim, onCancel, onClaim }) {
 const TIMEOFF_TYPES = ['Vacation', 'Sick', 'Unpaid', 'Bereavement'];
 /* Request time off: pick a day or a range on the calendar, then the type, hours and an
    optional reason. Days you are scheduled in the range also get a coverage request. */
-function TimeOffCal({ myShifts, onClose, onSent, weekKey }) {
+function TimeOffCal({ myShifts, onClose, onSend, weekKey }) {
   const types = TIMEOFF_TYPES_NOW();
   const today = isoDate(new Date());
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
@@ -425,7 +436,6 @@ function TimeOffCal({ myShifts, onClose, onSent, weekKey }) {
   const [hours, setHours] = useState('8');
   const [typed, setTyped] = useState(false);
   const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const last = end || start;
   /* Hours per day (8 at most). The total is that times the days it covers: in a week whose
@@ -479,14 +489,10 @@ function TimeOffCal({ myShifts, onClose, onSent, weekKey }) {
   const nDays = start ? daysCounted(start, last) : 0;
   const total = Math.round(Number(hours || 0) * nDays * 2) / 2;
   const sendingRef = useRef(false);   // two quick clicks send one request
-  const send = async () => {
+  const send = () => {
     if (sendingRef.current) return;
     sendingRef.current = true;
-    setBusy(true); setErr('');
-    try {
-      await submitApproval('timeoff', { start, end: last, hours: total, hoursPerDay: Number(hours), type, reason: reason.trim(), coverShifts: covered.map(s => ({ office: s._office, weekKey: s._weekKey || weekKey, shiftId: s.id })) });
-      onSent(covered.length);
-    } catch (e) { sendingRef.current = false; setBusy(false); setErr('Couldn’t send the request: ' + ((e && e.message) || 'error')); }
+    onSend({ start, end: last, hours: total, hoursPerDay: Number(hours), type, reason: reason.trim(), coverShifts: covered.map(s => ({ office: s._office, weekKey: s._weekKey || weekKey, shiftId: s.id })) });
   };
   return (
     ReactDOM.createPortal(<div className="tc-back" onClick={onClose}>
@@ -520,7 +526,7 @@ function TimeOffCal({ myShifts, onClose, onSent, weekKey }) {
       </div>
       <div className="tc-btns">
         <button className="btn btn-quiet" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" disabled={busy} onClick={() => { if (!start) return; if (!(Number(hours) > 0)) { setErr('Enter the hours per day.'); return; } send(); }}>{busy ? 'Sending…' : start ? 'Send Request' : 'Select Days'}</button>
+        <button className="btn btn-primary" onClick={() => { if (!start) return; if (!(Number(hours) > 0)) { setErr('Enter the hours per day.'); return; } send(); }}>{start ? 'Send Request' : 'Select Days'}</button>
       </div>
     </div>
     </div>, document.body)
