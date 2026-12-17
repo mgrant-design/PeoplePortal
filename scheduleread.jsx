@@ -224,17 +224,24 @@ function ScheduleRead({ me, access }) {
               <button className="sb-cal" aria-label="Calendar" title="Calendar" onClick={() => { setCoverMode(false); setCoverSel([]); setTypeMenu(false); setCalOpen(true); }}><Icon name="calendar" style={{ width: 17, height: 17 }} /></button>
               {typeMenu && <div className="sb-menu fade-in" role="menu">
                 <div className="sb-menu-lbl">Type</div>
-                {TIMEOFF_TYPES_NOW().map(t => <button key={t} role="menuitem" disabled={sending} onClick={async () => {
+                {TIMEOFF_TYPES_NOW().map(t => <button key={t} role="menuitem" disabled={sending} onClick={() => {
                   if (sendingRef.current) return;
                   sendingRef.current = true; setSending(true);
                   const picked = allShifts.filter(s => coverSel.includes(s.id));
                   const mins = x => { const [h, m] = String(x).split(':').map(Number); return h * 60 + (m || 0); };
-                  try {
-                    for (const s of picked) await submitApproval('timeoff', { start: s.date, end: s.date, hours: Math.min(8, (mins(s.end) - mins(s.start)) / 60), type: t, reason: '', coverShifts: [{ office: s._office, weekKey: s._weekKey || weekKey, shiftId: s.id }] });
-                    flash(`Time off requested for ${picked.length} ${picked.length === 1 ? 'day' : 'days'}`);
-                  } catch (e) { flash(e.message, false); }
-                  sendingRef.current = false; setSending(false);
+                  /* confirmed at once: the menu closes and the days show "Time off requested" now; the
+                     requests go out together behind it. A day the server refuses goes back, with its reason. */
+                  const temp = picked.map(s => ({ id: 'sending-' + s.id, kind: 'timeoff', status: 'pending', payload: { start: s.date, end: s.date } }));
+                  setAppr(cur => [...cur, ...temp]);
                   setTypeMenu(false); setCoverMode(false); setCoverSel([]);
+                  flash(`Time off requested for ${picked.length} ${picked.length === 1 ? 'day' : 'days'}`);
+                  sendingRef.current = false; setSending(false);
+                  Promise.allSettled(picked.map(s => submitApproval('timeoff', { start: s.date, end: s.date, hours: Math.min(8, (mins(s.end) - mins(s.start)) / 60), type: t, reason: '', coverShifts: [{ office: s._office, weekKey: s._weekKey || weekKey, shiftId: s.id }] })))
+                    .then(res => {
+                      const bad = res.map((x, i) => x.status === 'rejected' ? temp[i].id : null).filter(Boolean);
+                      if (bad.length) { setAppr(cur => cur.filter(r => !bad.includes(r.id))); flash(res.find(x => x.status === 'rejected').reason.message, false); }
+                      refresh();
+                    });
                 }}>{t}</button>)}
               </div>}
             </div>
