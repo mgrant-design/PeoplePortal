@@ -7,6 +7,7 @@
      { action: 'check', id, item, username? }  marks one account made; saves who and when
      { action: 'npiCheck', id }                 looks the NPI up again (the one on the staff record now)
      { action: 'npiReviewed', id, note? }       a person looked at a mismatch; saves who, when and the note
+     { action: 'retryAccounts', id }            tries again to make the accounts the portal makes itself (Google)
      { action: 'start', empId }                 starts a run for a hire signed before runs existed
    Every change posts the hire's Chat card again and broadcasts onboarding-changed. */
 
@@ -58,6 +59,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const run = await mustExist(input.id);
     const item = (run.accounts || []).find(a => a.key === input.item);
     if (!item) throw new HttpError(400, 'No such account on this run');
+    if (item.auto) throw new HttpError(400, 'The portal makes this account itself');
     if (item.doneAt) throw new HttpError(409, 'Already marked done');
     const username = String(input.username || '').trim().slice(0, 120);
     const at = new Date().toISOString();
@@ -84,6 +86,13 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     return done(run.id);
   }
 
+  if (input.action === 'retryAccounts') {
+    const run = await mustExist(input.id);
+    const accounts = await ob.setupAuto(run);
+    await ob.update(run.id, (r) => ({ ...r, accounts: (r.accounts || []).map(a => accounts.find(x => x.key === a.key && x.auto) || a) }));
+    return done(run.id);
+  }
+
   if (input.action === 'start') {
     const emp = c.employees.find(e => e.id === String(input.empId || ''));
     if (!emp || !emp.hiredFromApplicantId) throw new HttpError(404, 'No hire with that id');
@@ -93,5 +102,5 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     return { body: { run } };
   }
 
-  throw new HttpError(400, "action must be 'check', 'npiCheck', 'npiReviewed' or 'start'");
+  throw new HttpError(400, "action must be 'check', 'npiCheck', 'npiReviewed', 'retryAccounts' or 'start'");
 });

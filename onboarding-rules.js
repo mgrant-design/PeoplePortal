@@ -14,24 +14,28 @@
   const TZ = 'America/New_York';
 
   /* Which accounts a hire needs, by role. Carried over from the old account rules; to be
-     confirmed with IT. */
+     confirmed with IT. An account marked auto is made by the portal (Google Workspace);
+     the rest are made by a person. An account item on a run can carry:
+       doneAt, doneByName   made (by a person, or 'People Portal')
+       test                 Test mode: shown what would be made, nothing made
+       error                the portal tried and could not ('google · no admin connected') */
   const ACCOUNTS = {
     dentist: [
-      { key: 'google', label: 'Google Workspace', detail: 'OU /Clinical/Providers · clinical@, providers@ · Business Standard' },
+      { key: 'google', label: 'Google Workspace', detail: 'OU /Clinical/Providers · clinical@, providers@ · Business Standard', auto: true, ou: '/Clinical/Providers', groups: ['clinical', 'providers'], sku: 'Business Standard' },
       { key: 'denticon', label: 'Denticon', detail: 'Provider — Doctor · Linked to NPI' },
       { key: 'dosespot', label: 'DoseSpot', detail: 'Clinician (EPCS) · Schedules II–V' },
     ],
     hygienist: [
-      { key: 'google', label: 'Google Workspace', detail: 'OU /Clinical/Hygiene · clinical@, hygiene@ · Business Starter' },
+      { key: 'google', label: 'Google Workspace', detail: 'OU /Clinical/Hygiene · clinical@, hygiene@ · Business Starter', auto: true, ou: '/Clinical/Hygiene', groups: ['clinical', 'hygiene'], sku: 'Business Starter' },
       { key: 'denticon', label: 'Denticon', detail: 'Clinical — Hygienist · Linked to NPI' },
     ],
     frontdesk: [
-      { key: 'google', label: 'Google Workspace', detail: 'OU /FrontOffice · frontdesk@ · Business Starter' },
+      { key: 'google', label: 'Google Workspace', detail: 'OU /FrontOffice · frontdesk@ · Business Starter', auto: true, ou: '/FrontOffice', groups: ['frontdesk'], sku: 'Business Starter' },
       { key: 'denticon', label: 'Denticon', detail: 'Front Office' },
       { key: 'nexhealth', label: 'NexHealth', detail: 'Front Desk Role' },
     ],
     insurance: [
-      { key: 'google', label: 'Google Workspace', detail: 'OU /Billing · billing@, insurance@ · Business Starter' },
+      { key: 'google', label: 'Google Workspace', detail: 'OU /Billing · billing@, insurance@ · Business Starter', auto: true, ou: '/Billing', groups: ['billing', 'insurance'], sku: 'Business Starter' },
       { key: 'denticon', label: 'Denticon', detail: 'Billing & Insurance' },
       { key: 'nexhealth', label: 'NexHealth', detail: 'Billing Role' },
     ],
@@ -108,9 +112,12 @@
     }
 
     const items = r.accounts || [];
-    const checked = items.filter(a => a.doneAt).length;
+    const checked = items.filter(a => a.doneAt || a.test).length;
     const all = items.length > 0 && checked === items.length;
-    steps.push({ key: 'accounts', label: 'Accounts', state: all ? 'done' : 'waiting', chip: `${checked} of ${items.length} Done`, text: '', card: all ? 'Done' : 'Waiting on IT/HR', items });
+    const failed = items.find(a => a.error && !a.doneAt);
+    const people = items.some(a => !a.auto && !a.doneAt);
+    steps.push({ key: 'accounts', label: 'Accounts', state: all ? 'done' : failed && !people ? 'error' : 'waiting', chip: `${checked} of ${items.length} Done`, text: '',
+      card: all ? 'Done' : people ? 'Waiting on IT/HR' : failed.error, items });
 
     steps.push(err('call', 'Welcome Call', 'voice · no provider connected'));
 

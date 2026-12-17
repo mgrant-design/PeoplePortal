@@ -16,6 +16,7 @@ const outbound = require('./outbound');
 const npi = require('./npi');
 const welcome = require('./welcome');
 const card = require('./onboardingcard');
+const workspace = require('./workspace');
 const rules = require('./onboarding-rules');
 const { normLoc } = require('./access-rules');
 
@@ -76,6 +77,35 @@ async function sendWelcomeText(run) {
   if (r.sent) return { outcome: 'sent', to: run.mobile, at };
   if (/not signed up/.test(r.reason || '')) return { outcome: 'skipped', at };
   return { outcome: 'failed', reason: r.reason || 'not sent', at };
+}
+
+/* The hire's Google Workspace account. On the live site the portal makes it and emails the
+   hire their sign-in; in Test mode it only saves to the Outbox what it would make.
+   → the account item, updated */
+async function setupGoogle(run, item) {
+  const at = new Date().toISOString();
+  const domain = String(run.workEmail || '').split('@')[1] || 'puredental.com';
+  const plan = { email: run.workEmail, first: run.first, last: run.last, ou: item.ou, groups: (item.groups || []).map(g => g + '@' + domain), sku: item.sku };
+  const { test, error, doneAt, doneBy, doneByName, ...base } = item;
+  if (!plan.email) return { ...base, error: 'google · no work email', triedAt: at };
+  if ((await outbound.currentMode()) !== 'live') {
+    await outbound.recordAction({ why: 'Google account for ' + run.name, intended: [plan.email],
+      subject: 'Would make a Google Workspace account',
+      body: [plan.email, 'OU ' + plan.ou, 'Groups ' + plan.groups.join(', '), plan.sku].join('\n') });
+    return { ...base, test: true, testAt: at };
+  }
+  const r = await workspace.createAccount(plan);
+  if (r.outcome === 'exists') return { ...base, doneAt: at, doneByName: 'Already existed' };
+  if (r.outcome === 'failed') return { ...base, error: r.reason, triedAt: at };
+  const mail = welcome.signin({ first: run.first, email: plan.email, password: r.password }, { base: BASE });
+  const sent = await outbound.sendEmail({ to: run.personalEmail, subject: mail.subject, html: mail.html, fromName: 'Pure Dental', replyTo: [run.managerEmail, HR_MAILBOX].filter(Boolean), why: 'Google sign-in for ' + run.name });
+  const problems = (r.problems || []).concat(sent.sent ? [] : ['sign-in email not sent: ' + (sent.reason || 'not sent')]);
+  return { ...base, doneAt: at, doneByName: 'People Portal', ...(problems.length ? { error: 'google · ' + problems.join(' · ').replace(/google · /g, '') } : {}) };
+}
+async function setupAuto(run) {
+  const out = [];
+  for (const item of run.accounts || []) out.push(item.key === 'google' && item.auto && !item.doneAt ? await setupGoogle(run, item) : item);
+  return out;
 }
 
 /* number: the NPI on file. officeState: 'NY'. → run.npi */
@@ -156,8 +186,9 @@ async function startRun(context, { applicant, employee, how, employees, support 
   const email = await sendWelcomeEmail(run, office);
   const text = await sendWelcomeText(run);
   const npiResult = provider ? await checkNpi(run, employee.npi || applicant.npi || offer.npi, office.state || 'NY') : undefined;
-  await update(id, (r) => ({ ...r, email, text, ...(npiResult ? { npi: npiResult } : {}) }));
+  const accounts = await setupAuto(run);
+  await update(id, (r) => ({ ...r, email, text, accounts, ...(npiResult ? { npi: npiResult } : {}) }));
   return (await refreshCard(context, id)) || (await getRun(id) || {}).run;
 }
 
-module.exports = { TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, cardFor };
+module.exports = { TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, cardFor, setupAuto };

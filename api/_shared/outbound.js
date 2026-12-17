@@ -336,6 +336,10 @@ const recordNotice = ({ to, toName, title, body, route, why }) => record({
   outcome: route.redirected ? 'redirected' : 'recorded', reason: route.reason || '', sentTo: route.deliverTo,
 });
 
+/* Something the portal would have done on the live site but, in Test mode, only shows:
+   saved to the Outbox (e.g. making a Google account). Never throws. */
+const recordAction = ({ why, intended, subject, body }) => record({ channel: 'account', why: why || '', intended: intended || [], subject, body, outcome: 'recorded', reason: 'Test mode', sentTo: [] });
+
 /* ---- the Outbox page ---- */
 const listOutbox = async () => (await db.listAll(NOTICES, { partitionKey: OUTBOX_KEY })).filter(d => d.kind === 'outbox');
 async function clearOutbox() {
@@ -358,4 +362,4 @@ async function status() {
   };
 }
 
-module.exports = { mode, currentMode, setLive, status, textingOpen, textingStatus, sendEmail, sendText, sendTexts, postChat, postCard, chatConfigured, noticeRoute, recordNotice, saveTestTargets, listOutbox, clearOutbox, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, MODE_LABEL };
+module.exports = { mode, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, postChat, postCard, chatConfigured, noticeRoute, recordNotice, saveTestTargets, listOutbox, clearOutbox, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, MODE_LABEL };

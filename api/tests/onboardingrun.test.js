@@ -129,3 +129,37 @@ test('the welcome email has the day, the office, who meets them and what to brin
   assert.ok(noPark.html.includes('First Day Help') && noPark.html.includes('Call the Office'));
   assert.equal(m.text, 'Welcome to Pure Dental, Jordan! Your first day at the Manorville office is Tue, Jan 5. We also emailed you the details. Reply STOP to opt out.');
 });
+
+test('the portal makes the Google account itself: live it tries, and says why when it cannot; nobody can mark it done by hand', async () => {
+  const st = store();
+  const run = await started(st);
+  const g = run.accounts.find(a => a.key === 'google');
+  assert.equal(g.auto, true); assert.equal(g.error, 'google · no admin connected'); assert.ok(!g.doneAt);
+  const asHal = loadEndpoint('onboarding', { identity: { email: hal.workEmail }, employees: [hal, mia, eli, newb], support, cosmos: st.cosmos });
+  assert.equal((await asHal.call({ method: 'POST', body: { action: 'check', id: 'onb-n1', item: 'google' } })).status, 400);
+  assert.equal((await asHal.call({ method: 'POST', body: { action: 'retryAccounts', id: 'onb-n1' } })).status, 200);
+});
+test('in Test mode no Google account is made: what would be made goes to the Outbox', async () => {
+  const st = store();
+  const outbox = [];
+  const prev = process.env.NOTIFY_MODE; process.env.NOTIFY_MODE = 'redirect';
+  try {
+    const run = await started(st, { cosmos: async (c) => {
+      if (c.resId.includes('/colls/notices') && c.verb === 'POST' && c.body && c.body.kind === 'outbox') { outbox.push(c.body); return { status: 201, body: c.body }; }
+      return st.cosmos(c);
+    } });
+    const g = run.accounts.find(a => a.key === 'google');
+    assert.equal(g.test, true); assert.ok(!g.doneAt); assert.ok(!g.error);
+    const entry = outbox.find(o => o.channel === 'account');
+    assert.ok(entry); assert.match(entry.body, /jordan\.alvarez@puredental\.com/); assert.match(entry.body, /clinical@puredental\.com, hygiene@puredental\.com/);
+    const acc = R.stepsFor(run).find(s => s.key === 'accounts');
+    assert.equal(acc.chip, '1 of 2 Done');
+  } finally { process.env.NOTIFY_MODE = prev; }
+});
+test('the sign-in email has the work email, the temporary password and a Sign In button', () => {
+  installStubs();
+  const w = require(path.join(SHARED, 'welcome.js'));
+  const m = w.signin({ first: 'Jordan', email: 'jordan.alvarez@puredental.com', password: 'Pd-abc123!42' });
+  assert.equal(m.subject, 'Your Pure Dental sign-in');
+  for (const s of ['Your sign-in is ready, Jordan.', 'jordan.alvarez@puredental.com', 'Pd-abc123!42', '>Sign In</a>', 'choose your own password']) assert.ok(m.html.includes(s), s);
+});
