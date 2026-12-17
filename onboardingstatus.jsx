@@ -204,10 +204,17 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
   useEffect(() => {
     if (!focusStep) return;
     if (focusRef.current) focusRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    if (canCheck && focusStep === 'accounts') { const next = (run.accounts || []).find(a => !a.doneAt); if (next) setChecking(next); }
+    if (canCheck && focusStep === 'accounts') { const next = (run.accounts || []).find(a => !a.doneAt && !a.auto && !a.test); if (next) setChecking(next); }
     if (focusStep === 'npi' && run.provider) setNpiOpen(true);
   }, [run.id, focusStep]);
   const saved = (next, msg) => { setChecking(null); setNpiOpen(false); onChanged(next); if (msg) flash && flash(msg); };
+  const [retrying, setRetrying] = useState(false);
+  const retry = () => {
+    setRetrying(true);
+    pdApi('/api/onboarding', { method: 'POST', body: { action: 'retryAccounts', id: run.id } })
+      .then(res => { setRetrying(false); onChanged(res.run); })
+      .catch(e => { setRetrying(false); flash && flash('Couldn’t try again (' + ((e && e.message) || 'error') + ')'); });
+  };
   const sub = [run.role, run.office, run.start && 'Starts ' + obDay(run.start), run.manager && 'Manager: ' + run.manager].filter(Boolean).join(' · ');
   const action = (s) => {
     if (s.key === 'npi' && (s.state !== 'done' || canCheck)) return <> · <a href="#" onClick={e => { e.preventDefault(); setNpiOpen(true); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>{s.state === 'flag' ? 'Review' : canCheck ? 'Check Again' : 'View'}</a></>;
@@ -245,11 +252,21 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
                           <div style={{ flex: 'none', width: 24, height: 24, borderRadius: 7, boxSizing: 'border-box', display: 'grid', placeItems: 'center', ...(a.doneAt ? { background: 'var(--accent)', color: '#fff' } : { border: '1.5px solid var(--ink-3)', background: 'var(--surface)' }) }}>{a.doneAt && <Icon name="check" style={{ width: 14, height: 14 }} />}</div>
                           <div style={{ flex: 1, minWidth: 200 }}><div style={{ fontWeight: 600 }}>{a.label}</div><div style={{ fontSize: 13, color: 'var(--ink-3)' }}>{a.detail}</div></div>
                           {a.doneAt
-                            ? <button className="btn btn-quiet" onClick={() => setChecking(a)} style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600, padding: '4px 6px' }}>{[a.doneByName, OB().stamp(a.doneAt)].filter(Boolean).join(' · ')}</button>
-                            : <>
-                                <span style={{ fontSize: 13, color: 'var(--ink-2)', fontWeight: 600 }}>Waiting on IT/HR</span>
-                                {canCheck && <button className="btn btn-primary" onClick={() => setChecking(a)} style={{ borderRadius: 'var(--r-pill)' }}>Mark Done</button>}
-                              </>}
+                            ? (a.auto
+                                ? <span style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600 }}>{[a.doneByName, OB().stamp(a.doneAt)].filter(Boolean).join(' · ')}</span>
+                                : <button className="btn btn-quiet" onClick={() => setChecking(a)} style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600, padding: '4px 6px' }}>{[a.doneByName, OB().stamp(a.doneAt)].filter(Boolean).join(' · ')}</button>)
+                            : a.test
+                              ? obChip('Would Create · Test', 'warn')
+                              : a.auto
+                                ? <>
+                                    {a.error && <span style={{ fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: 13, color: 'var(--danger)' }}>{a.error}</span>}
+                                    {canCheck && <button className="btn btn-ghost" disabled={retrying} onClick={retry} style={{ borderRadius: 'var(--r-pill)' }}>{retrying ? 'Trying…' : 'Try Again'}</button>}
+                                  </>
+                                : <>
+                                    <span style={{ fontSize: 13, color: 'var(--ink-2)', fontWeight: 600 }}>Waiting on IT/HR</span>
+                                    {canCheck && <button className="btn btn-primary" onClick={() => setChecking(a)} style={{ borderRadius: 'var(--r-pill)' }}>Mark Done</button>}
+                                  </>}
+                          {a.doneAt && a.error && <div style={{ flexBasis: '100%', fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: 13, color: 'var(--danger)', paddingLeft: 38 }}>{a.error}</div>}
                         </div>
                       ))}
                     </div>

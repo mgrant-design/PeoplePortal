@@ -127,4 +127,41 @@ ${phone ? `
   return { subject, html, text };
 }
 
-module.exports = { build };
+/* The sign-in email: the hire's new Google Workspace login, sent to their personal email
+   once the portal has made the account. Same look as the welcome email.
+   signin({ first, email, password }, { base }) → { subject, html } */
+function signin(h, { base = 'https://peopleportal.puredental.com' } = {}) {
+  const url = 'https://accounts.google.com/AccountChooser?Email=' + encodeURIComponent(h.email) + '&continue=' + encodeURIComponent('https://mail.google.com/');
+  const row = (label, value, mono) => `<tr><td style="padding:12px 16px;border-top:1px solid #e6ecf2;font-size:12px;line-height:15px;font-weight:500;letter-spacing:0.02em;color:#7a848f;width:150px">${label}</td><td style="padding:12px 16px;border-top:1px solid #e6ecf2;font-size:16px;line-height:22px;font-weight:600;color:#141a22;${mono ? "font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;letter-spacing:0.02em" : ''}">${esc(value)}</td></tr>`;
+  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#e8eef4">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">Your Pure Dental email and temporary password</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#e8eef4;border-collapse:collapse;-webkit-font-smoothing:antialiased"><tr><td align="center">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background:#e8eef4;border-collapse:collapse">
+<tr><td style="padding:16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff;border-radius:20px;border-collapse:separate;overflow:hidden;box-shadow:0 2px 6px rgba(30,50,80,.06),0 14px 36px rgba(30,50,80,.10)">
+<tr><td align="center" bgcolor="#2775aa" style="text-align:center;background-color:#2775aa;background-image:repeating-linear-gradient(135deg,transparent 0,transparent 18px,rgba(255,255,255,.07) 18px,rgba(255,255,255,.07) 36px),linear-gradient(150deg,#2f80b6,#1d6191);padding:22px 28px 24px;font-family:${FONT};color:#ffffff">
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;border-collapse:collapse"><tr>
+<td style="vertical-align:middle;padding-right:9px"><div style="width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.2);font-size:15px;line-height:30px;font-weight:700;text-align:center;color:#ffffff">P</div></td>
+<td style="vertical-align:middle;font-size:13px;line-height:16px;font-weight:600;letter-spacing:0.08em;color:#e1eef8">PURE DENTAL</td>
+</tr></table>
+<div style="font-size:31px;line-height:37px;font-weight:650;letter-spacing:-0.022em;margin-top:14px;color:#ffffff">Your sign-in is ready, ${esc(h.first)}.</div>
+<div style="font-size:15px;line-height:22px;color:#cfe2f1;margin-top:6px">Your Pure Dental email, calendar and Google&nbsp;Chat.</div>
+</td></tr>
+<tr><td style="padding:22px 24px 0;font-family:${FONT}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border:1px solid #e6ecf2;border-radius:14px;overflow:hidden;background:#f2f7fb">
+${row('Email', h.email)}${row('Temporary Password', h.password, true)}
+</table>
+</td></tr>
+<tr><td align="center" style="padding:22px 24px 8px;font-family:${FONT}">
+<a href="${esc(url)}" style="display:inline-block;padding:13px 30px;border-radius:999px;background:#2e7bb0;color:#ffffff;font-size:16px;line-height:20px;font-weight:600;text-decoration:none">Sign In</a>
+</td></tr>
+<tr><td align="center" style="padding:6px 24px 22px;font-family:${FONT};font-size:14px;line-height:21px;color:#3d4652;text-align:center">You&#8217;ll choose your own password the first time you sign&nbsp;in.</td></tr>
+</table>
+</td></tr>
+</table>
+</td></tr></table>
+</body></html>`;
+  return { subject: 'Your Pure Dental sign-in', html };
+}
+
+module.exports = { build, signin };
