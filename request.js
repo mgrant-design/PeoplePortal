@@ -17,7 +17,7 @@
       if (s) url += (url.includes('?') ? '&' : '?') + s;
     }
     const headers = { 'X-Google-Token': window.PD_GOOGLE_TOKEN || '' };
-    if (window.PD_VIEW_AS) headers['X-View-As'] = window.PD_VIEW_AS;   // admin "View as a person": the server answers as them, read-only
+    if (window.PD_VIEW_AS) headers['X-View-As'] = window.PD_VIEW_AS;   // admin "View as a person": the server answers as them, and acts as them
     const opts = { method, headers };
     if (body !== undefined) { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
 

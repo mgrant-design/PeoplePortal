@@ -16,11 +16,26 @@ test('an admin viewing as an employee gets exactly that person\'s own view of th
   assert.ok(plain.body.employees.length > r.body.employees.length, 'the employee sees fewer people than the admin');
   assert.deepEqual(r.body.employees.map(e => e.id), ['d1']);
 });
-test('viewing as someone is read-only', async () => {
-  const ep = as('hal@puredental.com');
-  const r = await view(ep, 'dee@puredental.com', { method: 'POST', body: { action: 'update', id: 'd1', patch: { jobTitle: 'Boss' } } });
-  assert.equal(r.status, 403);
-  assert.equal(ep.calls.find(c => c.verb === 'POST' && c.resId.endsWith('/roster')), undefined);
+test('viewing as someone, an admin can act as them, with that person\'s permissions', async () => {
+  // a change the person may make goes through, saved as them
+  const mgr = P('m1', 'Mia', { jobTitle: 'Office Manager', department: 'Front Desk' });
+  const eli = P('e1', 'Eli', { managerEmail: 'mia@puredental.com' });
+  const docs = {};
+  const cosmos = async (c) => {
+    if (!c.resId.includes('/colls/approvals')) return undefined;
+    if (c.verb === 'GET' && c.resId.endsWith('/colls/approvals')) return { status: 200, body: { Documents: Object.values(docs) } };
+    if (c.verb === 'POST') { if (!c.upsert && docs[c.body.id]) return { status: 409, body: {} }; docs[c.body.id] = { ...c.body, _etag: '"1"' }; return { status: 200, body: docs[c.body.id] }; }
+    return undefined;
+  };
+  const ep = loadEndpoint('approvals', { identity: { email: 'hal@puredental.com' }, employees: [hal, mgr, eli], cosmos,
+    support: { users: [{ email: 'hal@puredental.com', admin: true }], managers: [], approvers: { timeoffFinal: 'hal@puredental.com' } } });
+  const r = await view(ep, 'eli@puredental.com', { method: 'POST', body: { action: 'submit', kind: 'timeoff', payload: { start: '2099-01-06', end: '2099-01-06', hours: 8, type: 'Vacation' } } });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.record.submittedBy, 'eli@puredental.com');
+  // a change the person may not make is refused for that reason, not for viewing as them
+  const no = await view(as('hal@puredental.com'), 'dee@puredental.com', { method: 'POST', body: { action: 'update', id: 'd1', patch: { jobTitle: 'Boss' } } });
+  assert.equal(no.status, 403);
+  assert.doesNotMatch(no.body.error || '', /viewing as/i);
 });
 test('someone who is not an admin cannot view as another person', async () => {
   assert.equal((await view(as('dee@puredental.com'), 'hal@puredental.com')).status, 403);
