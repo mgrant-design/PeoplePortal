@@ -185,6 +185,15 @@ function emailTextQuestion(rec, req) {
   return outbound.sendEmail({ to: rec.email, why: 'New applicant asked about texts', subject: 'Text updates on your Pure Dental application', html, fromName: 'Pure Dental' });
 }
 const LOCKED = ['sent', 'signed', 'declined'];
+/* an earlier offer as a fresh draft: the letter without anything that happened to it */
+const OFFER_HISTORY = ['status', 'submittedAt', 'submittedBy', 'approvedAt', 'approvedBy', 'sentAt', 'sentBy', 'signedAt', 'signature', 'signatureImage',
+  'signToken', 'signTokenExpires', 'declinedAt', 'declinedBy', 'declineReason', 'declineReasons', 'declineNote'];
+function offerAsDraft(o) {
+  if (!o) return null;
+  const d = { ...o };
+  OFFER_HISTORY.forEach(k => { delete d[k]; });
+  return { ...d, status: 'draft', createdAt: Date.now() };
+}
 /* the drawn signature stays in the database and is left out of what browsers receive */
 function withoutSignatureImage(rec) {
   if (!rec.offer || !rec.offer.signatureImage) return rec;
@@ -290,10 +299,11 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     // Once an offer is sent, signed or declined, only the approver changes it. Anyone else's
     // save of the applicant (feedback, notes, stage) goes through with the stored offer kept.
     const storedOffer = (prevRec && prevRec.offer) || null;
-    // reopening a rejected applicant starts their offer over, whoever reopens them; someone a
-    // signed offer already made an employee stays hired with it (below)
+    // reopening a rejected applicant starts them over, whoever reopens them: their stored offer
+    // becomes an ordinary draft (the letter kept, everything that happened to it dropped), so a
+    // new one starts filled in. Someone a signed offer already made an employee stays hired with it (below).
     const reopening = doc._offerAction === 'reopen' && !!(prevRec && prevRec.rejected) && !(prevRec.employeeId || prevRec.hirePending);
-    if (reopening) doc = { ...doc, offer: null };
+    if (reopening) doc = { ...doc, offer: offerAsDraft(storedOffer) };
     else if (storedOffer && LOCKED.includes(storedOffer.status) && !isTheApprover) doc = { ...doc, offer: storedOffer };
     if (doc.offer && doc.offer.status === 'sent' && (!storedOffer || storedOffer.status !== 'sent') && !isApproveAction) {
       return { status: 400, body: { error: 'An offer is sent by approving it' } };
