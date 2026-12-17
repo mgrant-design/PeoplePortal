@@ -969,3 +969,9 @@ div:has(> .sched-aside.nar){flex-wrap:wrap}
 .cr-open.nar .cr-or > :nth-child(3){grid-area:w;padding-bottom:12px !important}
 .cr-open.nar .cr-or > :nth-child(4){grid-area:x;padding-bottom:12px !important}
 .cr-open.nar .cr-or > :nth-child(5){grid-area:a;align-self:center;padding-right:16px !important}
+/* phones: the week on its own line, centred over the days; the request button fills the line under it */
+.sched-aside.nar{flex-wrap:wrap;row-gap:8px !important}
+.sched-aside.nar .wknav{flex:1 1 100%;justify-content:center}
+.sched-aside.nar .wknav > div{margin-left:0 !important}
+.sched-aside.nar .cov{flex:1 1 100%}
+.sched-aside.nar .cov .sb{flex:1 1 auto;width:auto}
