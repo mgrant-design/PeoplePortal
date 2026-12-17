@@ -33,9 +33,9 @@ const notices = (r) => (r.context.bindings.signalRMessages || []).filter(m => m.
 test('the next approver gets a notice when the first step approves', async () => {
   const st = store();
   const sub = await as(st, eli.workEmail).call({ method: 'POST', body: { action: 'submit', kind: 'timeoff', payload: TO } });
-  assert.equal(sub.status, 200); assert.deepEqual(notices(sub), ['mia@puredental.com']);
-  const r = await as(st, mia.workEmail).call({ method: 'POST', body: { action: 'decide', id: sub.body.record.id, decision: 'approve' } });
-  assert.equal(r.status, 200); assert.deepEqual(notices(r), ['amy@puredental.com']);
+  assert.equal(sub.status, 200); assert.deepEqual(notices(sub), ['amy@puredental.com']);
+  const r = await as(st, amy.workEmail).call({ method: 'POST', body: { action: 'decide', id: sub.body.record.id, decision: 'approve', option: 'paid' } });
+  assert.equal(r.status, 200); assert.deepEqual(notices(r), ['mia@puredental.com']);
   assert.ok((r.context.bindings.signalRMessages || []).some(m => m.target === 'approvals-changed' && !m.userId));
 });
 test('the final approval runs the effect once, and a second decide changes nothing', async () => {
@@ -55,7 +55,7 @@ test('GET lists only records waiting on the caller', async () => {
   const forMia = await as(st, mia.workEmail).call({ method: 'GET' });
   const forAmy = await as(st, amy.workEmail).call({ method: 'GET' });
   const forEli = await as(st, eli.workEmail).call({ method: 'GET' });
-  assert.equal(forMia.body.toApprove.length, 1); assert.equal(forAmy.body.toApprove.length, 0);
+  assert.equal(forAmy.body.toApprove.length, 1); assert.equal(forMia.body.toApprove.length, 0);
   assert.equal(forEli.body.toApprove.length, 0); assert.equal(forEli.body.mine.length, 1);
 });
 test('a submitter with no manager saves nothing', async () => {
@@ -96,17 +96,16 @@ test('an end date before the start date is refused', async () => {
 test('approving as unpaid tells the employee it is unpaid', async () => {
   const st = store();
   const sub = await as(st, eli.workEmail).call({ method: 'POST', body: { action: 'submit', kind: 'timeoff', payload: { start: '2026-12-01', end: '2026-12-03', hours: 24, type: 'Vacation', reason: '' } } });
-  await as(st, mia.workEmail).call({ method: 'POST', body: { action: 'decide', id: sub.body.record.id, decision: 'approve' } });
-  const r = await as(st, amy.workEmail).call({ method: 'POST', body: { action: 'decide', id: sub.body.record.id, decision: 'approve', option: 'unpaid' } });
+  await as(st, amy.workEmail).call({ method: 'POST', body: { action: 'decide', id: sub.body.record.id, decision: 'approve', option: 'unpaid' } });
+  const r = await as(st, mia.workEmail).call({ method: 'POST', body: { action: 'decide', id: sub.body.record.id, decision: 'approve' } });
   assert.equal(r.status, 200);
   const toEli = (r.context.bindings.signalRMessages || []).find(m => m.target === 'notify' && m.userId === 'eli@puredental.com');
   assert.equal(toEli.arguments[0].body, "Your time off from Dec 1 to Dec 3 is approved as unpaid, because there isn't enough paid time off.");
   assert.equal(st.docs[sub.body.record.id].paid, false);
 });
-test('the final time-off approval must say paid or unpaid', async () => {
+test('the balance check on time off must say paid or unpaid', async () => {
   const st = store();
   const sub = await as(st, eli.workEmail).call({ method: 'POST', body: { action: 'submit', kind: 'timeoff', payload: { start: '2026-12-01', end: '2026-12-01', hours: 8, type: 'Vacation' } } });
-  await as(st, mia.workEmail).call({ method: 'POST', body: { action: 'decide', id: sub.body.record.id, decision: 'approve' } });
   const r = await as(st, amy.workEmail).call({ method: 'POST', body: { action: 'decide', id: sub.body.record.id, decision: 'approve' } });
   assert.equal(r.status, 400);
 });
@@ -152,8 +151,8 @@ test('an employee cannot start an offboarding notice', async () => {
 const finalNotice = async (payload, option) => {
   const st = store();
   const sub = await as(st, eli.workEmail).call({ method: 'POST', body: { action: 'submit', kind: 'timeoff', payload } });
-  await as(st, mia.workEmail).call({ method: 'POST', body: { action: 'decide', id: sub.body.record.id, decision: 'approve' } });
-  const r = await as(st, amy.workEmail).call({ method: 'POST', body: { action: 'decide', id: sub.body.record.id, decision: 'approve', option } });
+  await as(st, amy.workEmail).call({ method: 'POST', body: { action: 'decide', id: sub.body.record.id, decision: 'approve', option } });
+  const r = await as(st, mia.workEmail).call({ method: 'POST', body: { action: 'decide', id: sub.body.record.id, decision: 'approve' } });
   return (r.context.bindings.signalRMessages || []).find(m => m.target === 'notify' && m.userId === 'eli@puredental.com').arguments[0].body;
 };
 test('approving as paid, for one day, says so', async () => {

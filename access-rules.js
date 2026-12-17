@@ -164,6 +164,9 @@
     { id: 'implant-maintenance', name: 'Implant Maintenance Provider', note: '' },
   ];
   const skillCatalog = (support) => (support && Array.isArray(support.skills) ? support.skills : DEFAULT_SKILLS);
+  /* the kinds of time off a person can ask for; set on the Organization page, these four until then */
+  const DEFAULT_TIMEOFF_TYPES = ['Vacation', 'Sick', 'Unpaid', 'Bereavement'].map(name => ({ id: name.toLowerCase(), name }));
+  const timeoffTypeList = (support) => (support && Array.isArray(support.timeoffTypes) ? support.timeoffTypes : DEFAULT_TIMEOFF_TYPES);
   /* the ids of the listed skills this person holds */
   function heldSkillIds(person, catalog) {
     const known = new Set((catalog || []).map(s => s.id));
@@ -315,7 +318,7 @@
     return roles.some(r => held.includes(r));
   }
 
-  const api = { APP_ROLES, APP_REGISTRY, APP_IDS, ROLE_IDS, rolesHeld, appAllowed, monthDay, birthdayLabel, COMPANY_DOMAINS, LEVEL_LABELS, FEATURE_DEFAULTS, isActive, seesAllOn, scheduleLevel, editableOfficeNames, canScheduleTeam, reportingTree, offboardingInTree, domainForOffice, workEmailFor, normLoc, schedulableOffices, domainAllowed, deriveAccessCore, DEVELOPERS, isDeveloper, DEFAULT_SKILLS, skillCatalog, heldSkillIds, skillsLacking, reportingIssues };
+  const api = { APP_ROLES, APP_REGISTRY, APP_IDS, ROLE_IDS, rolesHeld, appAllowed, monthDay, birthdayLabel, COMPANY_DOMAINS, LEVEL_LABELS, FEATURE_DEFAULTS, isActive, seesAllOn, scheduleLevel, editableOfficeNames, canScheduleTeam, reportingTree, offboardingInTree, domainForOffice, workEmailFor, normLoc, schedulableOffices, domainAllowed, deriveAccessCore, DEVELOPERS, isDeveloper, DEFAULT_SKILLS, skillCatalog, DEFAULT_TIMEOFF_TYPES, timeoffTypeList, heldSkillIds, skillsLacking, reportingIssues };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_ACCESS_RULES = api;
 })();

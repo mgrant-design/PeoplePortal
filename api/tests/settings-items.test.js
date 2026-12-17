@@ -64,12 +64,12 @@ test('when the approver setting changes, requests already waiting on that step g
   const w = world({ approvers: { timeoffFinal: 'amy@puredental.com', offboarding: [], offer: '' } });
   const sub = await w.as(eli, 'approvals').call({ method: 'POST', body: { action: 'submit', kind: 'timeoff', payload: { start: '2026-11-16', end: '2026-11-16', hours: 8, type: 'Vacation' } } });
   const id = sub.body.record.id;
-  await w.as(mia, 'approvals').call({ method: 'POST', body: { action: 'decide', id, decision: 'approve' } });
+  // time off goes to the balance check first
   assert.deepEqual(w.store.approvals[id].waitingOn, ['amy@puredental.com']);
   const r = await w.as(ada, 'orgconfig').call({ method: 'POST', body: { section: 'approvers', value: { timeoffFinal: 'rob@puredental.com', offboarding: [], offer: '' } } });
   assert.equal(r.status, 200);
   assert.deepEqual(w.store.approvals[id].waitingOn, ['rob@puredental.com']);
-  assert.deepEqual(w.store.approvals[id].steps[1].who, ['rob@puredental.com']);
+  assert.deepEqual(w.store.approvals[id].steps[0].who, ['rob@puredental.com']);
   const told = (r.context.bindings.signalRMessages || []).filter(m => m.target === 'notify').map(m => m.userId);
   assert.deepEqual(told, ['rob@puredental.com']);
 });
@@ -81,16 +81,16 @@ test('the Schedules setting says so when a person\'s role cannot schedule', () =
 
 const timeoff = { action: 'submit', kind: 'timeoff', payload: { start: '2026-11-16', end: '2026-11-16', hours: 8, type: 'Vacation' } };
 const newFinal = { section: 'approvers', value: { timeoffFinal: 'rob@puredental.com', offboarding: [], offer: '' } };
-test('a changed approver also gets the requests that have not reached their step yet', async () => {
+test('a changed approver does not take over a step the old approver already decided', async () => {
   const w = world({ approvers: { timeoffFinal: 'amy@puredental.com', offboarding: [], offer: '' } });
   const id = (await w.as(eli, 'approvals').call({ method: 'POST', body: timeoff })).body.record.id;
+  await w.as(amy, 'approvals').call({ method: 'POST', body: { action: 'decide', id, decision: 'approve', option: 'paid' } });
   const r = await w.as(ada, 'orgconfig').call({ method: 'POST', body: newFinal });
   assert.equal(r.status, 200);
-  // still with the manager, so nobody new is told yet
+  // now with the manager, so nobody new is told
   assert.deepEqual(w.store.approvals[id].waitingOn, ['mia@puredental.com']);
+  assert.deepEqual(w.store.approvals[id].steps[0].who, ['amy@puredental.com']);
   assert.deepEqual((r.context.bindings.signalRMessages || []).filter(m => m.target === 'notify'), []);
-  await w.as(mia, 'approvals').call({ method: 'POST', body: { action: 'decide', id, decision: 'approve' } });
-  assert.deepEqual(w.store.approvals[id].waitingOn, ['rob@puredental.com']);
 });
 test('an approver change that saved says so even when moving the waiting requests fails', async () => {
   const w = world({ approvers: { timeoffFinal: 'amy@puredental.com', offboarding: [], offer: '' } });
