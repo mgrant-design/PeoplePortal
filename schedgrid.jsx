@@ -165,11 +165,14 @@ function SchedOfficeBar({ OFFICES, offices, setOffices, toggleOffice }) {
   );
 }
 
-function SchedWeekNav({ weekKey, setWeekKey }) {
+/* label: the week's name when a screen shows it from another day (the Schedule page shows Sunday to Saturday);
+   home: the week that screen counts as this week */
+function SchedWeekNav({ weekKey, setWeekKey, label, home }) {
+  const now = home || thisWeekKey();
   return (
         <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginLeft: 'auto' }}>
           <button className="btn btn-quiet" onClick={() => setWeekKey(k => addWeeks(k, -1))} title="Previous week" style={{ padding: '6px 9px' }}><Icon name="chevron" style={{ width: 14, height: 14, transform: 'rotate(180deg)' }} /></button>
-          <button className="btn btn-quiet" onClick={() => setWeekKey(thisWeekKey())} style={{ fontWeight: 700, fontSize: 13.5, padding: '6px 12px' }}>{weekLabel(weekKey)}{weekKey === thisWeekKey() ? '' : ' ↺'}</button>
+          <button className="btn btn-quiet" onClick={() => setWeekKey(now)} style={{ fontWeight: 700, fontSize: 13.5, padding: '6px 12px' }}>{label || weekLabel(weekKey)}{weekKey === now ? '' : ' ↺'}</button>
           <button className="btn btn-quiet" onClick={() => setWeekKey(k => addWeeks(k, 1))} title="Next week" style={{ padding: '6px 9px' }}><Icon name="chevron" style={{ width: 14, height: 14 }} /></button>
         </div>
   );

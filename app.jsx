@@ -261,6 +261,18 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
     } catch (e) {}
   }, [me]);
   const [notifOpen, setNotifOpen] = useState(false);
+  /* { tab, shiftIds, date }: the request a status on the Schedule page asked to open */
+  const [notifTo, setNotifTo] = useState(null);
+  useEffect(() => {
+    /* the bell is pressed, the panel opens as usual, on Sent, with that request in view */
+    const h = (e) => {
+      const btn = document.querySelector('.bell-btn');
+      if (btn) { btn.classList.remove('bell-press'); void btn.offsetWidth; btn.classList.add('bell-press'); }
+      setTimeout(() => { setNotifTo({ tab: 'Sent', shiftIds: (e.detail && e.detail.shiftIds) || [], date: e.detail && e.detail.date }); setNotifOpen(true); }, 208);
+    };
+    window.addEventListener('pd-open-request', h);
+    return () => window.removeEventListener('pd-open-request', h);
+  }, []);
   // after sign-in, ask about notifications by text when it is time to (the server decides)
   useEffect(() => {
     if (typeof pdApi !== 'function' || !window.PD_TEXT_POPUP) return;
@@ -660,7 +672,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
             </div>
           );
         })()}
-        <button className="btn btn-quiet" style={{ padding: 9, position: 'relative' }} onClick={() => setNotifOpen(true)} title="Notifications">
+        <button className="btn btn-quiet bell-btn" style={{ padding: 9, position: 'relative' }} onClick={() => { setNotifTo(null); setNotifOpen(true); }} title="Notifications">
           <Icon name="bell" />
           {notifN > 0 && <span style={{ position: 'absolute', top: 5, right: 6, minWidth: 15, height: 15, padding: '0 3px', borderRadius: 99, background: 'var(--warn)', color: '#3a2a00', fontSize: 9.5, fontWeight: 800, display: 'grid', placeItems: 'center', border: '1.5px solid var(--surface)' }}>{notifN}</span>}
         </button>
@@ -773,7 +785,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
       )}
 
       {helpOpen && <HelpPanel view={view} onClose={closeHelp} />}
-      {notifOpen && <NotificationsPanel me={me} access={access} flash={flash} notices={notices} onSend={(body) => sendNotice(body)} onMarkRead={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, read: true } : n)); if (typeof markNoticeRead === 'function') markNoticeRead(id).catch(() => {}); }} onDelete={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: true } : n)); if (typeof deleteNotice === 'function') deleteNotice(id).catch(() => {}); }} onRestore={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: false } : n)); if (typeof restoreNotice === 'function') restoreNotice(id).catch(() => {}); }} onOpenDeepLink={(dl) => { if (dl && dl.view === 'applicants' && dl.applicantId) { setOpenApplicantId(dl.applicantId); go('applicants'); } else if (dl && (dl.view === 'scheduler' || dl.view === 'myschedule')) { go(dl.view); } else if (dl && dl.view === 'feedback') { go('feedback'); } setNotifOpen(false); }} onClose={() => { setNotifOpen(false); refreshNotifs(); }} />}
+      {notifOpen && <NotificationsPanel key={notifTo ? 'to' + notifTo.shiftIds.join() + (notifTo.date || '') : 'plain'} openTo={notifTo} me={me} access={access} flash={flash} notices={notices} onSend={(body) => sendNotice(body)} onMarkRead={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, read: true } : n)); if (typeof markNoticeRead === 'function') markNoticeRead(id).catch(() => {}); }} onDelete={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: true } : n)); if (typeof deleteNotice === 'function') deleteNotice(id).catch(() => {}); }} onRestore={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: false } : n)); if (typeof restoreNotice === 'function') restoreNotice(id).catch(() => {}); }} onOpenDeepLink={(dl) => { if (dl && dl.view === 'applicants' && dl.applicantId) { setOpenApplicantId(dl.applicantId); go('applicants'); } else if (dl && (dl.view === 'scheduler' || dl.view === 'myschedule')) { go(dl.view); } else if (dl && dl.view === 'feedback') { go('feedback'); } setNotifOpen(false); }} onClose={() => { setNotifOpen(false); refreshNotifs(); }} />}
       {appearanceOpen && <AppearanceMenu me={me} onClose={() => setAppearanceOpen(false)} onNav={setNavMode} />}
       {viewSwitchOpen && canSwitchView && <ViewSwitcher current={viewOverride || ''} onPick={applyViewOverride} onClose={() => setViewSwitchOpen(false)} mobileView={mobileView} onToggleMobile={setMobileView} people={people} viewPerson={viewPerson} onPickPerson={(em) => { setViewSwitchOpen(false); return onPickPerson(em); }} />}
       {celebs.length > 0 && <CelebrationOverlay emp={me} celebrations={celebs} onClose={() => setCelebs([])} />}

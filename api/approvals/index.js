@@ -70,6 +70,20 @@ const SUBMIT_CHECKS = {
     }
     return { office, weekKey, shiftId: shift.id, shift: snapshot(office, shift), fromEmpId: shift.empId || '', fromName: from ? nameOfPerson(from) : '', offered: !!shift.offered };
   },
+  /* time off can carry the sender's own shifts in it, to offer to coworkers once it is approved */
+  async timeoff(c, p) {
+    const list = Array.isArray(p.coverShifts) ? p.coverShifts.slice(0, 60) : [];
+    const coverShifts = [];
+    for (const x of list) {
+      const { office, weekKey, shift } = await shiftOf(x || {});
+      if (shift.empId !== c.me.id) throw new HttpError(403, 'You can only offer your own shifts');
+      if (shift.offered) throw new HttpError(409, 'That shift is already offered');
+      if (p.start && p.end && (shift.date < p.start || shift.date > p.end)) throw new HttpError(400, 'That shift is not in the days you asked off');
+      if (!coverShifts.some(y => y.shiftId === shift.id)) coverShifts.push({ office, weekKey, shiftId: shift.id });
+    }
+    const { coverShifts: _drop, ...rest } = p;
+    return coverShifts.length ? { ...rest, coverShifts } : rest;
+  },
   /* the server works out the order from the catalog and this year's earlier orders */
   async uniform(c, p) {
     const email = (c.me.workEmail || '').toLowerCase();
@@ -109,8 +123,8 @@ const SUBMIT_CHECKS = {
 };
 
 /* a swap or change needs the week as it is now; with a newer version in the way it fails and is flagged */
-async function editWeek(record, by, context, edit) {
-  const p = record.payload;
+async function editWeek(record, by, context, edit, at) {
+  const p = at || record.payload;
   const raw = await weeks.getWeekRaw(p.office, p.weekKey);
   if (!raw) throw new StaleWeek('the week is gone');
   const doc = { ...raw }; delete doc._etag;
@@ -134,6 +148,34 @@ async function tellShiftMoved({ context, caller: c, req }, emp, office, before, 
     const link = texts.pageLink(req, 'schedule');
     if (link) await outbound.sendText({ to: texts.mobileOf(emp), name: nameOfPerson(emp), email: to, body: texts.shiftChanged({ ...shift, office, link }), why: 'Shift changed' });
   } catch (e) { context.log.warn('shift change text failed', e); }
+}
+
+/* Time off that asked for coverage: once it is approved, each of those shifts is offered to
+   coworkers, as if its offer had been sent and approved on its own, so the shift shows in Sent
+   and can be taken back like any other offer. A shift that changed since is skipped; the time
+   off itself still stands. Returns how many shifts were offered. */
+async function offerHeldShifts(record, c, context) {
+  const owner = c.employees.find(e => (e.workEmail || '').toLowerCase() === record.submittedBy);
+  const held = (record.payload || {}).coverShifts || [];
+  if (!owner || !held.length) return 0;
+  const now = new Date().toISOString();
+  let n = 0;
+  for (const at of held) {
+    let shift = null;
+    try {
+      await editWeek(record, c.identity.email, context, (doc) => {
+        const s = doc.shifts.find(x => x.id === at.shiftId);
+        if (!s || s.empId !== owner.id || s.offered) throw new StaleWeek('the shift changed before the approval');
+        s.offered = true; s.offeredBy = owner.id; shift = { ...s };
+      }, at);
+    } catch (e) { context.log.warn('held coverage not offered', at, e.message); continue; }
+    const offer = createRecord({ kind: 'swapOffer', payload: { office: at.office, weekKey: at.weekKey, shiftId: shift.id, shift: snapshot(at.office, shift), fromName: nameOfPerson(owner), forTimeOff: record.id },
+      submitter: owner, employees: c.employees, approvers: (c.support || {}).approvers, now: Date.now() });
+    const steps = offer.steps.map(st => ({ ...st, status: 'approved', decidedBy: c.identity.email, decidedAt: now, note: 'Approved with the time off' }));
+    try { await save({ ...offer, steps, status: 'approved', effect: 'done', waitingOn: [] }); n++; }
+    catch (e) { context.log.warn('held coverage record not saved', e); n++; }
+  }
+  return n;
 }
 
 /* kind → async (record, ctx) run once when a flow is approved; may return
@@ -203,12 +245,14 @@ const EFFECTS = {
     const p = record.payload;
     return { body: `The offboarding notice for ${p.first} ${p.last} (last day ${dayLabel(p.effective)}) is approved.` };
   },
-  async timeoff(record) {
+  async timeoff(record, { context, caller: c }) {
     const paid = (record.steps.find(s => s.options) || {}).option === 'paid';
     const p = record.payload;
     const span = p.start === p.end ? `on ${dayLabel(p.start)}` : `from ${dayLabel(p.start)} to ${dayLabel(p.end)}`;
     const reason = p.type === 'Unpaid' ? '' : ", because there isn't enough paid time off";   // no reason when they asked for unpaid
-    return { patch: { paid }, body: paid ? `Your time off ${span} is approved.` : `Your time off ${span} is approved as unpaid${reason}.` };
+    const offered = await offerHeldShifts(record, c, context);
+    const more = offered ? ` Your ${offered === 1 ? 'shift is' : offered + ' shifts are'} now open for coworkers to claim.` : '';
+    return { patch: { paid }, body: (paid ? `Your time off ${span} is approved.` : `Your time off ${span} is approved as unpaid${reason}.`) + more };
   },
 };
 
@@ -219,6 +263,46 @@ const perShiftId = (kind, p, all) => {
   const n = all.filter(r => r.kind === kind && r.payload && r.payload.office === p.office && r.payload.weekKey === p.weekKey && r.payload.shiftId === p.shiftId).length;
   return `${kind}-${p.office}-${p.weekKey}-${p.shiftId}-${n}`.replace(/[\/\\?#]/g, '_');
 };
+
+/* Where an approved coverage request stands now, read from the week and the claims on it:
+   'open' (coworkers can claim it), 'claimed' (a claim waits for approval), 'covered' (someone
+   else has the shift) or none (taken back, or the shift is gone). Only shifts not yet past. */
+async function withStage(records, c) {
+  const today = new Date().toISOString().slice(0, 10);
+  const offers = records.filter(r => r.kind === 'swapOffer' && r.status === 'approved' && r.effect !== 'failed' && r.payload && (r.payload.shift || {}).date >= today);
+  if (!offers.length) return records;
+  const owner = c.me.id;
+  const weeksRead = new Map();
+  const week = (office, weekKey) => {
+    const k = office + '|' + weekKey;
+    if (!weeksRead.has(k)) weeksRead.set(k, weeks.getWeekRaw(office, weekKey).catch(() => null));
+    return weeksRead.get(k);
+  };
+  const ids = [...new Set(offers.map(r => r.payload.shiftId))];
+  const claims = (await queryAll(COLL, [['kind', '=', 'swapAccept'], ['status', '=', 'pending'], ['payload.shiftId', 'in', ids]])).map(strip);
+  const staged = new Map();
+  for (const r of offers) {
+    const p = r.payload;
+    const raw = await week(p.office, p.weekKey);
+    const s = raw && (raw.shifts || []).find(x => x.id === p.shiftId);
+    let stage = null, claimedName;
+    if (s && s.empId === owner && s.offered) {
+      const claim = claims.find(x => x.kind === 'swapAccept' && x.status === 'pending' && x.payload && x.payload.shiftId === p.shiftId && x.payload.office === p.office && x.payload.weekKey === p.weekKey);
+      if (claim) { stage = 'claimed'; claimedName = claim.submittedName; } else stage = 'open';
+    } else if (s && s.empId && s.empId !== owner) {
+      const now = c.employees.find(e => e.id === s.empId);
+      stage = 'covered'; claimedName = now ? nameOfPerson(now) : '';
+    }
+    staged.set(r.id, { ...r, stage, ...(claimedName ? { claimedName } : {}) });
+  }
+  // only the newest record for a shift carries its stage; an earlier, taken-back offer has none
+  const seen = new Set();
+  for (const r of [...offers].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))) {
+    const k = r.payload.office + '|' + r.payload.weekKey + '|' + r.payload.shiftId;
+    if (seen.has(k)) staged.set(r.id, { ...staged.get(r.id), stage: null }); else seen.add(k);
+  }
+  return records.map(r => staged.get(r.id) || r);
+}
 
 async function save(doc, etag) {
   const r = await cosmos({ verb: 'POST', resId: COLL, path: `/${COLL}/docs`, body: doc, partitionKey: doc.id, upsert: true, ifMatch: etag });
@@ -276,7 +360,7 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
     }
     const all = (await queryAll(COLL, [{ or: [['waitingOn', 'contains', email], ['submittedBy', '=', email]] }])).map(strip);
     const toApprove = all.filter(r => r.status === 'pending' && (r.steps[currentStep(r)] || { who: [] }).who.includes(email));
-    const mine = all.filter(r => r.submittedBy === email);
+    const mine = await withStage(all.filter(r => r.submittedBy === email), c);
     const newest = (a, b) => (b.createdAt || '').localeCompare(a.createdAt || '');
     return { status: 200, body: { toApprove: toApprove.sort(newest), mine: mine.sort(newest) } };
   }

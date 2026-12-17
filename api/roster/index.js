@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const { handler, resolveCaller } = require('../_shared/caller');
 const { cosmos, collPath } = require('../_shared/cosmos');
-const { domainAllowed, deriveAccessCore, reportingTree: reportingTreeOf, offboardingInTree, seesAllOn, monthDay, skillCatalog } = require('../_shared/access-rules');
+const { domainAllowed, deriveAccessCore, reportingTree: reportingTreeOf, offboardingInTree, seesAllOn, monthDay, skillCatalog, timeoffTypeList } = require('../_shared/access-rules');
 const { broadcast } = require('../_shared/push');
 const blobs = require('../_shared/blobs');
 
@@ -90,7 +90,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
   const { identity, me } = c;
   const allEmployees = c.employees;
   const sup = c.support || {};
-  const ref = { offices: sup.offices || [], departments: sup.departments || [], titles: sup.titles || [], managers: sup.managers || [], users: sup.users || [], offboarding: sup.offboarding || [], weekStart: Number.isFinite(sup.weekStart) ? sup.weekStart : 1, refLinks: sup.refLinks || [], skills: skillCatalog(sup), appAccess: sup.appAccess || {}, flags: sup.flags || {}, approvers: { timeoffFinal: '', offboarding: [], offer: [], ...(sup.approvers || {}) } };
+  const ref = { offices: sup.offices || [], departments: sup.departments || [], titles: sup.titles || [], managers: sup.managers || [], users: sup.users || [], offboarding: sup.offboarding || [], weekStart: Number.isFinite(sup.weekStart) ? sup.weekStart : 1, refLinks: sup.refLinks || [], skills: skillCatalog(sup), timeoffTypes: timeoffTypeList(sup), appAccess: sup.appAccess || {}, flags: sup.flags || {}, approvers: { timeoffFinal: '', offboarding: [], offer: [], ...(sup.approvers || {}) } };
   const { flags, caps, seeAll } = c.access;
   const access = {
     viewAll: caps.viewAll, viewTeam: caps.viewTeam, seeAll: seeAll.on,

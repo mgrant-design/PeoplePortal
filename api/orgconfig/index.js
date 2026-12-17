@@ -12,10 +12,10 @@ const { currentStep, whoFor } = require('../_shared/approval-flow');
 const { writeNotice } = require('../_shared/notices');
 const { broadcast } = require('../_shared/push');
 const { describeApproval, KIND_LABEL } = require('../_shared/approvals-text');
-const { FEATURE_DEFAULTS, isActive, offboardingInTree, seesAllOn, skillCatalog, DEFAULT_SKILLS, APP_IDS, APP_REGISTRY, ROLE_IDS } = require('../_shared/access-rules');
+const { FEATURE_DEFAULTS, isActive, offboardingInTree, seesAllOn, skillCatalog, DEFAULT_SKILLS, timeoffTypeList, DEFAULT_TIMEOFF_TYPES, APP_IDS, APP_REGISTRY, ROLE_IDS } = require('../_shared/access-rules');
 
 // permission grants are saved through api/accesscontrol only
-const SECTIONS = ['offices', 'departments', 'titles', 'managers', 'offboarding', 'refLinks', 'skills'];
+const SECTIONS = ['offices', 'departments', 'titles', 'managers', 'offboarding', 'refLinks', 'skills', 'timeoffTypes'];
 const WEEK_STARTS = [0, 1, 2];
 const APP = collPath('appState');
 const NO_APPROVERS = { timeoffFinal: '', offboarding: [], offer: [], uniform: '' };
@@ -83,6 +83,15 @@ function cleanSkills(v) {
   return out;
 }
 
+/* timeoffTypes: [{ id, name }], at least one, with every name different */
+function cleanTimeoffTypes(v) {
+  if (!Array.isArray(v) || !v.length || v.length > 40) throw new HttpError(400, 'Keep at least one kind of time off');
+  const out = v.map(x => ({ id: String((x && x.id) || '').trim().slice(0, 40), name: String((x && x.name) || '').trim().slice(0, 40) }));
+  if (out.some(x => !x.id || !x.name)) throw new HttpError(400, 'Each kind of time off needs a name');
+  if (new Set(out.map(x => x.name.toLowerCase())).size !== out.length) throw new HttpError(400, 'Two kinds of time off cannot share a name');
+  return out;
+}
+
 /* appAccess: who may open each app and report (access-rules.js lists them).
    Sent as { apps: { id: { on, roles, people: [email] } }, seeEverything: [email] }; saved with who added each named
    person and when. An item left as the default is not saved at all. */
@@ -146,6 +155,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       weekStart: Number.isFinite(s.weekStart) ? s.weekStart : 1,
       refLinks: s.refLinks || [],
       skills: skillCatalog(s),
+      timeoffTypes: timeoffTypeList(s),
       appAccess: s.appAccess || {},
       flags: s.flags || {},
       approvers: { ...NO_APPROVERS, ...(s.approvers || {}) },
@@ -163,6 +173,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can change who may open apps and reports');
     input.value = cleanAppAccess(input.value, c.employees, c.support && c.support.appAccess, c.identity.email);
   }
+  if (input.section === 'timeoffTypes') input.value = cleanTimeoffTypes(input.value);
   if (isSkills) {
     if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can change the skills list');
     input.value = cleanSkills(input.value);
@@ -192,6 +203,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       : isApprovers ? { ...NO_APPROVERS, ...(v && typeof v === 'object' ? v : {}) }
       : isAppAccess ? plainAppAccess(v)
       : isSkills ? (Array.isArray(v) ? v : DEFAULT_SKILLS)   // never saved yet reads as the standing list
+      : input.section === 'timeoffTypes' ? (Array.isArray(v) ? v : DEFAULT_TIMEOFF_TYPES)
       : (Array.isArray(v) ? v : []));
     const stored = raw ? raw[input.section] : undefined;
     if (JSON.stringify(norm(stored)) !== JSON.stringify(norm(input.previous))) throw new HttpError(409, 'Someone else just saved. Reload and try again.');

@@ -129,7 +129,7 @@ function MessageComposer({ me, access, onSend, onCancel }) {
 }
 
 const NOTIF_TABS = ['Inbox', 'Sent', 'To Do', 'History'];
-const SENT_GROUP = { swapOffer: 'Shifts You Offered', swapAccept: 'Shifts You Asked For', timeoff: 'Time Off', schedEdit: 'Schedule Changes', uniform: 'Uniform Orders', offboarding: 'Offboarding Notices', offer: 'Job Offers' };
+const SENT_GROUP = { swapOffer: 'Coverage Requests', swapAccept: 'Shifts You Asked For', timeoff: 'Time Off', schedEdit: 'Schedule Changes', uniform: 'Uniform Orders', offboarding: 'Offboarding Notices', offer: 'Job Offers' };
 
 /* "Dec 15" today's year, "Dec 15, 2025" otherwise; "" when there's no time */
 function noticeDay(iso) {
@@ -151,28 +151,36 @@ function sentRows(mine) {
     const p = r.payload || {}; const s = p.shift || p;
     const step = approvalStep(r);
     const who = step >= 0 ? r.steps[step].who.join(',') : '';
-    const key = r.kind === 'swapOffer' ? ['swapOffer', s.office, s.start, s.end, r.status, r.effect || '', who].join('|') : r.id;
+    const key = r.kind === 'swapOffer' ? ['swapOffer', s.office, s.start, s.end, r.status, r.stage || '', r.effect || '', who].join('|') : r.id;
     if (!byKey.has(key)) { const row = { key, kind: r.kind, records: [] }; byKey.set(key, row); rows.push(row); }
     byKey.get(key).records.push(r);
   });
   rows.forEach(row => row.records.sort((a, b) => String(((a.payload || {}).shift || a.payload || {}).date || '').localeCompare(String(((b.payload || {}).shift || b.payload || {}).date || ''))));
   return rows;
 }
+/* a coverage request stays in Sent until a coworker's claim is approved or it is taken back */
+const stillActive = (r) => r.status === 'pending' || (r.kind === 'swapOffer' && r.status === 'approved' && (r.stage === 'open' || r.stage === 'claimed'));
 /* where a sent request stands, as data: "Keith Vibert, your manager · no answer yet", "Approved", "Denied" */
 function sentStatus(r) {
   if (r.status === 'approved' && r.effect === 'failed') return 'Approved · not applied';
+  if (r.kind === 'swapOffer' && r.status === 'approved' && r.stage === 'open') return 'Approved · open for coworkers';
+  if (r.kind === 'swapOffer' && r.status === 'approved' && r.stage === 'claimed') return `Claimed by ${r.claimedName || 'a coworker'} · waiting for approval`;
+  if (r.kind === 'swapOffer' && r.status === 'approved' && r.stage === 'covered') return `Covered by ${r.claimedName || 'a coworker'}`;
   if (r.status === 'approved') return 'Approved' + (r.kind === 'timeoff' && r.paid === false ? ' · unpaid' : '');
   if (r.status === 'denied') return 'Denied';
   if (r.status === 'cancelled') return 'Cancelled';
-  const step = approvalStep(r);
-  if (step < 0) return '';
-  const st = r.steps[step];
-  const names = st.who.map(approverName).join(' or ');
-  return `${names}${st.source === 'manager' ? ', your manager' : ''} · no answer yet`;
+  // however many steps it goes through, the person who asked sees one approval
+  return approvalStep(r) < 0 ? '' : 'Waiting for approval';
 }
 
-function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, onMarkRead, onDelete, onRestore, onOpenDeepLink }) {
-  const [tab, setTab] = useState('Inbox');
+function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, onMarkRead, onDelete, onRestore, onOpenDeepLink, openTo }) {
+  /* openTo: { tab, shiftIds } opens on that tab and brings that request into view */
+  const [tab, setTab] = useState((openTo && !openTo.delay && openTo.tab) || 'Inbox');
+  useEffect(() => {   // opened from a link: land on Inbox as usual, then move to the tab asked for
+    if (!openTo || !openTo.delay) return;
+    const t = setTimeout(() => setTab(openTo.tab), openTo.delay);
+    return () => clearTimeout(t);
+  }, []);
   const [composing, setComposing] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sndChoice, setSndChoice] = useState(() => (window.PDSound ? window.PDSound.getChoice(me.id) : 1));
@@ -194,8 +202,10 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
     .then((res) => { reloadApprovals(); flash && flash(decision === 'deny' ? 'Request denied.' : (res && res.record && res.record.effect === 'failed') ? 'Approved, but nothing was changed — the schedule changed after the request was sent. It needs to be sent again.' : 'Approved.'); })
     .catch(e => { reloadApprovals(); flash && flash('Couldn’t save the decision (' + ((e && e.message) || 'error') + ')'); });
   // takes back every request in a sent row (a batch of offered shifts is one row)
-  const cancelSent = (row) => Promise.allSettled(row.records.filter(r => r.status === 'pending').map(r => cancelApproval(r.id)))
-    .then(res => { reloadApprovals(); const bad = res.filter(x => x.status === 'rejected'); flash && flash(bad.length ? 'Couldn’t cancel (' + ((bad[0].reason && bad[0].reason.message) || 'error') + ')' : 'Request cancelled.'); });
+  const cancelSent = (row) => Promise.allSettled(row.records.filter(r => r.status === 'pending' || r.stage === 'open').map(r => r.status === 'pending' ? cancelApproval(r.id) : schedAction({ action: 'retract', office: (r.payload || {}).office, weekKey: (r.payload || {}).weekKey, shiftId: (r.payload || {}).shiftId })))
+    .then(res => { reloadApprovals(); const bad = res.filter(x => x.status === 'rejected'); flash && flash(bad.length ? 'Couldn’t cancel (' + ((bad[0].reason && bad[0].reason.message) || 'error') + ')' : 'Request cancelled.');
+      // opened from a link on the schedule to deal with this one request: once it's cancelled, close
+      if (!bad.length && openTo && openTo.shiftIds && onClose) onClose(); });
   const pendingIds = new Set(appr.toApprove.map(r => r.id));
   // approvals waiting here show as their rows, so their notices stay out of To Do
   const aboutApproval = (n) => !!(n.deepLink && n.deepLink.approvalId);
@@ -211,7 +221,7 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
   const sent = sentRows(appr.mine);
   const counts = {
     'Inbox': inbox.filter(n => !n.read && catOf(n) !== 'social').length,
-    'Sent': sent.filter(row => row.records[0].status === 'pending').length,
+    'Sent': sent.filter(row => stillActive(row.records[0])).length,
     'To Do': appr.toApprove.length + offerNotices.length + otherToDo.length,
     'History': 0,
   };
@@ -232,8 +242,8 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
   const dot = (on) => <div style={{ width: 8, flex: 'none' }}>{on && <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--accent)' }} />}</div>;
   const lines = (main, subs) => (
     <div style={{ flex: 1, minWidth: 0 }}>
-      <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{main}</div>
-      {subs.filter(Boolean).map((t, i) => <div key={i} style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t}</div>)}
+      <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--ink)' }}>{main}</div>
+      {subs.filter(Boolean).map((t, i) => <div key={i} style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2 }}>{t}</div>)}
     </div>
   );
   const fromLine = (n) => { const f = String(n.fromEmail || '').toLowerCase(); return f && f !== myEmail ? (n.fromName || n.fromEmail) : ''; };
@@ -287,9 +297,10 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
       sub = [d0.when, d0.detail].filter(Boolean).join(' · ');
     }
     const note = (first.steps || []).map(x => x.note).filter(Boolean).pop();
-    const pending = first.status === 'pending';
+    const pending = first.status === 'pending' || first.stage === 'open';   // Cancel: not once a coworker has claimed it
     return (
-      <div key={row.key} style={rowStyle(i, false, false)}>
+      <div key={row.key} style={rowStyle(i, false, false)} className={openTo && openTo.shiftIds && row.records.some(r => { const p = r.payload || {}; return openTo.shiftIds.includes(p.shiftId) || (p.coverShiftIds || []).some(id => openTo.shiftIds.includes(id)) || (r.kind === 'timeoff' && openTo.date && p.start <= openTo.date && openTo.date <= (p.end || p.start)); }) ? 'sent-focus' : undefined}
+        ref={el => { if (el && el.classList.contains('sent-focus') && !el.dataset.shown) { el.dataset.shown = '1'; setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 450); } }}>
         {dot(false)}
         {lines(main, [sub, sentStatus(first), note ? `“${note}”` : ''])}
         {pending && typeof cancelApproval === 'function' && <button onClick={() => cancelSent(row)} className="btn btn-ghost" style={pill()}>Cancel</button>}
@@ -300,8 +311,8 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
 
   // Sent: requests still waiting on someone, one group per kind; finished ones go to History
   const groupByKind = (rows) => { const out = []; rows.forEach(row => { let g = out.find(x => x.kind === row.kind); if (!g) { g = { kind: row.kind, rows: [] }; out.push(g); } g.rows.push(row); }); return out; };
-  const sentGroups = groupByKind(sent.filter(row => row.records[0].status === 'pending'));
-  const finishedGroups = groupByKind(sent.filter(row => row.records[0].status !== 'pending'));
+  const sentGroups = groupByKind(sent.filter(row => stillActive(row.records[0])));
+  const finishedGroups = groupByKind(sent.filter(row => !stillActive(row.records[0])));
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 85, background: 'oklch(0.3 0.03 250 / 0.4)', display: 'flex', justifyContent: 'flex-end' }}>
@@ -327,7 +338,7 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
           {NOTIF_TABS.map(t => {
             const on = t === tab; const c = counts[t];
             return (
-              <button key={t} role="tab" aria-selected={on} onClick={() => setTab(t)} style={{ flex: 1, height: 34, border: 'none', borderRadius: 'var(--r-md)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 13, fontWeight: on ? 700 : 600, cursor: 'pointer', background: on ? 'var(--accent)' : 'transparent', color: on ? 'var(--on-accent)' : 'var(--ink-2)' }}>
+              <button key={t} role="tab" aria-selected={on} onClick={() => setTab(t)} style={{ transition: 'background .2s ease, color .2s ease', flex: 1, height: 34, border: 'none', borderRadius: 'var(--r-md)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 13, fontWeight: on ? 700 : 600, cursor: 'pointer', background: on ? 'var(--accent)' : 'transparent', color: on ? 'var(--on-accent)' : 'var(--ink-2)' }}>
                 {t}
                 {c > 0 && <span style={{ minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, boxSizing: 'border-box', display: 'inline-grid', placeItems: 'center', fontSize: 11, fontWeight: 700, background: on ? 'var(--on-accent)' : 'var(--accent-softer)', color: on ? 'var(--accent-strong)' : 'var(--accent-strong)' }}>{c}</span>}
               </button>

@@ -168,7 +168,7 @@ function ApproversEditor({ canEdit }) {
     <div>
       {canEdit && !people.length && <div className="card" style={{ padding: '11px 15px', marginBottom: 'var(--gap)', fontSize: 12.5, color: 'var(--ink-2)' }}>The roster hasn’t loaded, so there’s nobody to pick yet. Reload the page.</div>}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <ApRow first title="Time off — final approval" note="After the person's manager approves, the request comes here.">{single('timeoffFinal', 'Choose a person…')}</ApRow>
+        <ApRow first title="Time off — balance check" note="Every time off request comes here first, to confirm the balance and mark it paid or unpaid. Then it goes to the person's manager.">{single('timeoffFinal', 'Choose a person…')}</ApRow>
         <ApRow title="Offboarding notices" note="Any one person on this list approves or denies.">
           {value.offboarding.map(em => chip(em, () => save({ ...value, offboarding: value.offboarding.filter(x => x !== em) })))}
           {canEdit && <ApPicker people={people} disabled={saving} placeholder={value.offboarding.length ? 'Add another person…' : 'Choose a person…'} exclude={value.offboarding} onPick={em => save({ ...value, offboarding: [...value.offboarding, em] })} />}
@@ -250,7 +250,7 @@ function ReportingLinesEditor({ canEdit }) {
 function OrgEditor({ access }) {
   const canEdit = access.caps.manageUsers || access.caps.viewAll;
   const [tab, setTab] = useState('Departments');
-  const TABS = ['Departments', 'Titles', 'Managers', 'Approvers', 'Skills', 'Reporting lines'];
+  const TABS = ['Departments', 'Titles', 'Managers', 'Time Off Types', 'Approvers', 'Skills', 'Reporting lines'];
 
   return (
     <div className="fade-in">
@@ -267,6 +267,12 @@ function OrgEditor({ access }) {
       {tab === 'Managers' && <ManagersEditor canEdit={canEdit} />}
       {tab === 'Approvers' && <ApproversEditor canEdit={!!access.flags.isAdmin} />}
       {tab === 'Reporting lines' && <ReportingLinesEditor canEdit={canEdit} />}
+      {tab === 'Time Off Types' && (
+        <div>
+          <p style={{ fontSize: 13.5, color: 'var(--ink-2)', margin: '0 0 var(--gap)', maxWidth: 640 }}>The kinds of time off a person can choose when they request time off. Renaming or removing one does not change requests already sent.</p>
+          <NameListEditor section="timeoffTypes" singular="type" canEdit={canEdit} />
+        </div>
+      )}
       {tab === 'Skills' && (
         <div>
           <p style={{ fontSize: 13.5, color: 'var(--ink-2)', margin: '0 0 var(--gap)', maxWidth: 640 }}>The skills a manager can mark on a person’s Skills tab. A shift someone offers for a swap goes only to people who hold every skill that person holds. Only an administrator changes this list.</p>

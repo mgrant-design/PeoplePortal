@@ -7,7 +7,7 @@ const { isActive } = require('./access-rules');
 /* 'manager' = the submitter's manager; 'setting:x' = the approvers.x setting (any one
    person on it decides) */
 const FLOWS = {
-  timeoff:     ['manager', 'setting:timeoffFinal'],
+  timeoff:     ['setting:timeoffFinal', 'manager'],   // the balance check (paid or unpaid) first, then the manager
   offboarding: ['setting:offboarding'],
   schedEdit:   ['manager'],
   swapOffer:   ['manager'],
@@ -59,7 +59,13 @@ const PAYLOADS = {
     if (p.end < p.start) throw new HttpError(400, 'The end date is before the start date');
     const hours = Number(p.hours);
     if (!Number.isFinite(hours) || hours <= 0 || hours > 2000) throw new HttpError(400, 'Hours must be a number above 0');
-    return { start: p.start, end: p.end, hours, type: String(p.type || '').slice(0, 40), reason: String(p.reason || '').slice(0, 1000) };
+    const perDay = Number(p.hoursPerDay);
+    // the shifts to offer to coworkers once the time off is approved; SUBMIT_CHECKS.timeoff checks they are the sender's
+    const coverShifts = (Array.isArray(p.coverShifts) ? p.coverShifts : []).slice(0, 60)
+      .map(x => ({ office: String((x || {}).office || '').slice(0, 60), weekKey: String((x || {}).weekKey || ''), shiftId: String((x || {}).shiftId || '').slice(0, 80) }))
+      .filter(x => x.office && ISO_DAY.test(x.weekKey) && x.shiftId);
+    return { start: p.start, end: p.end, hours, ...(Number.isFinite(perDay) && perDay > 0 && perDay <= 24 ? { hoursPerDay: perDay } : {}),
+      type: String(p.type || '').slice(0, 40), reason: String(p.reason || '').slice(0, 1000), ...(coverShifts.length ? { coverShifts } : {}) };
   },
   /* same field names as the imported roster-support.offboarding records; the person's
      details come from the roster, not the request */
@@ -79,7 +85,7 @@ const PAYLOADS = {
 };
 
 /* the options a step's approval must choose between, by kind: [step index, options] */
-const STEP_OPTIONS = { timeoff: [1, ['paid', 'unpaid']] };
+const STEP_OPTIONS = { timeoff: [0, ['paid', 'unpaid']] };
 const stepOptions = (kind, i) => (STEP_OPTIONS[kind] && STEP_OPTIONS[kind][0] === i ? STEP_OPTIONS[kind][1].slice() : null);
 
 const currentStep = (record) => record.steps.findIndex(s => s.status === 'pending');
