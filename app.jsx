@@ -515,6 +515,7 @@ function Portal({ me, access, realAccess, viewOverride, setViewOverride, viewPer
     if (VIEW_FLAG[view] && !flagOn(VIEW_FLAG[view])) return <ComingSoon label={(NAV.find(n => n.id === VIEW_FLAG[view]) || {}).label || 'This feature'} />;
     // Riley settings is admin-only; Applicants needs the recruiting capability; Onboarding its own.
     // a person the admin named for this page gets it even where their role would not
+    if (view === 'onboarding' && !access.caps.onboardStatus && appRule(view) !== true && onboardingLink(linkPage)) return <div className="card fade-in" style={{ padding: 'clamp(28px,5vw,44px)', textAlign: 'center' }}><Icon name="lock" style={{ width: 28, height: 28, color: 'var(--ink-3)' }} /><h3 style={{ fontSize: 17, marginTop: 8 }}>No Access</h3></div>;
     let view2 = appRule(view) === true ? view : (!access.flags.isAdmin && view === 'rileysettings') ? 'dashboard'
       : (!access.caps.manageUsers && view === 'outbox') ? 'dashboard'
       : (!access.caps.recruiting && view === 'applicants') ? 'dashboard'

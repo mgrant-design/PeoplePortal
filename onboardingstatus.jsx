@@ -142,6 +142,82 @@ function ObCheckOff({ run, item, onClose, onSaved, flash }) {
   );
 }
 
+const OB_STATES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming', PR: 'Puerto Rico' };
+
+/* View: the welcome email, the welcome text, or the Chat card, as the hire or the team got it */
+function ObView({ run, what, onClose }) {
+  useEffect(() => { const h = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
+  const e = run.email || {}; const t = run.text || {};
+  let title = '', body = null;
+  if (what === 'email') {
+    title = e.view.subject;
+    body = <iframe title="Welcome Email" srcDoc={e.view.html} sandbox="" style={{ width: '100%', height: '70vh', border: 'none', borderRadius: 12, background: '#e8eef4' }} />;
+  } else if (what === 'text') {
+    title = 'Welcome Text';
+    body = <div style={{ background: 'var(--surface-2)', borderRadius: 18, padding: '14px 16px', fontSize: 15, lineHeight: 1.45, whiteSpace: 'pre-wrap', color: 'var(--ink)' }}>{t.body}</div>;
+  } else {
+    title = 'Team Recap in Google Chat';
+    body = <ObCardPreview run={run} />;
+  }
+  return ReactDOM.createPortal((
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <div role="dialog" aria-modal="true" aria-label={title} onClick={ev => ev.stopPropagation()} className="card" style={{ width: what === 'email' ? 'min(680px,100%)' : 'min(560px,100%)', maxHeight: '92vh', overflowY: 'auto', padding: 18 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+          <h3 style={{ flex: 1, fontSize: 17, margin: 0 }}>{title}</h3>
+          <button onClick={onClose} aria-label="Close" className="btn btn-quiet" style={{ padding: 6 }}><Icon name="x" style={{ width: 16, height: 16 }} /></button>
+        </div>
+        {body}
+      </div>
+    </div>
+  ), document.body);
+}
+
+/* the Chat card as Google Chat draws it (mockup board "Chat Card"), from the same steps */
+function ObCardPreview({ run }) {
+  const steps = OB().stepsFor(run).filter(s => s.key !== 'chat');
+  const done = steps.filter(s => s.state === 'done').length;
+  const current = OB().currentStep(steps);
+  const dayOf = (iso) => { const d = new Date(String(iso || '') + 'T12:00:00Z'); return isNaN(d) ? '—' : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }); };
+  const font = { fontFamily: 'Roboto, Arial, sans-serif', color: '#1f1f1f' };
+  return (
+    <div style={{ ...font, background: '#fff', padding: '4px 0' }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+        <div style={{ width: 32, height: 32, borderRadius: '50%', background: '#1f6594', color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 15 }}>P</div>
+        <div style={{ fontSize: 14 }}><span style={{ fontWeight: 500 }}>People Portal</span> <span style={{ fontSize: 11, fontWeight: 500, color: '#444746', border: '1px solid #c4c7c5', borderRadius: 4, padding: '0 4px', marginLeft: 4 }}>App</span> <span style={{ fontSize: 12, color: '#444746', marginLeft: 6 }}>{OB().time(run.chat && run.chat.at)}</span></div>
+      </div>
+      <div style={{ margin: '10px 0 0 42px', border: '1px solid #dadce0', borderRadius: 12, overflow: 'hidden' }}>
+        <div style={{ height: 14, background: 'repeating-linear-gradient(135deg,#2e7bb0 0 10px,#3a88bd 10px 20px)' }} />
+        <div style={{ padding: '12px 16px 10px' }}>
+          <div style={{ fontSize: 16, fontWeight: 500 }}>{run.name}</div>
+          <div style={{ fontSize: 14, color: '#444746', marginTop: 2 }}>{[run.role, run.office].filter(Boolean).join(' · ')}</div>
+        </div>
+        <div style={{ borderTop: '1px solid #e3e3e3', padding: '10px 16px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+          <div><div style={{ fontSize: 12, color: '#444746' }}>Manager</div><div style={{ fontSize: 14, fontWeight: 700, marginTop: 2 }}>{run.manager || '—'}</div></div>
+          <div><div style={{ fontSize: 12, color: '#444746' }}>Starts</div><div style={{ fontSize: 14, fontWeight: 700, marginTop: 2 }}>{dayOf(run.start)}</div></div>
+        </div>
+        <div style={{ borderTop: '1px solid #e3e3e3', padding: '10px 16px 4px' }}>
+          <div style={{ fontSize: 14, fontWeight: 500 }}>Progress · {done} of {steps.length} Done</div>
+          <div style={{ height: 8, borderRadius: 999, background: '#e9edf2', overflow: 'hidden', margin: '8px 0 6px' }}><div style={{ height: '100%', width: Math.round(done / steps.length * 100) + '%', background: '#2e8a57', borderRadius: 999 }} /></div>
+          {steps.map(s => {
+            const err = s.state === 'error'; const cur = current && current.key === s.key && !err;
+            const mark = s.state === 'done' ? { bg: '#2e8a57', border: 'none', t: '✓' } : err ? { bg: '#9c2e1a', border: 'none', t: '×' } : { bg: '#fff', border: '3px solid #2e7bb0', t: '' };
+            return (
+              <div key={s.key} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '5px 0' }}>
+                <span style={{ flex: 'none', width: 24, height: 24, borderRadius: '50%', boxSizing: 'border-box', display: 'grid', placeItems: 'center', background: mark.bg, border: mark.border, color: '#fff', fontSize: 13, fontWeight: 800 }}>{mark.t}</span>
+                <div style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 700, color: err ? '#9c2e1a' : cur ? '#1f6594' : '#1f1f1f' }}>{s.label}</div>
+                <div style={{ flex: 'none', fontSize: 12, color: err ? '#9c2e1a' : cur ? '#1f6594' : '#444746', textAlign: 'right' }}>{s.card}</div>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ borderTop: '1px solid #e3e3e3', padding: '10px 16px 12px', display: 'flex', justifyContent: 'center' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', height: 40, padding: '0 24px', borderRadius: 999, background: '#2e7bb0', color: '#fff', fontWeight: 500, fontSize: 14 }}>Open in People Portal</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* the NPI registry's answer next to the staff record */
 function ObNpi({ run, canCheck, onClose, onSaved, flash }) {
   const n = run.npi || {};
@@ -156,11 +232,11 @@ function ObNpi({ run, canCheck, onClose, onSaved, flash }) {
   const reg = n.registry || {};
   const ours = n.ours || {};
   const diff = new Set((n.diffs || []).map(d => d.field));
-  const stateName = (v) => v;
+  const stateName = (v) => String(v || '').split(/,\s*/).map(c => OB_STATES[c] || c).join(', ');
   const rows = [
     ['Name', `${ours.first || run.first || ''} ${ours.last || run.last || ''}`.trim(), [reg.first, reg.middle && reg.middle[0] + '.', reg.last].filter(Boolean).join(' ')],
     ['Type', ours.type || '', reg.type || ''],
-    ['License State', stateName(ours.state || ''), (reg.states || []).join(', ')],
+    ['License State', stateName(ours.state || ''), stateName((reg.states || []).join(', '))],
     ['Status', '—', reg.status || (n.status === 'mismatch' && !n.registry ? 'Not Found' : '')],
   ];
   const cols = { display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 8, padding: '10px 14px' };
@@ -216,7 +292,10 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
       .catch(e => { setRetrying(false); flash && flash('Couldn’t try again (' + ((e && e.message) || 'error') + ')'); });
   };
   const sub = [run.role, run.office, run.start && 'Starts ' + obDay(run.start), run.manager && 'Manager: ' + run.manager].filter(Boolean).join(' · ');
+  const [viewing, setViewing] = useState('');
+  const canView = (k) => (k === 'email' && run.email && run.email.view) || (k === 'text' && run.text && run.text.body) || (k === 'chat' && run.chat && (run.chat.outcome === 'posted' || run.chat.outcome === 'test'));
   const action = (s) => {
+    if (canView(s.key)) return <> · <a href="#" onClick={e => { e.preventDefault(); setViewing(s.key); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>View</a></>;
     if (s.key === 'npi' && (s.state !== 'done' || canCheck)) return <> · <a href="#" onClick={e => { e.preventDefault(); setNpiOpen(true); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>{s.state === 'flag' ? 'Review' : canCheck ? 'Check Again' : 'View'}</a></>;
     return null;
   };
@@ -224,7 +303,7 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
     <div className="card" style={{ padding: 0, overflow: 'hidden', borderRadius: 26 }}>
       <div style={{ height: 72, ...OB_STRIPE }} />
       <div style={{ padding: '0 clamp(18px,3vw,28px) 26px' }}>
-        <div style={{ marginTop: -36, position: 'relative', width: 'fit-content', borderRadius: 26, boxShadow: '0 8px 24px rgba(0,0,0,.1)' }}><PhotoAvatar emp={{ id: run.empId, name: run.name }} size={72} /></div>
+        <div style={{ marginTop: -36, position: 'relative', width: 'fit-content', borderRadius: 26, boxShadow: '0 8px 24px rgba(0,0,0,.1)' }}><PhotoAvatar emp={{ id: run.empId, name: run.name }} size={72} style={{ borderRadius: 26 }} /></div>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '12px 18px', marginTop: 12 }}>
           <div style={{ flex: 1, minWidth: 220 }}>
             <h2 style={{ margin: 0, fontSize: 26, lineHeight: 1.15 }}>{run.name}</h2>
@@ -278,6 +357,7 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
         </div>
       </div>
       {checking && <ObCheckOff run={run} item={checking} onClose={() => setChecking(null)} onSaved={(next) => saved(next, checking.label + ' marked done.')} flash={flash} />}
+      {viewing && <ObView run={run} what={viewing} onClose={() => setViewing('')} />}
       {npiOpen && <ObNpi run={run} canCheck={canCheck} onClose={() => setNpiOpen(false)} onSaved={(next, reviewed) => (reviewed ? saved(next, 'NPI marked reviewed.') : onChanged(next))} flash={flash} />}
     </div>
   );
