@@ -46,9 +46,9 @@ const SIGNED_STATUSES = ['Terminated', 'Suspended'];
 const foldNameClient = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 const ADMIN_FIELDS = [
-  { k: 'jobTitle', label: 'Job title' },
-  { k: 'department', label: 'Department' },
-  { k: 'location', label: 'Office / location' },
+  { k: 'jobTitle', label: 'Job title', pick: 'jobTitle' },
+  { k: 'department', label: 'Department', pick: 'department' },
+  { k: 'location', label: 'Office / location', pick: 'location' },
   { k: 'managerEmail', label: 'Manager', person: true },
   { k: 'workEmail', label: 'Work email' },
   { k: 'mobile', label: 'Mobile phone' },
@@ -77,6 +77,29 @@ function ManagerSelect({ value, selfId, style, onChange }) {
       <option value="">No manager</option>
       {v && !known && <option value={v}>{v} (not an active person on the roster)</option>}
       {people.map(e => <option key={e.id} value={e.workEmail.toLowerCase()}>{e.name}{e.jobTitle ? ' — ' + e.jobTitle : ''}</option>)}
+    </select>
+  );
+}
+
+/* A drop-down of the values already in use on the roster (departments, job titles, offices),
+   so the same thing is always spelled the same way. The person's current value is always
+   offered, and 'Other…' lets an admin type one that isn't listed yet. */
+function ListSelect({ field, value, style, onChange }) {
+  const options = useMemo(() => {
+    const key = field === 'location' ? e => e.location || e.loc : e => e[field];
+    const set = new Set();
+    (typeof EMPLOYEES === 'undefined' ? [] : EMPLOYEES).forEach(e => { const v = String(key(e) || '').trim(); if (v && v !== 'Unassigned') set.add(v); });
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [field]);
+  const [typing, setTyping] = useState(false);
+  const v = value || '';
+  if (typing) return <input autoFocus value={v} placeholder="Type it, then click away" onChange={e => onChange(e.target.value)} onBlur={() => setTyping(false)} style={style} />;
+  return (
+    <select value={v} onChange={e => { if (e.target.value === '__other') { onChange(''); setTyping(true); } else onChange(e.target.value); }} style={{ ...style, appearance: 'auto' }}>
+      <option value="">— none —</option>
+      {v && !options.includes(v) && <option value={v}>{v}</option>}
+      {options.map(o => <option key={o} value={o}>{o}</option>)}
+      <option value="__other">Other… (type a new one)</option>
     </select>
   );
 }
@@ -185,6 +208,8 @@ function EditRecordModal({ emp, fields, title, me, onSaved, onClose }) {
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 5 }}>{f.label}</div>
               {f.person
                 ? <ManagerSelect value={form[f.k]} selfId={emp.id} style={inp} onChange={v => set(f.k, v)} />
+                : f.pick
+                ? <ListSelect field={f.pick} value={form[f.k]} style={inp} onChange={v => set(f.k, v)} />
                 : f.options
                 ? <select value={form[f.k]} onChange={e => set(f.k, e.target.value)} style={{ ...inp, appearance: 'auto' }}>{f.options.map(o => <option key={o}>{o}</option>)}</select>
                 : <input type={f.date ? 'date' : 'text'} value={form[f.k]} onChange={e => set(f.k, e.target.value)} style={inp} />}
@@ -300,8 +325,8 @@ function AddEmployeeModal({ offices, preset, onCreated, onClose }) {
               {(offices || []).map(o => <option key={o}>{o}</option>)}
             </select>
           </label>
-          <label><div style={lbl}>Department</div><input value={f.department} onChange={e => set('department', e.target.value)} style={inp} /></label>
-          <label><div style={lbl}>Job title</div><input value={f.jobTitle} onChange={e => set('jobTitle', e.target.value)} style={inp} /></label>
+          <label><div style={lbl}>Department</div><ListSelect field="department" value={f.department} style={inp} onChange={v => set('department', v)} /></label>
+          <label><div style={lbl}>Job title</div><ListSelect field="jobTitle" value={f.jobTitle} style={inp} onChange={v => set('jobTitle', v)} /></label>
           <label><div style={lbl}>Employment type</div>
             <select value={f.employmentType} onChange={e => set('employmentType', e.target.value)} style={{ ...inp, appearance: 'auto' }}>
               {['Full-time', 'Part-time', 'Per diem'].map(t => <option key={t}>{t}</option>)}
