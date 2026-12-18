@@ -7,6 +7,9 @@
 
    Every step does something real or waits on a person:
      welcome email and text  through outbound (Test mode sends them to the test inbox and phones)
+     welcome call            Riley, through outbound: calling hours when live, the test phones
+                             right away in Test mode; how the call went comes back from
+                             api/retellwebhook (callResult)
      NPI check               the public NPI registry (providers only)
      accounts                a checklist IT/HR checks off; each check saves who and when
      Chat card               posted through the Chat app; each change replaces the last card */
@@ -19,6 +22,7 @@ const card = require('./onboardingcard');
 const workspace = require('./workspace');
 const rules = require('./onboarding-rules');
 const { normLoc } = require('./access-rules');
+const retell = require('./retell');
 
 const APP = db.collPath('appState');
 const TYPE = 'onboarding-run';
@@ -79,6 +83,39 @@ async function sendWelcomeText(run) {
   if (r.sent) return { outcome: 'sent', to: run.mobile, at, body: text };
   if (/not signed up/.test(r.reason || '')) return { outcome: 'skipped', at };
   return { outcome: 'failed', reason: r.reason || 'not sent', at };
+}
+
+/* What Riley says on the welcome call: the same details as the welcome email. */
+function callDetails(run, office) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(run.start || '');
+  const day = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)) : null;
+  const fmt = (o) => (day ? day.toLocaleDateString('en-US', { timeZone: 'UTC', ...o }) : '');
+  const phone = String(run.mobile || '').replace(/\D/g, '').slice(-10);
+  return {
+    first_name: run.first || '', last_name: run.last || '',
+    start_weekday: fmt({ weekday: 'long' }), start_date: fmt({ month: 'long', day: 'numeric' }),
+    arrival_time: run.arrival || '', office: run.office || '',
+    office_address: [office.address, office.city, office.state].filter(Boolean).join(', '),
+    parking_note: office.parking || '', manager: run.manager || '',
+    phone_number: phone.length === 10 ? `(${phone.slice(0, 3)}) ${phone.slice(3, 6)}-${phone.slice(6)}` : '',
+    email: run.personalEmail || '',
+  };
+}
+
+async function placeWelcomeCall(run, office) {
+  const at = new Date().toISOString();
+  const r = await outbound.placeCall({ to: run.mobile, name: run.name, vars: callDetails(run, office || { name: run.office }),
+    why: 'Welcome call for ' + run.name, metadata: { runId: run.id }, firstDay: retell.firstDayAt(run.start, run.arrival) });
+  if (r.placed && r.redirected) return { outcome: 'test', to: run.mobile, phones: (r.sentTo || []).length, callIds: r.callIds, at };
+  if (r.placed) return { outcome: 'called', to: run.mobile, callIds: r.callIds, at };
+  if (r.scheduled) return { outcome: 'scheduled', to: run.mobile, for: r.scheduled, at };
+  if (r.skipped) return { outcome: 'skipped', reason: r.reason, at };
+  return { outcome: 'failed', reason: r.reason || 'not placed', at };
+}
+
+/* How a welcome call went, from api/retellwebhook. Keeps the latest call's result. */
+async function callResult(id, result) {
+  return update(id, (r) => ({ ...r, call: { ...(r.call || {}), result } }));
 }
 
 /* The hire's Google Workspace account. On the live site the portal makes it and emails the
@@ -189,8 +226,9 @@ async function startRun(context, { applicant, employee, how, employees, support 
   const text = await sendWelcomeText(run);
   const npiResult = provider ? await checkNpi(run, employee.npi || applicant.npi || offer.npi, office.state || 'NY') : undefined;
   const accounts = await setupAuto(run);
-  await update(id, (r) => ({ ...r, email, text, accounts, ...(npiResult ? { npi: npiResult } : {}) }));
+  const call = await placeWelcomeCall(run, office);
+  await update(id, (r) => ({ ...r, email, text, accounts, call, ...(npiResult ? { npi: npiResult } : {}) }));
   return (await refreshCard(context, id)) || (await getRun(id) || {}).run;
 }
 
-module.exports = { TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, cardFor, setupAuto };
+module.exports = { TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, cardFor, setupAuto, callDetails, callResult };

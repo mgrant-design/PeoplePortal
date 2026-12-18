@@ -8,6 +8,8 @@
                                confirmed (reply_email / new_email), or the one on file.
           callback_at        → Riley calls the new hire again at that time (a scheduled
                                Retell batch call), with the same details as this call.
+          the run          a call the onboarding run placed (metadata.runId) saves how it went
+                           on the run's Welcome Call step: answered, voicemail or no answer.
         Every other event gets 204 and nothing else.
 
    Public, like textsignup: Retell has no Google sign-in. Its signature is checked instead
@@ -21,6 +23,7 @@
 
 const outbound = require('../_shared/outbound');
 const retell = require('../_shared/retell');
+const onboarding = require('../_shared/onboarding');
 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -67,7 +70,7 @@ module.exports = async function (context, req) {
           name: `Riley callback ${known.first_name || ''} ${known.last_name || ''}`.trim(),
           from_number: process.env.RETELL_FROM_NUMBER,
           trigger_timestamp: at,
-          tasks: [{ to_number: call.to_number, override_agent_id: process.env.RETELL_AGENT_ID, retell_llm_dynamic_variables: known }],
+          tasks: [{ to_number: call.to_number, override_agent_id: process.env.RETELL_AGENT_ID, retell_llm_dynamic_variables: known, metadata: call.metadata }],
         });
         done.callback = { scheduled: new Date(at).toISOString() };
       } catch (e) {
@@ -85,6 +88,17 @@ module.exports = async function (context, req) {
         html: `<p>${esc(who)} asked Riley to call back ${esc([said.callback_time, said.callback_date].filter(Boolean).join(' on ') || said.callback_at)}, at ${esc(call.to_number)}. Riley couldn't schedule it, so someone needs to.</p>`,
       });
     }
+  }
+
+  const runId = call.metadata && call.metadata.runId;
+  if (runId) {
+    const a = call.call_analysis || {};
+    const how = a.in_voicemail ? 'voicemail' : /^dial_|no_answer|busy/.test(call.disconnection_reason || '') ? 'no answer' : 'answered';
+    try {
+      await onboarding.callResult(runId, { how, at: new Date(call.end_timestamp || Date.now()).toISOString(), callId: call.call_id });
+      await onboarding.refreshCard(context, runId);
+      done.run = how;
+    } catch (e) { done.run = { error: e.message }; }
   }
 
   context.log('retellwebhook', call.call_id, JSON.stringify(done));

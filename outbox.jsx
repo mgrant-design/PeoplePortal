@@ -1,7 +1,7 @@
 /* outbox.jsx — the Outbox page (administrators): the Test mode switch, the test destinations,
    and every message that was redirected or recorded. Server: /api/outbox. */
 
-const OUTBOX_CHANNELS = { email: ['Email', 'mail'], text: ['Text', 'phone'], chat: ['Chat', 'chat'], notice: ['Notice', 'bell'] };
+const OUTBOX_CHANNELS = { email: ['Email', 'mail'], text: ['Text', 'phone'], call: ['Call', 'phone'], chat: ['Chat', 'chat'], notice: ['Notice', 'bell'] };
 const OUTBOX_REASONS = { 'not configured': 'Service not connected' };
 
 /* an email's HTML as plain text, keeping each link's address so it can still be opened */
