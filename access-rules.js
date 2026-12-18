@@ -282,6 +282,7 @@
     { id: 'reports', label: 'Reports', group: 'Reports', roles: [...MGMT, 'accounting'] },
     { id: 'feedback', label: 'Roadmap', group: 'Management', roles: ['admin', 'hr', 'leadership', 'manager'] },
     { id: 'offices', label: 'Offices', group: 'Settings', roles: ['admin', 'hr'] },
+    { id: 'diredit', label: 'Directory editor', group: 'Management', roles: ['admin', 'hr'] },
     { id: 'organization', label: 'Organization', group: 'Settings', roles: ['admin'] },
     { id: 'security', label: 'Permissions', group: 'Settings', roles: ['admin'] },
     { id: 'modules', label: 'Modules', group: 'Settings', roles: ['admin'] },
