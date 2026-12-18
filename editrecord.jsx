@@ -21,7 +21,7 @@ function deriveEmp(doc) {
   return {
     ...doc,
     loc: typeof normLoc === 'function' ? normLoc(doc.location) : doc.location,
-    name: `${doc.first || ''} ${doc.last || ''}`.trim(),
+    name: typeof pdDisplayName === 'function' ? pdDisplayName(doc) : `${doc.first || ''} ${doc.last || ''}`.trim(),
     emailLower: (doc.workEmail || '').toLowerCase(),
   };
 }

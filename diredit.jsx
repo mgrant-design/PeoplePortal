@@ -58,7 +58,20 @@ function DirectoryEditor({ me, access }) {
     const w = window.innerWidth;
     return w < 1250 ? { termDate: true, termReason: true, startDate: true } : w < 1550 ? { termReason: true } : {};
   });
-  const cols = DE_FIELDS.filter(f => !hidden[f.k]);
+  /* drag a column heading to move it; the order is remembered on this computer */
+  const [order, setOrder] = useState(() => {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem('pd_diredit_cols') || '[]'); } catch (e) {}
+    const keys = DE_FIELDS.map(f => f.k);
+    return [...saved.filter(k => keys.includes(k)), ...keys.filter(k => !saved.includes(k))];
+  });
+  const [dragCol, setDragCol] = useState(null);
+  const moveCol = (from, to) => {
+    if (!from || from === to) return;
+    setOrder(cur => { const n = cur.filter(k => k !== from); n.splice(n.indexOf(to), 0, from); try { localStorage.setItem('pd_diredit_cols', JSON.stringify(n)); } catch (e) {} return n; });
+  };
+  const resetOrder = () => { const n = DE_FIELDS.map(f => f.k); setOrder(n); try { localStorage.removeItem('pd_diredit_cols'); } catch (e) {} };
+  const cols = order.map(k => DE_FIELDS.find(f => f.k === k)).filter(f => f && !hidden[f.k]);
   const [tick, setTick] = useState(0);                  // bumped after a save so rows re-read the roster
 
   /* the lists kept under Organization, else what is already on the roster */
@@ -225,6 +238,7 @@ function DirectoryEditor({ me, access }) {
 
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10, fontSize: 12.5 }}>
         <span style={{ color: 'var(--ink-3)', fontWeight: 700 }}>Columns:</span>
+        <button className="btn btn-quiet" onClick={resetOrder} style={{ fontSize: 12, padding: '3px 9px' }} title="Put the columns back in their standard order">Reset order</button>
         {DE_FIELDS.map(f => (
           <label key={f.k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 'var(--r-pill)', border: '1px solid var(--line)', background: hidden[f.k] ? 'var(--surface)' : 'var(--accent-soft)', cursor: 'pointer' }}>
             <input type="checkbox" checked={!hidden[f.k]} onChange={() => setHidden(h => ({ ...h, [f.k]: !h[f.k] }))} /> {f.label}
@@ -294,7 +308,7 @@ function DirectoryEditor({ me, access }) {
                 <input type="checkbox" checked={allShown} onChange={e => { const on = e.target.checked; setPicked(cur => { const n = { ...cur }; rows.forEach(r => { n[r.id] = on; }); return n; }); }} title="Select everyone shown" />
               </th>
               <th style={{ padding: '9px 10px', textAlign: 'left', borderBottom: '1px solid var(--line)', minWidth: 'clamp(130px, 9vw, 190px)', position: 'sticky', left: 34, zIndex: 3, background: 'var(--surface-2)', fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)' }}>{sortHead('name', 'Name')}</th>
-              {cols.map(f => <th key={f.k} style={{ padding: '9px 10px', textAlign: 'left', borderBottom: '1px solid var(--line)', minWidth: deColW(f), fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)' }}>{sortHead(f.k, f.label)}</th>)}
+              {cols.map(f => <th key={f.k} draggable onDragStart={() => setDragCol(f.k)} onDragEnd={() => setDragCol(null)} onDragOver={e => { if (dragCol) e.preventDefault(); }} onDrop={e => { e.preventDefault(); moveCol(dragCol, f.k); setDragCol(null); }} title="Drag to move this column" style={{ cursor: 'grab', opacity: dragCol === f.k ? 0.4 : 1, padding: '9px 10px', textAlign: 'left', borderBottom: '1px solid var(--line)', minWidth: deColW(f), fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)' }}>{sortHead(f.k, f.label)}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -302,7 +316,7 @@ function DirectoryEditor({ me, access }) {
               <tr key={emp.id} style={{ borderBottom: '1px solid var(--line-soft)', background: edits[emp.id] ? 'var(--accent-softer)' : 'transparent' }}>
                 <td style={{ padding: '6px 10px', position: 'sticky', left: 0, zIndex: 1, background: edits[emp.id] ? 'var(--accent-softer)' : 'var(--surface)' }}><input type="checkbox" checked={!!picked[emp.id]} onChange={e => setPicked(cur => ({ ...cur, [emp.id]: e.target.checked }))} /></td>
                 <td style={{ padding: '6px 10px', position: 'sticky', left: 34, zIndex: 1, background: edits[emp.id] ? 'var(--accent-softer)' : 'var(--surface)' }}>
-                  <div style={{ fontWeight: 600 }}>{(deValue(emp, edits, 'first') + ' ' + deValue(emp, edits, 'last')).trim() || emp.name}{emp.status !== 'Active' ? <span className="badge badge-todo" style={{ marginLeft: 6 }}>{emp.status}</span> : null}</div>
+                  <div style={{ fontWeight: 600 }}>{pdDisplayName({ first: deValue(emp, edits, 'first'), last: deValue(emp, edits, 'last'), nickname: deValue(emp, edits, 'nickname') }) || emp.name}{emp.status !== 'Active' ? <span className="badge badge-todo" style={{ marginLeft: 6 }}>{emp.status}</span> : null}</div>
                   {errors[emp.id] && <div style={{ fontSize: 12, color: 'oklch(0.5 0.17 25)', marginTop: 2 }}>{errors[emp.id]}</div>}
                 </td>
                 {cols.map(f => <td key={f.k} style={{ padding: '5px 8px' }}>{cell(emp, f)}</td>)}
@@ -357,6 +371,7 @@ const DI_GUESS = {
   name: h => /^(full ?name|name|employee|team ?member)/.test(h),
   start: h => /(start|hire|hired|date of hire)/.test(h),
   phone: h => /(cell|mobile|phone)/.test(h),
+  nickname: h => /(nick|preferred|goes by)/.test(h),
   dept: h => /(department|dept)/.test(h),
   title: h => /(job ?title|title|position)/.test(h),
   office: h => /(office|location|site|clinic)/.test(h),
@@ -364,6 +379,7 @@ const DI_GUESS = {
 };
 /* the things an import can fill in: which column role, which roster field, what to call it */
 const IMPORT_FIELDS = [
+  { role: 'nickname', k: 'nickname', label: 'Nickname', use: 'Nicknames' },
   { role: 'start', k: 'startDate', label: 'Start date', use: 'Start dates' },
   { role: 'phone', k: 'mobile', label: 'Cell phone', use: 'Cell phones' },
   { role: 'dept', k: 'department', label: 'Department', use: 'Departments' },
@@ -376,6 +392,7 @@ function normImport(role, raw, lists) {
   const t = String(raw || '').trim();
   if (role === 'start') { const d = deDate(t); return d ? { value: d } : { error: 1 }; }
   if (role === 'phone') { const p = cleanPhone(t); return p ? { value: p } : { error: 1 }; }
+  if (role === 'nickname') return { value: t.slice(0, 60) };
   if (role === 'employment') {
     const f = t.toLowerCase().replace(/[^a-z]/g, '');
     if (/^(perdiem|prn|pd|asneeded)/.test(f)) return { value: 'Per diem' };
@@ -423,7 +440,7 @@ function DirImport({ all, lists, onClose, onApply }) {
   const [grid, setGrid] = useState(null);                // parsed rows, first row = headers
   const [file, setFile] = useState('');
   const [map, setMap] = useState({});                    // role → column index (as string) or ''
-  const [use, setUse] = useState({ start: true, phone: true, dept: true, title: true, office: true, employment: true });
+  const [use, setUse] = useState({ nickname: true, start: true, phone: true, dept: true, title: true, office: true, employment: true });
   const [overwrite, setOverwrite] = useState(false);
   const [choices, setChoices] = useState({});        // line → empId | 'skip' | 'new'
   const [newInfo, setNewInfo] = useState({});         // line → { email, office } for a row that becomes a new person
@@ -558,7 +575,7 @@ function DirImport({ all, lists, onClose, onApply }) {
           <div style={{ marginTop: 16 }}>
             <div style={{ fontSize: 13, color: 'var(--ink-3)', marginBottom: 8 }}>{file} — {result.rows} rows. Check that each column was matched to the right thing:</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10, marginBottom: 12 }}>
-              {pick('email', 'Email')}{pick('name', 'Full name')}{pick('first', 'First name')}{pick('last', 'Last name')}{pick('start', 'Start date')}{pick('phone', 'Cell phone')}{pick('dept', 'Department')}{pick('title', 'Job title')}{pick('office', 'Office')}{pick('employment', 'Employment (FT / PT)')}
+              {pick('email', 'Email')}{pick('name', 'Full name')}{pick('first', 'First name')}{pick('last', 'Last name')}{pick('nickname', 'Nickname')}{pick('start', 'Start date')}{pick('phone', 'Cell phone')}{pick('dept', 'Department')}{pick('title', 'Job title')}{pick('office', 'Office')}{pick('employment', 'Employment (FT / PT)')}
             </div>
             <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13, marginBottom: 12 }}>
               {IMPORT_FIELDS.map(f => <label key={f.role}><input type="checkbox" checked={!!use[f.role]} onChange={e => setUse(u => ({ ...u, [f.role]: e.target.checked }))} /> {f.use}</label>)}

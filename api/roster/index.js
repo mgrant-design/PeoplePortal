@@ -303,7 +303,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
     };
     if (visible.length !== allEmployees.length) {
       body.directory = allEmployees.filter(e => e.status === 'Active').map(e => ({
-        id: e.id, first: e.first, last: e.last, jobTitle: e.jobTitle, department: e.department,
+        id: e.id, first: e.first, last: e.last, nickname: e.nickname, jobTitle: e.jobTitle, department: e.department,
         location: e.location, workEmail: e.workEmail, phoneExt: e.phoneExt, provider: e.provider,
         providerType: e.providerType, manager: e.manager, startDate: e.startDate, status: e.status,
       }));
