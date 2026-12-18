@@ -537,7 +537,7 @@ function TimeOffCal({ myShifts, onClose, onSend, weekKey }) {
    With no scheduling permission there is one view and no tab bar. */
 function SchedulePage({ me, access }) {
   const canBuild = !!(access && access.caps && access.caps.schedule) && editableOffices(me, access).length > 0;
-  const [tab, setTab] = useState('schedule');
+  const [tab, setTab] = useState(() => { const t = window.PD_RETURN_TAB; window.PD_RETURN_TAB = null; return t === 'builder' ? 'builder' : 'schedule'; });   // coming back from an employee record reopens the builder
   const [leaveTo, setLeaveTo] = useState(null);
   // leaving the Builder with unpublished edits asks first; the edits are kept either way
   const pickTab = (id) => { if (tab === 'builder' && id !== 'builder' && PD_DRAFTS.hasAny()) setLeaveTo(id); else setTab(id); };

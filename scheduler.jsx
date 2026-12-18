@@ -1086,11 +1086,11 @@ function Scheduler({ me, access, onBack }) {
       </div>
 
       {ctx && (
-        <div className="card fade-in" onClick={e => e.stopPropagation()} style={{ position: 'fixed', left: Math.min(ctx.x, window.innerWidth - 230), top: Math.min(ctx.y, window.innerHeight - 70), zIndex: 95, padding: 6, boxShadow: 'var(--shadow-lg)', minWidth: 210 }}>
-          <button className="btn btn-quiet" style={{ width: '100%', justifyContent: 'flex-start', fontSize: 13.5 }} onClick={() => { window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: ctx.id } })); setCtx(null); }}>
+        <SchedPortal><div className="card" onClick={e => e.stopPropagation()} style={{ position: 'fixed', left: Math.min(ctx.x, window.innerWidth - 230), top: Math.min(ctx.y, window.innerHeight - 70), zIndex: 95, padding: 6, boxShadow: 'var(--shadow-lg)', minWidth: 210 }}>
+          <button className="btn btn-quiet" style={{ width: '100%', justifyContent: 'flex-start', fontSize: 13.5 }} onClick={() => { window.PD_RETURN_TAB = 'builder'; window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: ctx.id } })); setCtx(null); }}>
             <Icon name="users" /> Open {ctx.name}’s record
           </button>
-        </div>
+        </div></SchedPortal>
       )}
 
       {wkAsk && <WeekStartModal onSaved={() => { setWkAsk(false); setWeekKey(thisWeekKey()); load(true); }} onClose={() => setWkAsk(false)} flash={flash} />}
