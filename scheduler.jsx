@@ -142,9 +142,7 @@ function Scheduler({ me, access, onBack }) {
   /* phone layout (see useSchedFit): which day is showing, and which sheet is open */
   const fit = useSchedFit();
   const narrow = fit.narrow;
-  const [ctx, setCtx] = useState(null);     // right-click menu on a name: { x, y, id, name }
-  useEffect(() => { if (!ctx) return; const off = () => setCtx(null); window.addEventListener('click', off); window.addEventListener('scroll', off, true); window.addEventListener('keydown', off); return () => { window.removeEventListener('click', off); window.removeEventListener('scroll', off, true); window.removeEventListener('keydown', off); }; }, [ctx]);
-  const nameMenu = p => ({ onContextMenu: e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, id: p.id, name: p.name }); }, title: 'Right-click to open their employee record' });
+  const nameOpen = p => ({ onClick: () => { window.PD_RETURN_TAB = 'builder'; window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: p.id } })); }, title: 'Click to open ' + p.name + '’s employee record' });
   const [mDay, setMDay] = useState(null);       // ISO date | null = auto (today, else Mon)
   const flashRef = useRef(null);
   if (!flashRef.current) flashRef.current = makeFlash(setToast);
@@ -950,7 +948,7 @@ function Scheduler({ me, access, onBack }) {
           </div>
           <div style={{ maxHeight: 560, overflowY: 'auto' }}>
             {sidebar.map(p => (
-              <button key={p.id + p.office} {...nameMenu(p)} onClick={() => setFocusEmp(f => f === p.id ? null : p.id)}
+              <button key={p.id + p.office} onClick={() => setFocusEmp(f => f === p.id ? null : p.id)}
                 style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', textAlign: 'left', border: 'none', cursor: 'pointer', padding: '8px 12px', background: focusEmp === p.id ? 'var(--accent-soft)' : 'transparent', borderBottom: '1px solid var(--line-soft)' }}>
                 <Avatar name={p.name} size={28} style={{ background: `linear-gradient(150deg, oklch(0.7 0.1 ${deptHue(p.dept)}), oklch(0.55 0.12 ${deptHue(p.dept)}))` }} />
                 <span style={{ minWidth: 0, flex: 1 }}>
@@ -1032,7 +1030,7 @@ function Scheduler({ me, access, onBack }) {
                   )}
                   {!closed && group.people.map((p, ri) => (
                     <div key={p.id + p.office} style={{ display: 'grid', gridTemplateColumns: colTemplate, borderBottom: '1px solid var(--line-soft)' }}>
-                      <div {...nameMenu(p)} style={{ padding: '8px 13px', display: 'flex', alignItems: 'center', gap: 9, borderRight: '1px solid var(--line)', minWidth: 0 }}>
+                      <div {...nameOpen(p)} style={{ cursor: 'pointer', padding: '8px 13px', display: 'flex', alignItems: 'center', gap: 9, borderRight: '1px solid var(--line)', minWidth: 0 }}>
                         <Avatar name={p.name} size={28} style={{ background: `linear-gradient(150deg, oklch(0.7 0.1 ${deptHue(p.dept)}), oklch(0.55 0.12 ${deptHue(p.dept)}))` }} />
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 600, fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
@@ -1084,14 +1082,6 @@ function Scheduler({ me, access, onBack }) {
           </div>
         </div>
       </div>
-
-      {ctx && (
-        <SchedPortal><div className="card" onClick={e => e.stopPropagation()} style={{ position: 'fixed', left: Math.min(ctx.x, window.innerWidth - 230), top: Math.min(ctx.y, window.innerHeight - 70), zIndex: 95, padding: 6, boxShadow: 'var(--shadow-lg)', minWidth: 210 }}>
-          <button className="btn btn-quiet" style={{ width: '100%', justifyContent: 'flex-start', fontSize: 13.5 }} onClick={() => { window.PD_RETURN_TAB = 'builder'; window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: ctx.id } })); setCtx(null); }}>
-            <Icon name="users" /> Open {ctx.name}’s record
-          </button>
-        </div></SchedPortal>
-      )}
 
       {wkAsk && <WeekStartModal onSaved={() => { setWkAsk(false); setWeekKey(thisWeekKey()); load(true); }} onClose={() => setWkAsk(false)} flash={flash} />}
       {pubAsk && <PublishAsk unpubCount={unpubCount} onPick={publish} onClose={() => setPubAsk(false)} />}
