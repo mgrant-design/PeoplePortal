@@ -7,6 +7,9 @@
    here: deactivating someone needs a signature and a reason, which belong on their record. */
 
 const DE_FIELDS = [
+  { k: 'first', label: 'First name', kind: 'text', w: 140 },
+  { k: 'last', label: 'Last name', kind: 'text', w: 150 },
+  { k: 'nickname', label: 'Nickname', kind: 'text', w: 130 },
   { k: 'department', label: 'Department', kind: 'list', w: 190 },
   { k: 'jobTitle', label: 'Job title', kind: 'list', w: 210 },
   { k: 'location', label: 'Office', kind: 'list', w: 170 },
@@ -22,7 +25,7 @@ const DE_FIELDS = [
 const deColW = f => 'clamp(' + (f.min || Math.round(f.w * 0.62)) + 'px, ' + (f.w / 19.2).toFixed(1) + 'vw, ' + f.w + 'px)';
 /* statuses that deactivate someone need a signature, same as on the person's own record */
 const DE_SIGNED = ['Terminated', 'Suspended'];
-const DE_BULK = DE_FIELDS.filter(f => f.kind !== 'date' && f.k !== 'mobile' && f.k !== 'termReason');
+const DE_BULK = DE_FIELDS.filter(f => f.kind !== 'date' && f.k !== 'mobile' && f.k !== 'termReason' && f.kind !== 'text');
 
 function deValue(emp, edits, k) {
   const e = edits[emp.id];
@@ -90,7 +93,7 @@ function DirectoryEditor({ me, access }) {
       if (dept && e.department !== dept) return false;
       if (office && e.location !== office) return false;
       if (needFn && !needFn(e)) return false;
-      const hay = `${e.name} ${e.jobTitle || ''} ${e.department || ''} ${e.workEmail || ''}`.toLowerCase();
+      const hay = `${e.name} ${e.nickname || ''} ${e.jobTitle || ''} ${e.department || ''} ${e.workEmail || ''}`.toLowerCase();
       return words.every(w => hay.includes(w));
     }).sort((a, b) => {
       const av = String(sort.k === 'name' ? a.name : a[sort.k] || ''), bv = String(sort.k === 'name' ? b.name : b[sort.k] || '');
@@ -299,7 +302,7 @@ function DirectoryEditor({ me, access }) {
               <tr key={emp.id} style={{ borderBottom: '1px solid var(--line-soft)', background: edits[emp.id] ? 'var(--accent-softer)' : 'transparent' }}>
                 <td style={{ padding: '6px 10px', position: 'sticky', left: 0, zIndex: 1, background: edits[emp.id] ? 'var(--accent-softer)' : 'var(--surface)' }}><input type="checkbox" checked={!!picked[emp.id]} onChange={e => setPicked(cur => ({ ...cur, [emp.id]: e.target.checked }))} /></td>
                 <td style={{ padding: '6px 10px', position: 'sticky', left: 34, zIndex: 1, background: edits[emp.id] ? 'var(--accent-softer)' : 'var(--surface)' }}>
-                  <div style={{ fontWeight: 600 }}>{emp.name}{emp.status !== 'Active' ? <span className="badge badge-todo" style={{ marginLeft: 6 }}>{emp.status}</span> : null}</div>
+                  <div style={{ fontWeight: 600 }}>{(deValue(emp, edits, 'first') + ' ' + deValue(emp, edits, 'last')).trim() || emp.name}{emp.status !== 'Active' ? <span className="badge badge-todo" style={{ marginLeft: 6 }}>{emp.status}</span> : null}</div>
                   {errors[emp.id] && <div style={{ fontSize: 12, color: 'oklch(0.5 0.17 25)', marginTop: 2 }}>{errors[emp.id]}</div>}
                 </td>
                 {cols.map(f => <td key={f.k} style={{ padding: '5px 8px' }}>{cell(emp, f)}</td>)}
