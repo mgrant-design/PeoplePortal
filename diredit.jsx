@@ -10,6 +10,8 @@ const DE_FIELDS = [
   { k: 'department', label: 'Department', kind: 'list', w: 190 },
   { k: 'jobTitle', label: 'Job title', kind: 'list', w: 210 },
   { k: 'location', label: 'Office', kind: 'list', w: 170 },
+  { k: 'status', label: 'Status', kind: 'select', options: ['Active', 'On Leave', 'Suspended', 'Terminated'], w: 130 },
+  { k: 'leaveType', label: 'Leave type', kind: 'select', options: ['Maternity', 'FMLA', 'Disability', 'Workers Comp'], w: 140 },
   { k: 'employmentType', label: 'Employment', kind: 'select', options: ['Full-time', 'Part-time', 'Per diem'], w: 120 },
   { k: 'mobile', label: 'Cell phone', kind: 'phone', w: 210, min: 190 },
   { k: 'startDate', label: 'Start date', kind: 'date', w: 140 },
@@ -18,6 +20,8 @@ const DE_FIELDS = [
 ];
 /* a column's width scales with the screen (designed for a 1920px one) and never drops below its floor */
 const deColW = f => 'clamp(' + (f.min || Math.round(f.w * 0.62)) + 'px, ' + (f.w / 19.2).toFixed(1) + 'vw, ' + f.w + 'px)';
+/* statuses that deactivate someone need a signature, same as on the person's own record */
+const DE_SIGNED = ['Terminated', 'Suspended'];
 const DE_BULK = DE_FIELDS.filter(f => f.kind !== 'date' && f.k !== 'mobile' && f.k !== 'termReason');
 
 function deValue(emp, edits, k) {
@@ -40,6 +44,10 @@ function DirectoryEditor({ me, access }) {
   const [errors, setErrors] = useState({});             // id → message
   const [msg, setMsg] = useState('');
   const [importing, setImporting] = useState(false);
+  const [sort, setSort] = useState({ k: 'name', dir: 1 });     // click a column heading to sort by it
+  const [sigAsk, setSigAsk] = useState(false);                 // asking for the one signature that covers this save
+  const [sigText, setSigText] = useState('');
+  const [sigReason, setSigReason] = useState('');
   const [creates, setCreates] = useState([]);           // people the import asked to add: { tmp, line, employee }
   const [createErrors, setCreateErrors] = useState({});
   /* on a smaller screen the least-used columns start hidden so the rest stay readable; the chips above the table bring them back */
@@ -62,7 +70,7 @@ function DirectoryEditor({ me, access }) {
   const lists = useMemo(() => ({ department: listFor('department'), jobTitle: listFor('jobTitle'), location: listFor('location') }), [all.length, tick]);
   const onList = (k, v) => !v || !lists[k] || lists[k].includes(v);
 
-  const base = useMemo(() => all.filter(e => showInactive || need === 'noterm' || e.status === 'Active'), [all.length, showInactive, need, tick]);
+  const base = useMemo(() => all.filter(e => showInactive || need === 'noterm' || e.status === 'Active' || e.status === 'On Leave'), [all.length, showInactive, need, tick]);
   const offices = useMemo(() => [...new Set(base.map(e => e.location).filter(Boolean))].sort(), [base]);
   const depts = useMemo(() => [...new Set(base.map(e => e.department).filter(Boolean))].sort(), [base]);
 
@@ -84,8 +92,12 @@ function DirectoryEditor({ me, access }) {
       if (needFn && !needFn(e)) return false;
       const hay = `${e.name} ${e.jobTitle || ''} ${e.department || ''} ${e.workEmail || ''}`.toLowerCase();
       return words.every(w => hay.includes(w));
-    }).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  }, [base, q, dept, office, need, tick]);
+    }).sort((a, b) => {
+      const av = String(sort.k === 'name' ? a.name : a[sort.k] || ''), bv = String(sort.k === 'name' ? b.name : b[sort.k] || '');
+      if (!av !== !bv) return av ? -1 : 1;                    // blanks always last
+      return av.localeCompare(bv, undefined, { numeric: true }) * sort.dir || (a.name || '').localeCompare(b.name || '');
+    });
+  }, [base, q, dept, office, need, sort, tick]);
 
   const setCell = (emp, k, v) => setEdits(cur => {
     const mine = { ...(cur[emp.id] || {}) };
@@ -105,8 +117,13 @@ function DirectoryEditor({ me, access }) {
     setMsg(`Set ${DE_FIELDS.find(f => f.k === bulkField).label.toLowerCase()} to “${bulkValue || 'blank'}” on ${pickedIds.length} ${pickedIds.length === 1 ? 'person' : 'people'}. Not saved yet.`);
   };
 
-  const save = async () => {
+  const needsSig = dirtyIds.some(id => { const st = edits[id] && edits[id].status; const emp = all.find(e => e.id === id); return st && emp && st !== emp.status && (DE_SIGNED.includes(st) || DE_SIGNED.includes(emp.status)); });
+  const myName = (me && `${me.first || ''} ${me.last || ''}`.trim()) || '';
+  const sigOk = !!sigText.trim() && (!myName || deFold(sigText) === deFold(myName));
+  const startSave = () => { if (saving || !dirtyCount) return; if (needsSig) { setSigAsk(true); return; } save(); };
+  const save = async (signature, reason) => {
     if (saving || !dirtyCount) return;
+    setSigAsk(false);
     setSaving(true); setMsg(''); setErrors({});
     let ok = 0; const bad = {}, cbad = {};
     for (const c of creates) {
@@ -122,7 +139,8 @@ function DirectoryEditor({ me, access }) {
       const emp = all.find(e => e.id === id);
       if (!emp) continue;
       try {
-        const saved = await saveEmpRecord({ action: 'update', id, patch: edits[id] });
+        const sgn = signature && edits[id].status && edits[id].status !== emp.status && (DE_SIGNED.includes(edits[id].status) || DE_SIGNED.includes(emp.status));
+        const saved = await saveEmpRecord({ action: 'update', id, patch: edits[id], ...(sgn ? { signature, reason } : {}) });
         applyEmpToRoster(deriveEmp({ ...emp, ...saved }));
         ok++;
         setEdits(cur => { const n = { ...cur }; delete n[id]; return n; });
@@ -143,6 +161,11 @@ function DirectoryEditor({ me, access }) {
     try { await addToOrgList(k === 'department' ? 'departments' : 'titles', name); setTick(t => t + 1); use(name); }
     catch (e) { window.alert('Could not add it: ' + (e.message === 'conflict' ? 'the list just changed, try again.' : e.message)); }
   };
+  const sortHead = (k, label) => (
+    <span onClick={() => setSort(cur => cur.k === k ? { k, dir: -cur.dir } : { k, dir: 1 })} style={{ cursor: 'pointer', userSelect: 'none', color: sort.k === k ? 'var(--accent-strong)' : 'inherit' }} title="Click to sort">
+      {label}{sort.k === k ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}
+    </span>
+  );
   const cell = (emp, f) => {
     const v = deValue(emp, edits, f.k);
     const changed = !!(edits[emp.id] && f.k in edits[emp.id]);
@@ -150,6 +173,7 @@ function DirectoryEditor({ me, access }) {
     if (f.kind === 'phone') return <PhoneInput value={v} style={st} onChange={val => setCell(emp, f.k, val)} />;
     if (f.kind === 'text') return <input value={v} onChange={e => setCell(emp, f.k, e.target.value)} style={st} placeholder="—" />;
     if (f.kind === 'date') return <input type="date" value={v} onChange={e => setCell(emp, f.k, e.target.value)} style={st} />;
+    if (f.k === 'leaveType' && deValue(emp, edits, 'status') !== 'On Leave') return <span style={{ color: 'var(--ink-3)', padding: '0 8px' }}>—</span>;
     const opts = f.kind === 'select' ? f.options : lists[f.k];
     const canAdd = f.k === 'department' || f.k === 'jobTitle';
     return (
@@ -162,7 +186,7 @@ function DirectoryEditor({ me, access }) {
     );
   };
 
-  const bulkOpts = bulkField === 'employmentType' ? DE_FIELDS.find(f => f.k === 'employmentType').options : lists[bulkField] || [];
+  const bulkOpts = (DE_FIELDS.find(f => f.k === bulkField) || {}).options || lists[bulkField] || [];
 
   return (
     <div className="fade-in">
@@ -228,6 +252,23 @@ function DirectoryEditor({ me, access }) {
 
       {msg && <div style={{ marginBottom: 10, padding: '9px 12px', borderRadius: 'var(--r-md)', background: 'var(--accent-softer)', fontSize: 13.5 }}>{msg}</div>}
 
+      {sigAsk && (
+        <div onClick={() => setSigAsk(false)} style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'oklch(0.3 0.03 250 / 0.45)', display: 'grid', placeItems: 'start center', padding: '10vh 20px' }}>
+          <div className="card fade-in" onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 460, padding: 22, boxShadow: 'var(--shadow-lg)' }}>
+            <h2 style={{ fontSize: 18 }}>Confirm the status changes</h2>
+            <p style={{ fontSize: 13.5, color: 'var(--ink-2)', margin: '8px 0 12px' }}>
+              {dirtyIds.filter(id => { const st = edits[id] && edits[id].status; const emp = all.find(e => e.id === id); return st && emp && st !== emp.status; }).length} status change(s) in this save. Terminating or suspending someone needs your signature; one signature covers all of them. No one is notified.
+            </p>
+            <input value={sigText} onChange={e => setSigText(e.target.value)} placeholder={myName ? 'Type your full name: ' + myName : 'Type your full name'} style={{ ...inp, marginBottom: 8, padding: '9px 10px' }} autoFocus />
+            <input value={sigReason} onChange={e => setSigReason(e.target.value)} placeholder="Reason (optional, kept in the audit record)" style={{ ...inp, padding: '9px 10px' }} />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
+              <button className="btn btn-ghost" onClick={() => setSigAsk(false)}>Cancel</button>
+              <button className="btn btn-primary" disabled={!sigOk} onClick={() => save(sigText.trim(), sigReason.trim())}><Icon name="check" /> Sign and save</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {creates.length > 0 && (
         <div className="card" style={{ padding: 12, marginBottom: 12, border: '1.5px solid var(--accent)', background: 'var(--accent-softer)' }}>
           <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>New people to add to the roster ({creates.length}) — created when you save</div>
@@ -249,8 +290,8 @@ function DirectoryEditor({ me, access }) {
               <th style={{ padding: '9px 10px', width: 34, borderBottom: '1px solid var(--line)', position: 'sticky', left: 0, zIndex: 3, background: 'var(--surface-2)' }}>
                 <input type="checkbox" checked={allShown} onChange={e => { const on = e.target.checked; setPicked(cur => { const n = { ...cur }; rows.forEach(r => { n[r.id] = on; }); return n; }); }} title="Select everyone shown" />
               </th>
-              <th style={{ padding: '9px 10px', textAlign: 'left', borderBottom: '1px solid var(--line)', minWidth: 'clamp(130px, 9vw, 190px)', position: 'sticky', left: 34, zIndex: 3, background: 'var(--surface-2)', fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)' }}>Name</th>
-              {cols.map(f => <th key={f.k} style={{ padding: '9px 10px', textAlign: 'left', borderBottom: '1px solid var(--line)', minWidth: deColW(f), fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)' }}>{f.label}</th>)}
+              <th style={{ padding: '9px 10px', textAlign: 'left', borderBottom: '1px solid var(--line)', minWidth: 'clamp(130px, 9vw, 190px)', position: 'sticky', left: 34, zIndex: 3, background: 'var(--surface-2)', fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)' }}>{sortHead('name', 'Name')}</th>
+              {cols.map(f => <th key={f.k} style={{ padding: '9px 10px', textAlign: 'left', borderBottom: '1px solid var(--line)', minWidth: deColW(f), fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)' }}>{sortHead(f.k, f.label)}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -272,7 +313,7 @@ function DirectoryEditor({ me, access }) {
       <div style={{ position: 'sticky', bottom: 0, display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'flex-end', padding: '12px 0', background: 'var(--bg)' }}>
         <span style={{ fontSize: 13, color: 'var(--ink-3)', marginRight: 'auto' }}>{dirtyCount ? `${dirtyCount} ${dirtyCount === 1 ? 'person has' : 'people have'} unsaved changes${creates.length ? ' (' + creates.length + ' new)' : ''}` : 'No unsaved changes'}</span>
         <button className="btn btn-ghost" disabled={!dirtyCount || saving} onClick={discard}>Discard</button>
-        <button className="btn btn-primary" disabled={!dirtyCount || saving} onClick={save}><Icon name="check" /> {saving ? 'Saving…' : `Save ${dirtyCount || ''} ${dirtyCount === 1 ? 'person' : 'people'}`}</button>
+        <button className="btn btn-primary" disabled={!dirtyCount || saving} onClick={startSave}><Icon name="check" /> {saving ? 'Saving…' : `Save ${dirtyCount || ''} ${dirtyCount === 1 ? 'person' : 'people'}`}</button>
       </div>
     </div>
   );

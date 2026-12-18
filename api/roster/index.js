@@ -23,9 +23,10 @@ const ROSTER_PK = {};
    provider/credential and system fields (npi, dea, license, paychexId, denticonId,
    windowsLogin) that must not be settable from a generic edit form. */
 const WRITABLE = ['first', 'middle', 'last', 'jobTitle', 'department', 'location',
-  'managerEmail', 'workEmail', 'personalEmail', 'mobile', 'startDate', 'status', 'employmentType', 'termDate', 'termReason'];
+  'managerEmail', 'workEmail', 'personalEmail', 'mobile', 'startDate', 'status', 'employmentType', 'termDate', 'termReason', 'leaveType'];
 const EMPLOYMENT_TYPES = ['', 'Full-time', 'Part-time', 'Per diem'];
-const STATUSES = ['Active', 'Suspended', 'Terminated'];
+const STATUSES = ['Active', 'On Leave', 'Suspended', 'Terminated'];
+const LEAVE_TYPES = ['Maternity', 'FMLA', 'Disability', 'Workers Comp'];
 
 const cleanStr = (v, n) => String(v == null ? '' : v).trim().slice(0, n || 120);
 const emailOk = e => /^[^@\s]+@[^@\s]+$/.test(e) && domainAllowed(e);
@@ -116,6 +117,9 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
         const patch = {};
         for (const k of WRITABLE) if (Object.prototype.hasOwnProperty.call(src, k)) patch[k] = cleanStr(src[k], k === 'workEmail' || k === 'personalEmail' ? 160 : 120);
         if (patch.termDate && !/^\d{4}-\d{2}-\d{2}$/.test(patch.termDate)) return { error: 'Term date must be a date' };
+        if (patch.leaveType && !LEAVE_TYPES.includes(patch.leaveType)) return { error: 'leaveType must be one of ' + LEAVE_TYPES.join(', ') };
+        /* a leave type only means something while someone is on leave */
+        if (patch.status && patch.status !== 'On Leave' && !('leaveType' in patch)) patch.leaveType = '';
         if (patch.status && !STATUSES.includes(patch.status)) return { error: 'status must be one of ' + STATUSES.join(', ') };
         if (patch.employmentType && !EMPLOYMENT_TYPES.includes(patch.employmentType)) return { error: 'employmentType must be one of ' + EMPLOYMENT_TYPES.filter(Boolean).join(', ') };
         if (forCreate) {
@@ -188,6 +192,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
         if (!Object.keys(patch).length) return send(400, { error: 'nothing to update' });
         /* termination details are for people who may terminate; recording them later is not a status change, so no signature, approval or notice */
         if (('termDate' in patch || 'termReason' in patch) && !access.terminate) return send(403, { error: "You don't have permission to change termination details.", needsPermission: 'terminate' });
+        if (!access.viewAll && (patch.status === 'On Leave' || existing.status === 'On Leave' || Object.prototype.hasOwnProperty.call(input.patch || {}, 'leaveType'))) return send(403, { error: 'Only HR, leadership or an admin can change leave status' });
         if (!access.viewAll) {
           const locked = MANAGER_LOCKED.filter(k => k in patch && patch[k] !== (existing[k] || ''));
           if (locked.length) return send(403, { error: 'Only HR, leadership or an admin can change the ' + locked.map(k => FIELD_NAMES[k]).join(', ') });
