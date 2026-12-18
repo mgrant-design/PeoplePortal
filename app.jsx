@@ -437,7 +437,8 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
     if ((view === 'scheduler' || view === 'myschedule') && v !== 'scheduler' && v !== 'myschedule' && typeof PD_DRAFTS !== 'undefined' && PD_DRAFTS.hasAny()) { setLeaveTo(v); setMenuOpen(false); return; }
     setView(v); setMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-  const openEmp = (e) => { setSelectedEmp(e); setView('emprecord'); window.scrollTo({ top: 0 }); };
+  const [recordFrom, setRecordFrom] = useState(null);   // 'scheduler' when a record was opened from the schedule builder
+  const openEmp = (e, from) => { setRecordFrom(from === 'scheduler' ? from : null); setSelectedEmp(e); setView('emprecord'); window.scrollTo({ top: 0 }); };
 
   // dashboard tile navigation mapper
   const dashNav = (id) => {
@@ -526,7 +527,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
     const e = EMPLOYEES.find(x => x.id === id);
     if (!e) return;
     if (!canRecord(e)) { flash('You do not have access to that employee record.'); return; }
-    openEmp(e);
+    openEmp(e, 'scheduler');
   };
   useEffect(() => {
     const h = (ev) => openEmpById.current && openEmpById.current(ev.detail && ev.detail.id);
@@ -558,7 +559,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
     switch (view2) {
       case 'dashboard': return <Dashboard me={me} access={access} employees={dashPeople} onNav={dashNav} onOpenEmp={openEmp} />;
       case 'people': return <Directory employees={DIRECTORY} access={access} me={me} onRecord={openEmp} canRecord={canRecord} canSeeInactive={access.caps.seeInactive} title="Directory" />;
-      case 'emprecord': return <EmployeeRecord emp={selectedEmp || me} access={access} me={me} canRelations={access.caps.viewAll || (access.caps.viewTeam && scopedIds.has((selectedEmp || me).id))} onBack={() => go('people')} />;
+      case 'emprecord': return <EmployeeRecord emp={selectedEmp || me} access={access} me={me} canRelations={access.caps.viewAll || (access.caps.viewTeam && scopedIds.has((selectedEmp || me).id))} onBack={() => go(recordFrom || 'people')} backLabel={recordFrom === 'scheduler' ? 'Return to Scheduler' : null} />;
       case 'me': return <Profile emp={me} access={access} onNav={dashNav} />;
       case 'ask': return <AskAgent me={me} knowledge={knowledge} routing={routing} />;
       case 'askhr': return <AskHR me={me} flash={flash} />;

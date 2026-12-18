@@ -173,7 +173,7 @@ function SkillsPanel({ emp, canEdit, onSaved }) {
   );
 }
 
-function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack }) {
+function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack, backLabel }) {
   /* the roster is the source of truth — no override layer to fold in. A save returns
      the updated record and setEmp renders it straight away. */
   const [emp, setEmp] = useState(rawEmp);
@@ -219,7 +219,7 @@ function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack }) {
   return (
     <div className="fade-in">
       {editing && <EditRecordModal emp={emp} fields={access.caps.viewAll ? ADMIN_FIELDS : MANAGER_FIELDS} title="Edit employee record" me={me} onSaved={setEmp} onClose={() => setEditing(false)} />}
-      {onBack && <button className="btn btn-quiet" onClick={onBack} style={{ marginBottom: 14, marginLeft: -10 }}><Icon name="arrowLeft" /> Back</button>}
+      {onBack && <button className="btn btn-quiet" onClick={onBack} style={{ marginBottom: 14, marginLeft: -10 }}><Icon name="arrowLeft" /> {backLabel || 'Back'}</button>}
       {/* header */}
       <div className="card" style={{ padding: 'clamp(18px,3vw,26px)', marginBottom: 'var(--gap)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
