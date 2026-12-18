@@ -40,6 +40,14 @@ const byEmail = {};
 const usersByEmail = {};
 let managerEmails = new Set();
 
+/* how a person's name is shown everywhere: "Robert Creaven", or "Robert Creaven (Bob)" when they have a nickname */
+function pdDisplayName(e) {
+  const n = `${(e && e.first) || ''} ${(e && e.last) || ''}`.trim();
+  const nick = String((e && e.nickname) || '').trim();
+  return nick && nick.toLowerCase() !== String((e && e.first) || '').trim().toLowerCase() ? `${n} (${nick})` : n;
+}
+window.pdDisplayName = pdDisplayName;
+
 function buildFromHRDATA() {
   HR = window.HRDATA || { employees: [], offices: [], departments: [], titles: [], managers: [], users: [], offboarding: [] };
   /* week-start comes down with the roster so it is set before any view computes a week key */
@@ -51,7 +59,7 @@ function buildFromHRDATA() {
     EMPLOYEES.push({
       ...e,
       loc: normLoc(e.location),
-      name: `${e.first} ${e.last}`.trim(),
+      name: pdDisplayName(e),
       emailLower: (e.workEmail || '').toLowerCase(),
     });
   });
@@ -62,7 +70,7 @@ function buildFromHRDATA() {
     EMPLOYEES.forEach(e => { seen[e.id] = true; DIRECTORY.push(e); });
     (HR.directory || []).forEach(d => {
       if (seen[d.id]) return;
-      DIRECTORY.push({ ...d, loc: normLoc(d.location), name: `${d.first} ${d.last}`.trim(), emailLower: (d.workEmail || '').toLowerCase() });
+      DIRECTORY.push({ ...d, loc: normLoc(d.location), name: pdDisplayName(d), emailLower: (d.workEmail || '').toLowerCase() });
     });
   }
 
