@@ -58,7 +58,6 @@ const NAV = [
   { id: 'rileysettings', label: 'Riley settings', show: a => a.flags.isAdmin, flag: 'ask' },
   { id: 'offboarding', label: 'Offboarding', show: a => a.caps.offboardView, flag: 'offboarding' },
   { id: 'offices', label: 'Offices', show: a => a.caps.offices, flag: 'offices' },
-  { id: 'diredit', label: 'Directory editor', show: a => a.flags.isAdmin || a.flags.isHR },
   { id: 'organization', label: 'Organization', show: a => a.caps.manageUsers },
   { id: 'security', label: 'Permissions', show: a => a.caps.manageUsers },
   { id: 'appaccess', label: 'App & report security', show: a => a.caps.manageUsers },
@@ -73,7 +72,7 @@ const NAV = [
    scrollable bar; the management-only pages collapse into an "Admin" dropdown that only
    appears for management-level access (supervisor and up). Built from the same NAV ids. */
 const FLAT_MAIN_IDS = ['dashboard', 'applicants', 'onboarding', 'people', 'timeclock', 'scheduler', 'library', 'reviews', 'reports', 'offboarding', 'scrubs', 'feedback'];
-const FLAT_ADMIN_IDS = ['diredit', 'security', 'appaccess', 'modules', 'organization', 'offices', 'rileysettings', 'outbox'];
+const FLAT_ADMIN_IDS = ['security', 'appaccess', 'modules', 'organization', 'offices', 'rileysettings', 'outbox'];
 
 /* Grouped/compressed top nav. Direct items render as a single button; grouped items
    render as a dropdown of their visible children. Built from the same ids/flags as NAV. */
@@ -98,8 +97,7 @@ const NAV_GROUPS = [
   ] },
   { id: 'g_settings', label: 'Settings', children: [
     { id: 'offices', label: 'Offices', show: a => a.caps.offices, flag: 'offices' },
-    { id: 'diredit', label: 'Directory editor', show: a => a.flags.isAdmin || a.flags.isHR },
-    { id: 'organization', label: 'Organization', show: a => a.caps.manageUsers },
+      { id: 'organization', label: 'Organization', show: a => a.caps.manageUsers },
     { id: 'security', label: 'Permissions', show: a => a.caps.manageUsers },
   { id: 'appaccess', label: 'App & report security', show: a => a.caps.manageUsers },
     { id: 'modules', label: 'Modules', show: a => a.caps.manageUsers },
@@ -539,12 +537,14 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
 
   /* these pages use the full width of the screen instead of the standard column */
   useEffect(() => {
-    const wide = ['applicants', 'reports', 'scrubs', 'diredit'].includes(view);
+    const wide = ['applicants', 'reports', 'scrubs'].includes(view);
     document.documentElement.classList.toggle('pd-page-wide', wide);
     return () => document.documentElement.classList.remove('pd-page-wide');
   }, [view]);
 
   const appRule = (id) => window.PD_ACCESS_RULES.appAllowed(id, access, me.emailLower, window.HR && window.HR.appAccess);
+  /* admins and HR get the editor tab on the Directory page; the app & report security page can change who */
+  const canEditDir = (() => { const r = appRule('diredit'); return r === null ? !!(access.flags.isAdmin || access.flags.isHR) : r; })();
   const showNav = (n) => { const r = appRule(n.id); return r === null ? n.show(access) : r; };
   const renderView = () => {
     if (appRule(view) === false) return <div className="card fade-in" style={{ padding: 24 }}><b>You do not have access to this page.</b><div style={{ color: 'var(--ink-2)', fontSize: 14, marginTop: 4 }}>Ask an administrator if you need it.</div></div>;
@@ -560,7 +560,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
     if (appRule(view) !== true && view2 === 'feedback' && !access.caps.feedbackView) view2 = 'dashboard';
     switch (view2) {
       case 'dashboard': return <Dashboard me={me} access={access} employees={dashPeople} onNav={dashNav} onOpenEmp={openEmp} />;
-      case 'people': return <Directory employees={DIRECTORY} access={access} me={me} onRecord={openEmp} canRecord={canRecord} canSeeInactive={access.caps.seeInactive} title="Directory" />;
+      case 'people': return <DirectoryPage canEdit={canEditDir} me={me} access={access} directory={<Directory employees={DIRECTORY} access={access} me={me} onRecord={openEmp} canRecord={canRecord} canSeeInactive={access.caps.seeInactive} title="Directory" />} />;
       case 'emprecord': return <EmployeeRecord emp={selectedEmp || me} access={access} me={me} canRelations={access.caps.viewAll || (access.caps.viewTeam && scopedIds.has((selectedEmp || me).id))} onBack={() => go(recordFrom || 'people')} backLabel={recordFrom === 'scheduler' ? 'Return to Scheduler' : null} />;
       case 'me': return <Profile emp={me} access={access} onNav={dashNav} />;
       case 'ask': return <AskAgent me={me} knowledge={knowledge} routing={routing} />;
@@ -577,7 +577,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
       case 'rileysettings': return <RileySettings knowledge={knowledge} routing={routing} onKnowledge={saveKnowledge} onRouting={saveRouting} canEdit={access.flags.isAdmin} status={agentCfg.status} />;
       case 'applicants': return <Applicants me={me} access={access} paychexOn={flagOn('paychex')} flash={flash} openApplicantId={openApplicantId} onOpenedApplicant={() => setOpenApplicantId(null)} />;
       case 'reports': return <Reports access={access} scope={seesAll(access, 'reports') ? EMPLOYEES : pageEmployees(me, access, 'reports')} paychexOn={flagOn('paychex')} me={me} flash={flash} />;
-      case 'diredit': return <DirectoryEditor me={me} access={access} />;
+      case 'diredit': return <DirectoryPage canEdit={canEditDir} startOn="editor" me={me} access={access} directory={<Directory employees={DIRECTORY} access={access} me={me} onRecord={openEmp} canRecord={canRecord} canSeeInactive={access.caps.seeInactive} title="Directory" />} />;
       case 'appaccess': return <AppAccessPage me={me} access={access} />;
       case 'security': return <AdminUsers me={me} access={access} flags={flags} flagDefs={FLAG_DEFS} onFlag={setFlag} page="security" />;
       case 'modules': return <AdminUsers me={me} access={access} flags={flags} flagDefs={FLAG_DEFS} onFlag={setFlag} flagSaving={flagSaving} page="modules" />;

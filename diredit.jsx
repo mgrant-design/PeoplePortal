@@ -146,8 +146,7 @@ function DirectoryEditor({ me, access }) {
   return (
     <div className="fade-in">
       <div style={{ marginBottom: 14 }}>
-        <h1 style={{ fontSize: 26 }}>Directory editor</h1>
-        <p style={{ color: 'var(--ink-2)', fontSize: 14.5, marginTop: 6, maxWidth: 780 }}>
+        <p style={{ color: 'var(--ink-2)', fontSize: 14.5, maxWidth: 780 }}>
           Fix many records at once. Change cells in the table, then save — nothing is written until you do. Status changes (terminate, suspend) stay on the person’s own record because they need a signature.
         </p>
       </div>
@@ -513,4 +512,29 @@ function DirImport({ all, lists, onClose, onApply }) {
   );
 }
 
-Object.assign(window, { DirectoryEditor });
+/* The Directory page: the directory everyone reads, and for admins and HR a second tab with the editor. */
+function DirectoryPage({ directory, canEdit, me, access, startOn }) {
+  const [tab, setTab] = useState(canEdit && startOn === 'editor' ? 'editor' : 'directory');
+  /* the editor is a wide table, so it takes the full width of the screen */
+  useEffect(() => {
+    if (tab !== 'editor') return;
+    document.documentElement.classList.add('pd-page-wide');
+    return () => document.documentElement.classList.remove('pd-page-wide');
+  }, [tab]);
+  if (!canEdit) return directory;
+  const Tab = ({ id, children }) => (
+    <button onClick={() => setTab(id)} style={{ border: 'none', background: 'none', padding: '9px 2px', margin: 0, cursor: 'pointer', fontSize: 14.5, fontWeight: 700, fontFamily: 'var(--font-display)',
+      color: tab === id ? 'var(--accent-strong)' : 'var(--ink-3)', borderBottom: '2.5px solid ' + (tab === id ? 'var(--accent)' : 'transparent') }}>{children}</button>
+  );
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: 20, borderBottom: '1px solid var(--line)', marginBottom: 18 }}>
+        <Tab id="directory">Directory</Tab>
+        <Tab id="editor">Editor</Tab>
+      </div>
+      {tab === 'editor' ? <DirectoryEditor me={me} access={access} /> : directory}
+    </div>
+  );
+}
+
+Object.assign(window, { DirectoryEditor, DirectoryPage });
