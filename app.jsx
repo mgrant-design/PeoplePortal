@@ -539,7 +539,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
 
   /* these pages use the full width of the screen instead of the standard column */
   useEffect(() => {
-    const wide = ['applicants', 'reports', 'scrubs'].includes(view);
+    const wide = ['applicants', 'reports', 'scrubs', 'diredit'].includes(view);
     document.documentElement.classList.toggle('pd-page-wide', wide);
     return () => document.documentElement.classList.remove('pd-page-wide');
   }, [view]);
