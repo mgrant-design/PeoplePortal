@@ -46,6 +46,9 @@ const SIGNED_STATUSES = ['Terminated', 'Suspended'];
 const foldNameClient = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 const ADMIN_FIELDS = [
+  { k: 'first', label: 'First name', nameOnly: true },
+  { k: 'last', label: 'Last name', nameOnly: true },
+  { k: 'nickname', label: 'Nickname', nameOnly: true },
   { k: 'jobTitle', label: 'Job title', pick: 'jobTitle' },
   { k: 'department', label: 'Department', pick: 'department' },
   { k: 'location', label: 'Office / location', pick: 'location' },
@@ -61,7 +64,7 @@ const ADMIN_FIELDS = [
 ];
 /* managers can't change the fields that decide access and who someone is */
 /* a manager edits their team's contact details, not who reports to whom */
-const MANAGER_FIELDS = ADMIN_FIELDS.filter(f => !['jobTitle', 'department', 'workEmail', 'managerEmail'].includes(f.k) && !f.termOnly && !f.leaveOnly);
+const MANAGER_FIELDS = ADMIN_FIELDS.filter(f => !['jobTitle', 'department', 'workEmail', 'managerEmail'].includes(f.k) && !f.termOnly && !f.leaveOnly && !f.nameOnly);
 
 /* Who someone reports to, chosen from the active people on the roster. Top-level, not inside
    the modal: a component defined in a render is new on every keystroke and loses focus. The

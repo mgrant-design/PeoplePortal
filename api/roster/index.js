@@ -22,7 +22,7 @@ const ROSTER_PK = {};
 /* fields a manager may set. Deliberately a whitelist: a roster document also carries
    provider/credential and system fields (npi, dea, license, paychexId, denticonId,
    windowsLogin) that must not be settable from a generic edit form. */
-const WRITABLE = ['first', 'middle', 'last', 'jobTitle', 'department', 'location',
+const WRITABLE = ['first', 'middle', 'last', 'nickname', 'jobTitle', 'department', 'location',
   'managerEmail', 'workEmail', 'personalEmail', 'mobile', 'startDate', 'status', 'employmentType', 'termDate', 'termReason', 'leaveType'];
 const EMPLOYMENT_TYPES = ['', 'Full-time', 'Part-time', 'Per diem'];
 const STATUSES = ['Active', 'On Leave', 'Suspended', 'Terminated'];
@@ -33,8 +33,8 @@ const emailOk = e => /^[^@\s]+@[^@\s]+$/.test(e) && domainAllowed(e);
 
 /* fields only company-wide editors may change: they decide who someone reports to and what
    they can see. Managers may not change them until the owner names a manager's fields. */
-const MANAGER_LOCKED = ['jobTitle', 'department', 'managerEmail', 'workEmail'];
-const FIELD_NAMES = { jobTitle: 'job title', department: 'department', managerEmail: 'manager email', workEmail: 'work email' };
+const MANAGER_LOCKED = ['jobTitle', 'department', 'managerEmail', 'workEmail', 'first', 'last', 'nickname'];
+const FIELD_NAMES = { jobTitle: 'job title', department: 'department', managerEmail: 'manager email', workEmail: 'work email', first: 'first name', last: 'last name', nickname: 'nickname' };
 
 /* Compare two written names for equality without demanding an exact keystroke match.
    NFD splits an accented letter into base + combining mark, so stripping the marks folds
@@ -116,6 +116,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
       const takePatch = (src, forCreate, selfId) => {
         const patch = {};
         for (const k of WRITABLE) if (Object.prototype.hasOwnProperty.call(src, k)) patch[k] = cleanStr(src[k], k === 'workEmail' || k === 'personalEmail' ? 160 : 120);
+        if (!forCreate && (('first' in patch && !patch.first) || ('last' in patch && !patch.last))) return { error: 'First and last name cannot be blank' };
         if (patch.termDate && !/^\d{4}-\d{2}-\d{2}$/.test(patch.termDate)) return { error: 'Term date must be a date' };
         if (patch.leaveType && !LEAVE_TYPES.includes(patch.leaveType)) return { error: 'leaveType must be one of ' + LEAVE_TYPES.join(', ') };
         /* a leave type only means something while someone is on leave */
