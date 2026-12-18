@@ -185,7 +185,7 @@ function Scheduler({ me, access, onBack }) {
       rs.forEach(({ k, ds }) => offices.forEach(o => {
         const draft = PD_DRAFTS.get(k, o);
         const doc = draft || ds.find(d => d.office === o);
-        ((doc && doc.shifts) || []).forEach(sh => out.push({ ...sh, _office: o }));
+        ((doc && doc.shifts) || []).forEach(sh => out.push({ ...sh, pub: sh.pub || !!(doc && doc.published && !draft), _office: o }));
       }));
       setExtra(out);
     });
@@ -246,7 +246,7 @@ function Scheduler({ me, access, onBack }) {
       }
       const next = {};
       // _base is the week as the server sent it: what the draft's changes are measured from
-      scheds.forEach(d => { if (Array.isArray(d.shifts)) next[d.office] = { ...d, _base: JSON.parse(JSON.stringify(d.shifts)) }; });
+      scheds.forEach(d => { if (Array.isArray(d.shifts)) { if (d.published) d = { ...d, shifts: d.shifts.map(x => x.pub ? x : { ...x, pub: true }) }; next[d.office] = { ...d, _base: JSON.parse(JSON.stringify(d.shifts)) }; } });
       let kept = false; const clashed = [];
       offices.forEach(o => {
         const draft = PD_DRAFTS.get(weekKey, o);
@@ -849,15 +849,7 @@ function Scheduler({ me, access, onBack }) {
           </button>
         </div>
 
-        {ctx && (
-        <div className="card fade-in" onClick={e => e.stopPropagation()} style={{ position: 'fixed', left: Math.min(ctx.x, window.innerWidth - 230), top: Math.min(ctx.y, window.innerHeight - 70), zIndex: 95, padding: 6, boxShadow: 'var(--shadow-lg)', minWidth: 210 }}>
-          <button className="btn btn-quiet" style={{ width: '100%', justifyContent: 'flex-start', fontSize: 13.5 }} onClick={() => { window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: ctx.id } })); setCtx(null); }}>
-            <Icon name="users" /> Open {ctx.name}’s record
-          </button>
-        </div>
-      )}
-
-      {wkAsk && <WeekStartModal onSaved={() => { setWkAsk(false); setWeekKey(thisWeekKey()); load(true); }} onClose={() => setWkAsk(false)} flash={flash} />}
+        {wkAsk && <WeekStartModal onSaved={() => { setWkAsk(false); setWeekKey(thisWeekKey()); load(true); }} onClose={() => setWkAsk(false)} flash={flash} />}
         {pubAsk && <PublishAsk unpubCount={unpubCount} onPick={publish} onClose={() => setPubAsk(false)} />}
         {modal && <ShiftModal key={(modal.shift && modal.shift.id) || 'new'} modal={modal} offices={offices} weekShifts={allWeekShifts} timeOff={timeOff} regIndex={regIndex} onSave={saveShift} onDelete={deleteShift} onClose={() => setModal(null)} />}
         {impOpen && <ScheduleImportModal offices={OFFICES} flash={flash} onDone={() => { setImpOpen(false); load(true); }} onClose={() => setImpOpen(false)} />}
@@ -1092,6 +1084,14 @@ function Scheduler({ me, access, onBack }) {
           </div>
         </div>
       </div>
+
+      {ctx && (
+        <div className="card fade-in" onClick={e => e.stopPropagation()} style={{ position: 'fixed', left: Math.min(ctx.x, window.innerWidth - 230), top: Math.min(ctx.y, window.innerHeight - 70), zIndex: 95, padding: 6, boxShadow: 'var(--shadow-lg)', minWidth: 210 }}>
+          <button className="btn btn-quiet" style={{ width: '100%', justifyContent: 'flex-start', fontSize: 13.5 }} onClick={() => { window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: ctx.id } })); setCtx(null); }}>
+            <Icon name="users" /> Open {ctx.name}’s record
+          </button>
+        </div>
+      )}
 
       {wkAsk && <WeekStartModal onSaved={() => { setWkAsk(false); setWeekKey(thisWeekKey()); load(true); }} onClose={() => setWkAsk(false)} flash={flash} />}
       {pubAsk && <PublishAsk unpubCount={unpubCount} onPick={publish} onClose={() => setPubAsk(false)} />}
