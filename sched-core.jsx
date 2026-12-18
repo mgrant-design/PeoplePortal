@@ -62,6 +62,13 @@ function weekDaysFor(weekKey) {
     return { date: isoDate(d), dow: i, dname: DAY_NAMES[d.getDay()], dnum: d.getDate(), month: MONTH_NAMES[d.getMonth()] };
   });
 }
+/* n consecutive day descriptors from an ISO date (same shape as weekDaysFor) */
+function spanDays(firstISO, n) {
+  return Array.from({ length: n }, (_, i) => {
+    const d = parseISO(addDaysISO(firstISO, i));
+    return { date: isoDate(d), dow: i % 7, dname: DAY_NAMES[d.getDay()], dnum: d.getDate(), month: MONTH_NAMES[d.getMonth()] };
+  });
+}
 /* Human label for a week, e.g. "Mar 2 – 8" or "Dec 29 – Jan 4" */
 function weekLabel(weekKey) {
   const a = parseISO(weekKey), b = parseISO(addDaysISO(weekKey, 6));
@@ -139,7 +146,7 @@ function schedAction(body) {
 
 Object.assign(window, {
   SHIFT_PRESETS, WEEK_STARTS, setWeekStart, weekStart,
-  weekKeyOf, addDaysISO, addWeeks, thisWeekKey, weekDaysFor, weekLabel, isoDate, parseISO,
+  weekKeyOf, addDaysISO, addWeeks, thisWeekKey, weekDaysFor, spanDays, weekLabel, isoDate, parseISO,
   timeMins, shiftHrs, fmt12, shiftRange, timesOverlap, shiftConflicts, newShiftId, breakLabel,
   fetchSchedules, fetchSchedTemplates, schedAction, fetchApprovedTimeOff,
 });
