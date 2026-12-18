@@ -262,6 +262,35 @@ const DI_GUESS = {
   phone: h => /(cell|mobile|phone)/.test(h),
 };
 
+const DI_NICKS = [['robert', 'bob', 'rob', 'bobby'], ['william', 'bill', 'will', 'billy'], ['elizabeth', 'liz', 'beth', 'betty', 'eliza'], ['katherine', 'catherine', 'kate', 'kathy', 'katie'], ['michael', 'mike'], ['jennifer', 'jen', 'jenny'], ['christopher', 'chris'], ['richard', 'rick', 'rich', 'dick'], ['james', 'jim', 'jimmy'], ['joseph', 'joe'], ['thomas', 'tom'], ['margaret', 'maggie', 'peggy', 'meg'], ['patricia', 'pat', 'patty', 'trish'], ['susan', 'sue', 'suzy'], ['daniel', 'dan', 'danny'], ['matthew', 'matt'], ['anthony', 'tony'], ['samantha', 'sam'], ['alexander', 'alex'], ['nicholas', 'nick'], ['stephanie', 'steph'], ['deborah', 'debbie', 'deb'], ['jonathan', 'jon'], ['john', 'johnny', 'jack']];
+function deLev(a, b) {
+  const m = a.length, n = b.length; if (!m || !n) return Math.max(m, n);
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+  return prev[n];
+}
+/* how alike two first names are: 3 same, 2 nickname / starts alike / one letter off, 0 different */
+function deFirstScore(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 3;
+  if (DI_NICKS.some(g => g.includes(a) && g.includes(b))) return 2;
+  if (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a))) return 2;
+  return deLev(a, b) <= 1 && Math.min(a.length, b.length) >= 4 ? 2 : 0;
+}
+/* the people on the roster a row might be, best first: the same last name (or one letter off) with a similar first name */
+function deCandidates(first, last, all) {
+  const f = deFold(first), l = deFold(last);
+  if (!l) return [];
+  return all.map(e => {
+    const el = deFold(e.last), ef = deFold(e.first);
+    const ls = el === l ? 3 : (l.length >= 4 && deLev(el, l) <= 1 ? 2 : 0);
+    if (!ls) return null;
+    const fs2 = deFirstScore(f, ef);
+    if (f && !fs2) return null;   // a different first name is not a candidate
+    return { e, score: ls * 10 + fs2 + (e.status === 'Active' ? 0.5 : 0) };
+  }).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, 6).map(x => x.e);
+}
+
 function DirImport({ all, onClose, onApply }) {
   const [grid, setGrid] = useState(null);                // parsed rows, first row = headers
   const [file, setFile] = useState('');
@@ -269,6 +298,7 @@ function DirImport({ all, onClose, onApply }) {
   const [doStart, setDoStart] = useState(true);
   const [doPhone, setDoPhone] = useState(true);
   const [overwrite, setOverwrite] = useState(false);
+  const [choices, setChoices] = useState({});        // line → empId | 'skip'
   const [err, setErr] = useState('');
 
   const load = (f) => {
@@ -281,10 +311,26 @@ function DirImport({ all, onClose, onApply }) {
       const heads = rows[0].map(h => String(h).trim().toLowerCase());
       const m = {};
       Object.keys(DI_GUESS).forEach(role => { const i = heads.findIndex(DI_GUESS[role]); m[role] = i >= 0 ? String(i) : ''; });
-      setGrid(rows); setMap(m);
+      setGrid(rows); setMap(m); setChoices({});
     };
     r.onerror = () => setErr('Could not read that file.');
     r.readAsText(f);
+  };
+
+  /* what an import row would change for one person, honouring merge (blanks only) or replace */
+  const changesFor = (emp, startRaw, phoneRaw, skipped) => {
+    const out = [];
+    if (doStart && startRaw) {
+      const d = deDate(startRaw);
+      if (!d) skipped.push({ who: emp.name, what: 'start date', raw: startRaw });
+      else if (d !== (emp.startDate || '') && (overwrite || !emp.startDate)) out.push({ id: emp.id, who: emp.name, k: 'startDate', label: 'Start date', from: emp.startDate || '', value: d });
+    }
+    if (doPhone && phoneRaw) {
+      const p = cleanPhone(phoneRaw);
+      if (!p) skipped.push({ who: emp.name, what: 'cell phone', raw: phoneRaw });
+      else if (p !== (emp.mobile || '') && (overwrite || !emp.mobile)) out.push({ id: emp.id, who: emp.name, k: 'mobile', label: 'Cell phone', from: emp.mobile || '', value: p });
+    }
+    return out;
   };
 
   const result = useMemo(() => {
@@ -295,32 +341,48 @@ function DirImport({ all, onClose, onApply }) {
       [e.workEmail, e.personalEmail].forEach(x => { const k = String(x || '').trim().toLowerCase(); if (k) byEmail.set(k, e); });
       const k = deFold((e.first || '') + (e.last || '')); if (k) byName.set(k, byName.has(k) ? 'dup' : e);
     });
-    const changes = [], unmatched = [], skipped = [];
+    const changes = [], unmatched = [], skipped = [], review = [];
     grid.slice(1).forEach((row, i) => {
       const cell = role => (col(role) >= 0 ? String(row[col(role)] || '').trim() : '');
-      let emp = null;
+      const startRaw = cell('start'), phoneRaw = cell('phone');
+      let first = cell('first'), last = cell('last');
+      if (!first && !last && cell('name')) {
+        const n = cell('name');
+        if (n.includes(',')) { const [l, f] = n.split(','); first = f.trim().split(/\s+/)[0] || ''; last = l.trim(); }
+        else { const t = n.split(/\s+/); first = t[0] || ''; last = t.length > 1 ? t[t.length - 1] : ''; }
+      }
+      const who = cell('email') || cell('name') || (first + ' ' + last).trim() || '(blank)';
+      let emp = null, why = 'Not found on the roster';
       const em = cell('email').toLowerCase();
       if (em && byEmail.has(em)) emp = byEmail.get(em);
       if (!emp) {
-        const nm = cell('first') || cell('last') ? deFold(cell('first') + cell('last')) : (() => { const n = cell('name'); if (n.includes(',')) { const [l, f] = n.split(','); return deFold(f + l); } return deFold(n); })();
-        const hit = nm && byName.get(nm);
+        const hit = deFold(first + last) && byName.get(deFold(first + last));
         if (hit && hit !== 'dup') emp = hit;
-        else if (hit === 'dup') { unmatched.push({ line: i + 2, who: cell('name') || (cell('first') + ' ' + cell('last')), why: 'More than one person on the roster has that name — add an email column' }); return; }
+        else if (hit === 'dup') why = 'More than one person has that name';
       }
-      if (!emp) { unmatched.push({ line: i + 2, who: em || cell('name') || (cell('first') + ' ' + cell('last')).trim() || '(blank)', why: 'Not found on the roster' }); return; }
-      if (doStart && col('start') >= 0 && cell('start')) {
-        const d = deDate(cell('start'));
-        if (!d) skipped.push({ who: emp.name, what: 'start date', raw: cell('start') });
-        else if (d !== (emp.startDate || '') && (overwrite || !emp.startDate)) changes.push({ id: emp.id, who: emp.name, k: 'startDate', label: 'Start date', from: emp.startDate || '', value: d });
-      }
-      if (doPhone && col('phone') >= 0 && cell('phone')) {
-        const p = cleanPhone(cell('phone'));
-        if (!p) skipped.push({ who: emp.name, what: 'cell phone', raw: cell('phone') });
-        else if (p !== (emp.mobile || '') && (overwrite || !emp.mobile)) changes.push({ id: emp.id, who: emp.name, k: 'mobile', label: 'Cell phone', from: emp.mobile || '', value: p });
-      }
+      if (emp) { changesFor(emp, startRaw, phoneRaw, skipped).forEach(c => changes.push(c)); return; }
+      const cands = deCandidates(first, last, all);
+      if (cands.length && (startRaw || phoneRaw)) review.push({ line: i + 2, who, why: why === 'Not found on the roster' ? 'No exact match — possible matches' : why, cands, startRaw, phoneRaw });
+      else unmatched.push({ line: i + 2, who, why });
     });
-    return { changes, unmatched, skipped, rows: grid.length - 1 };
+    return { changes, unmatched, skipped, review, rows: grid.length - 1 };
   }, [grid, map, doStart, doPhone, overwrite, all.length]);
+
+  /* the rows you resolved by hand, as changes of the same kind */
+  const picked = useMemo(() => {
+    if (!result) return { changes: [], skipped: [] };
+    const out = [], skipped = [];
+    result.review.forEach(r => {
+      const c = choices[r.line];
+      if (!c || c === 'skip') return;
+      const emp = all.find(e => e.id === c);
+      if (emp) changesFor(emp, r.startRaw, r.phoneRaw, skipped).forEach(x => out.push(x));
+    });
+    return { changes: out, skipped };
+  }, [result, choices, doStart, doPhone, overwrite]);
+  const allChanges = result ? [...result.changes, ...picked.changes] : [];
+  const undecided = result ? result.review.filter(r => !choices[r.line]).length : 0;
+
 
   const sel = { padding: '6px 8px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 13, appearance: 'auto' };
   const heads = grid ? grid[0] : [];
@@ -354,14 +416,17 @@ function DirImport({ all, onClose, onApply }) {
             <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13, marginBottom: 12 }}>
               <label><input type="checkbox" checked={doStart} onChange={e => setDoStart(e.target.checked)} /> Update start dates</label>
               <label><input type="checkbox" checked={doPhone} onChange={e => setDoPhone(e.target.checked)} /> Update cell phones</label>
-              <label title="Off: only people with nothing there now are filled in"><input type="checkbox" checked={overwrite} onChange={e => setOverwrite(e.target.checked)} /> Replace values that are already filled in</label>
+              <span style={{ display: 'flex', gap: 14, alignItems: 'center', paddingLeft: 12, borderLeft: '1px solid var(--line)' }}>
+                <label title="Only fill in what is blank on the roster; never touch a value that is already there"><input type="radio" name="dimode" checked={!overwrite} onChange={() => setOverwrite(false)} /> <b>Merge</b> — fill in blanks only</label>
+                <label title="Use the file's value even where the roster already has one"><input type="radio" name="dimode" checked={overwrite} onChange={() => setOverwrite(true)} /> <b>Replace</b> — overwrite what's there</label>
+              </span>
             </div>
 
-            <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>{result.changes.length} change{result.changes.length === 1 ? '' : 's'} to add{overwrite ? '' : ' (blanks only)'}</div>
+            <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>{allChanges.length} change{allChanges.length === 1 ? '' : 's'} to add ({overwrite ? 'replace' : 'merge, blanks only'})</div>
             <div style={{ maxHeight: 240, overflow: 'auto', border: '1px solid var(--line)', borderRadius: 'var(--r-md)' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
                 <tbody>
-                  {result.changes.map((c, i) => (
+                  {allChanges.map((c, i) => (
                     <tr key={i} style={{ borderBottom: '1px solid var(--line-soft)' }}>
                       <td style={{ padding: '5px 10px', fontWeight: 600 }}>{c.who}</td>
                       <td style={{ padding: '5px 10px', color: 'var(--ink-3)' }}>{c.label}</td>
@@ -369,10 +434,25 @@ function DirImport({ all, onClose, onApply }) {
                       <td style={{ padding: '5px 10px' }}>→ <b>{c.value}</b></td>
                     </tr>
                   ))}
-                  {!result.changes.length && <tr><td style={{ padding: 14, color: 'var(--ink-3)' }}>Nothing to change with these settings.</td></tr>}
+                  {!allChanges.length && <tr><td style={{ padding: 14, color: 'var(--ink-3)' }}>Nothing to change with these settings.</td></tr>}
                 </tbody>
               </table>
             </div>
+            {result.review.length > 0 && (
+              <div style={{ marginTop: 14, padding: 12, border: '1.5px solid var(--warn)', borderRadius: 'var(--r-md)', background: 'var(--warn-soft)' }}>
+                <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>Needs your decision — {result.review.length} row{result.review.length === 1 ? '' : 's'} could not be matched for certain{undecided ? ` (${undecided} not decided yet; they are left out unless you pick someone)` : ''}</div>
+                {result.review.map(r => (
+                  <div key={r.line} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '6px 0', borderTop: '1px solid var(--line-soft)', fontSize: 13 }}>
+                    <div style={{ flex: '1 1 200px' }}><b>{r.who}</b><div style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>Line {r.line} · {r.why}{r.startRaw ? ' · start ' + r.startRaw : ''}{r.phoneRaw ? ' · phone ' + r.phoneRaw : ''}</div></div>
+                    <select value={choices[r.line] || ''} onChange={e => setChoices(c => ({ ...c, [r.line]: e.target.value }))} style={{ ...sel, flex: '1 1 300px' }}>
+                      <option value="">— decide —</option>
+                      {r.cands.map(e => <option key={e.id} value={e.id}>{e.name} — {[e.department, e.location].filter(Boolean).join(', ') || 'no department'}{e.status !== 'Active' ? ' (' + e.status + ')' : ''}{e.mobile ? ' · has phone' : ''}{e.startDate ? ' · has start date' : ''}</option>)}
+                      <option value="skip">Skip this row</option>
+                    </select>
+                  </div>
+                ))}
+              </div>
+            )}
             {result.skipped.length > 0 && <details style={{ marginTop: 10, fontSize: 12.5 }}><summary>{result.skipped.length} value{result.skipped.length === 1 ? '' : 's'} skipped because they could not be read</summary>
               {result.skipped.map((x, i) => <div key={i} style={{ color: 'var(--ink-2)' }}>{x.who} — {x.what}: “{x.raw}”</div>)}</details>}
             {result.unmatched.length > 0 && <details style={{ marginTop: 8, fontSize: 12.5 }}><summary>{result.unmatched.length} row{result.unmatched.length === 1 ? '' : 's'} not matched to anyone</summary>
@@ -380,7 +460,7 @@ function DirImport({ all, onClose, onApply }) {
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
               <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
-              <button className="btn btn-primary" disabled={!result.changes.length} onClick={() => onApply(result.changes)}><Icon name="check" /> Add {result.changes.length} change{result.changes.length === 1 ? '' : 's'} to the table</button>
+              <button className="btn btn-primary" disabled={!allChanges.length} onClick={() => onApply(allChanges)}><Icon name="check" /> Add {allChanges.length} change{allChanges.length === 1 ? '' : 's'} to the table</button>
             </div>
           </div>
         )}
