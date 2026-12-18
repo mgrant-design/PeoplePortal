@@ -419,7 +419,7 @@ button { font-family: inherit; cursor: pointer; }
 
 .avatar { border-radius: 50%; background: linear-gradient(150deg, var(--teal), var(--accent)); color: var(--on-accent); display: grid; place-items: center; font-weight: 600; font-family: var(--font-display); flex: none; }
 
-.pd-sched-wide .main { max-width: none; }
+.pd-sched-wide .main, .pd-page-wide .main { max-width: none; }
 .main { flex: 1; width: 100%; max-width: var(--maxw); margin: 0 auto; padding: clamp(20px, 4vw, 40px); }
 
 /* ===== Buttons ===== */

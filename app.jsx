@@ -520,6 +520,13 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
     };
   }, [navMode, access, flags, view]);
 
+  /* these pages use the full width of the screen instead of the standard column */
+  useEffect(() => {
+    const wide = ['applicants', 'reports', 'scrubs'].includes(view);
+    document.documentElement.classList.toggle('pd-page-wide', wide);
+    return () => document.documentElement.classList.remove('pd-page-wide');
+  }, [view]);
+
   const appRule = (id) => window.PD_ACCESS_RULES.appAllowed(id, access, me.emailLower, window.HR && window.HR.appAccess);
   const showNav = (n) => { const r = appRule(n.id); return r === null ? n.show(access) : r; };
   const renderView = () => {
