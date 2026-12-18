@@ -55,10 +55,12 @@ const ADMIN_FIELDS = [
   { k: 'startDate', label: 'Start date' },
   { k: 'employmentType', label: 'Employment type', options: ['', 'Full-time', 'Part-time', 'Per diem'] },
   { k: 'status', label: 'Status', options: ['Active', 'Suspended', 'Terminated'] },
+  { k: 'termDate', label: 'Term date', date: true, termOnly: true },
+  { k: 'termReason', label: 'Term reason', termOnly: true },
 ];
 /* managers can't change the fields that decide access and who someone is */
 /* a manager edits their team's contact details, not who reports to whom */
-const MANAGER_FIELDS = ADMIN_FIELDS.filter(f => !['jobTitle', 'department', 'workEmail', 'managerEmail'].includes(f.k));
+const MANAGER_FIELDS = ADMIN_FIELDS.filter(f => !['jobTitle', 'department', 'workEmail', 'managerEmail', 'termDate', 'termReason'].includes(f.k));
 
 /* Who someone reports to, chosen from the active people on the roster. Top-level, not inside
    the modal: a component defined in a render is new on every keystroke and loses focus. The
@@ -178,14 +180,14 @@ function EditRecordModal({ emp, fields, title, me, onSaved, onClose }) {
           <button className="btn btn-quiet" style={{ padding: 7 }} onClick={onClose}><Icon name="x" /></button>
         </div>
         <div className="pd-form2">
-          {fields.map(f => (
+          {fields.filter(f => !f.termOnly || form.status === 'Terminated').map(f => (
             <label key={f.k} style={{ display: 'block', gridColumn: f.k === 'address' ? '1 / -1' : 'auto' }}>
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 5 }}>{f.label}</div>
               {f.person
                 ? <ManagerSelect value={form[f.k]} selfId={emp.id} style={inp} onChange={v => set(f.k, v)} />
                 : f.options
                 ? <select value={form[f.k]} onChange={e => set(f.k, e.target.value)} style={{ ...inp, appearance: 'auto' }}>{f.options.map(o => <option key={o}>{o}</option>)}</select>
-                : <input value={form[f.k]} onChange={e => set(f.k, e.target.value)} style={inp} />}
+                : <input type={f.date ? 'date' : 'text'} value={form[f.k]} onChange={e => set(f.k, e.target.value)} style={inp} />}
             </label>
           ))}
         </div>

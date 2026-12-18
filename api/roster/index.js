@@ -23,7 +23,7 @@ const ROSTER_PK = {};
    provider/credential and system fields (npi, dea, license, paychexId, denticonId,
    windowsLogin) that must not be settable from a generic edit form. */
 const WRITABLE = ['first', 'middle', 'last', 'jobTitle', 'department', 'location',
-  'managerEmail', 'workEmail', 'personalEmail', 'mobile', 'startDate', 'status', 'employmentType'];
+  'managerEmail', 'workEmail', 'personalEmail', 'mobile', 'startDate', 'status', 'employmentType', 'termDate', 'termReason'];
 const EMPLOYMENT_TYPES = ['', 'Full-time', 'Part-time', 'Per diem'];
 const STATUSES = ['Active', 'Suspended', 'Terminated'];
 
@@ -115,6 +115,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
       const takePatch = (src, forCreate, selfId) => {
         const patch = {};
         for (const k of WRITABLE) if (Object.prototype.hasOwnProperty.call(src, k)) patch[k] = cleanStr(src[k], k === 'workEmail' || k === 'personalEmail' ? 160 : 120);
+        if (patch.termDate && !/^\d{4}-\d{2}-\d{2}$/.test(patch.termDate)) return { error: 'Term date must be a date' };
         if (patch.status && !STATUSES.includes(patch.status)) return { error: 'status must be one of ' + STATUSES.join(', ') };
         if (patch.employmentType && !EMPLOYMENT_TYPES.includes(patch.employmentType)) return { error: 'employmentType must be one of ' + EMPLOYMENT_TYPES.filter(Boolean).join(', ') };
         if (forCreate) {
@@ -185,6 +186,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
         const { patch, error } = takePatch(input.patch || {}, false, id);
         if (error) return send(400, { error });
         if (!Object.keys(patch).length) return send(400, { error: 'nothing to update' });
+        /* termination details are for people who may terminate; recording them later is not a status change, so no signature, approval or notice */
+        if (('termDate' in patch || 'termReason' in patch) && !access.terminate) return send(403, { error: "You don't have permission to change termination details.", needsPermission: 'terminate' });
         if (!access.viewAll) {
           const locked = MANAGER_LOCKED.filter(k => k in patch && patch[k] !== (existing[k] || ''));
           if (locked.length) return send(403, { error: 'Only HR, leadership or an admin can change the ' + locked.map(k => FIELD_NAMES[k]).join(', ') });
