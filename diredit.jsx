@@ -40,6 +40,8 @@ function DirectoryEditor({ me, access }) {
   const [errors, setErrors] = useState({});             // id → message
   const [msg, setMsg] = useState('');
   const [importing, setImporting] = useState(false);
+  const [creates, setCreates] = useState([]);           // people the import asked to add: { tmp, line, employee }
+  const [createErrors, setCreateErrors] = useState({});
   /* on a smaller screen the least-used columns start hidden so the rest stay readable; the chips above the table bring them back */
   const [hidden, setHidden] = useState(() => {
     const w = window.innerWidth;
@@ -93,7 +95,7 @@ function DirectoryEditor({ me, access }) {
     return next;
   });
   const dirtyIds = Object.keys(edits);
-  const dirtyCount = dirtyIds.length;
+  const dirtyCount = dirtyIds.length + creates.length;
   const pickedIds = Object.keys(picked).filter(id => picked[id]);
   const allShown = rows.length > 0 && rows.every(r => picked[r.id]);
 
@@ -106,7 +108,16 @@ function DirectoryEditor({ me, access }) {
   const save = async () => {
     if (saving || !dirtyCount) return;
     setSaving(true); setMsg(''); setErrors({});
-    let ok = 0; const bad = {};
+    let ok = 0; const bad = {}, cbad = {};
+    for (const c of creates) {
+      try {
+        const saved = await saveEmpRecord({ action: 'create', employee: c.employee });
+        applyEmpToRoster(deriveEmp(saved));
+        ok++;
+        setCreates(cur => cur.filter(x => x.tmp !== c.tmp));
+      } catch (e) { cbad[c.tmp] = e.message || 'Could not add them'; }
+    }
+    setCreateErrors(cbad);
     for (const id of dirtyIds) {
       const emp = all.find(e => e.id === id);
       if (!emp) continue;
@@ -118,12 +129,20 @@ function DirectoryEditor({ me, access }) {
       } catch (e) { bad[id] = e.message || 'Could not save'; }
     }
     setErrors(bad); setSaving(false); setTick(t => t + 1);
-    const failed = Object.keys(bad).length;
-    setMsg(`Saved ${ok} ${ok === 1 ? 'person' : 'people'}.` + (failed ? ` ${failed} could not be saved — the reason is shown on the row.` : ''));
+    const failed = Object.keys(bad).length + Object.keys(cbad).length;
+    setMsg(`Saved ${ok} ${ok === 1 ? 'person' : 'people'}.` + (failed ? ` ${failed} could not be saved — the reason is shown beside them.` : ''));
   };
-  const discard = () => { if (!dirtyCount || window.confirm('Throw away every change that has not been saved?')) { setEdits({}); setErrors({}); setMsg(''); } };
+  const discard = () => { if (!dirtyCount || window.confirm('Throw away every change that has not been saved?')) { setEdits({}); setCreates([]); setCreateErrors({}); setErrors({}); setMsg(''); } };
 
   const inp = { width: '100%', minWidth: 0, padding: '6px 8px', borderRadius: 'var(--r-sm)', fontSize: 'inherit', border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontFamily: 'var(--font-body)' };
+  /* ask for a name, add it to the Organization list, then use it */
+  const addNew = async (k, use) => {
+    const noun = k === 'department' ? 'department' : 'job title';
+    const name = (window.prompt('Name of the new ' + noun + ':') || '').trim();
+    if (!name) return;
+    try { await addToOrgList(k === 'department' ? 'departments' : 'titles', name); setTick(t => t + 1); use(name); }
+    catch (e) { window.alert('Could not add it: ' + (e.message === 'conflict' ? 'the list just changed, try again.' : e.message)); }
+  };
   const cell = (emp, f) => {
     const v = deValue(emp, edits, f.k);
     const changed = !!(edits[emp.id] && f.k in edits[emp.id]);
@@ -132,11 +151,13 @@ function DirectoryEditor({ me, access }) {
     if (f.kind === 'text') return <input value={v} onChange={e => setCell(emp, f.k, e.target.value)} style={st} placeholder="—" />;
     if (f.kind === 'date') return <input type="date" value={v} onChange={e => setCell(emp, f.k, e.target.value)} style={st} />;
     const opts = f.kind === 'select' ? f.options : lists[f.k];
+    const canAdd = f.k === 'department' || f.k === 'jobTitle';
     return (
-      <select value={v} onChange={e => setCell(emp, f.k, e.target.value)} style={{ ...st, appearance: 'auto' }}>
+      <select value={v} onChange={e => { if (e.target.value === '__add') addNew(f.k, name => setCell(emp, f.k, name)); else setCell(emp, f.k, e.target.value); }} style={{ ...st, appearance: 'auto' }}>
         <option value="">—</option>
         {v && !opts.includes(v) && <option value={v}>{v}{f.kind === 'list' ? ' (not on the list)' : ''}</option>}
         {opts.map(o => <option key={o} value={o}>{o}</option>)}
+        {canAdd && <option value="__add">+ Add a new {f.k === 'department' ? 'department' : 'job title'}…</option>}
       </select>
     );
   };
@@ -191,19 +212,35 @@ function DirectoryEditor({ me, access }) {
           {DE_BULK.map(f => <option key={f.k} value={f.k}>{f.label}</option>)}
         </select>
         <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>to</span>
-        <select value={bulkValue} onChange={e => setBulkValue(e.target.value)} style={{ ...inp, width: 'auto', minWidth: 180, appearance: 'auto' }}>
+        <select value={bulkValue} onChange={e => { if (e.target.value === '__add') addNew(bulkField, setBulkValue); else setBulkValue(e.target.value); }} style={{ ...inp, width: 'auto', minWidth: 180, appearance: 'auto' }}>
           <option value="">— blank —</option>{bulkOpts.map(o => <option key={o} value={o}>{o}</option>)}
+          {(bulkField === 'department' || bulkField === 'jobTitle') && <option value="__add">+ Add a new {bulkField === 'department' ? 'department' : 'job title'}…</option>}
         </select>
         <button className="btn btn-ghost" disabled={!pickedIds.length} onClick={applyBulk}>Apply to selected</button>
       </div>
 
-      {importing && <DirImport all={all} lists={lists} onClose={() => setImporting(false)} onApply={(changes) => {
+      {importing && <DirImport all={all} lists={lists} onClose={() => setImporting(false)} onApply={(changes, newPeople) => {
         changes.forEach(c => { const emp = all.find(e => e.id === c.id); if (emp) setCell(emp, c.k, c.value); });
+        if (newPeople.length) setCreates(cur => [...cur, ...newPeople.map((n, i) => ({ tmp: 'n' + Date.now() + i, line: n.line, employee: n.employee }))]);
         setImporting(false);
-        setMsg(`Added ${changes.length} change${changes.length === 1 ? '' : 's'} from the file. Look them over, then save.`);
+        setMsg(`Added ${changes.length} change${changes.length === 1 ? '' : 's'}${newPeople.length ? ' and ' + newPeople.length + ' new ' + (newPeople.length === 1 ? 'person' : 'people') : ''} from the file. Look them over, then save.`);
       }} />}
 
       {msg && <div style={{ marginBottom: 10, padding: '9px 12px', borderRadius: 'var(--r-md)', background: 'var(--accent-softer)', fontSize: 13.5 }}>{msg}</div>}
+
+      {creates.length > 0 && (
+        <div className="card" style={{ padding: 12, marginBottom: 12, border: '1.5px solid var(--accent)', background: 'var(--accent-softer)' }}>
+          <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>New people to add to the roster ({creates.length}) — created when you save</div>
+          {creates.map(c => (
+            <div key={c.tmp} style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap', padding: '4px 0', fontSize: 13, borderTop: '1px solid var(--line-soft)' }}>
+              <b>{c.employee.first} {c.employee.last}</b>
+              <span style={{ color: 'var(--ink-3)' }}>{[c.employee.workEmail, c.employee.location, c.employee.department, c.employee.jobTitle, c.employee.employmentType, c.employee.startDate, c.employee.mobile].filter(Boolean).join(' · ')}</span>
+              {createErrors[c.tmp] && <span style={{ color: 'oklch(0.5 0.17 25)' }}>{createErrors[c.tmp]}</span>}
+              <button className="btn btn-quiet" style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: 12 }} onClick={() => setCreates(cur => cur.filter(x => x.tmp !== c.tmp))}>Remove</button>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="card" style={{ padding: 0, overflow: 'auto', maxHeight: '64vh' }}>
         <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 'clamp(11.5px, 0.5vw + 5px, 13px)' }}>
@@ -233,9 +270,9 @@ function DirectoryEditor({ me, access }) {
       </div>
 
       <div style={{ position: 'sticky', bottom: 0, display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'flex-end', padding: '12px 0', background: 'var(--bg)' }}>
-        <span style={{ fontSize: 13, color: 'var(--ink-3)', marginRight: 'auto' }}>{dirtyCount ? `${dirtyCount} ${dirtyCount === 1 ? 'person has' : 'people have'} unsaved changes` : 'No unsaved changes'}</span>
+        <span style={{ fontSize: 13, color: 'var(--ink-3)', marginRight: 'auto' }}>{dirtyCount ? `${dirtyCount} ${dirtyCount === 1 ? 'person has' : 'people have'} unsaved changes${creates.length ? ' (' + creates.length + ' new)' : ''}` : 'No unsaved changes'}</span>
         <button className="btn btn-ghost" disabled={!dirtyCount || saving} onClick={discard}>Discard</button>
-        <button className="btn btn-primary" disabled={!dirtyCount || saving} onClick={save}><Icon name="check" /> {saving ? 'Saving…' : `Save ${dirtyCount || ''} edited ${dirtyCount === 1 ? 'person' : 'people'}`}</button>
+        <button className="btn btn-primary" disabled={!dirtyCount || saving} onClick={save}><Icon name="check" /> {saving ? 'Saving…' : `Save ${dirtyCount || ''} ${dirtyCount === 1 ? 'person' : 'people'}`}</button>
       </div>
     </div>
   );
@@ -344,7 +381,8 @@ function DirImport({ all, lists, onClose, onApply }) {
   const [map, setMap] = useState({});                    // role → column index (as string) or ''
   const [use, setUse] = useState({ start: true, phone: true, dept: true, title: true, office: true, employment: true });
   const [overwrite, setOverwrite] = useState(false);
-  const [choices, setChoices] = useState({});        // line → empId | 'skip'
+  const [choices, setChoices] = useState({});        // line → empId | 'skip' | 'new'
+  const [newInfo, setNewInfo] = useState({});         // line → { email, office } for a row that becomes a new person
   const [err, setErr] = useState('');
 
   const load = (f) => {
@@ -406,25 +444,46 @@ function DirImport({ all, lists, onClose, onApply }) {
       }
       if (emp) { changesFor(emp, vals, skipped).forEach(c => changes.push(c)); return; }
       const cands = deCandidates(first, last, all);
-      if (cands.length && Object.values(vals).some(Boolean)) review.push({ line: i + 2, who, why: why === 'Not found on the roster' ? 'No exact match — possible matches' : why, cands, vals });
-      else unmatched.push({ line: i + 2, who, why });
+      if (who === '(blank)') unmatched.push({ line: i + 2, who, why: 'Empty row' });
+      else review.push({ line: i + 2, who, why: cands.length && why === 'Not found on the roster' ? 'No exact match — possible matches' : why, cands, vals, first, last, email: cell('email') });
     });
     return { changes, unmatched, skipped, review, rows: grid.length - 1 };
   }, [grid, map, use, overwrite, all.length]);
 
   /* the rows you resolved by hand, as changes of the same kind */
+  const newFor = (r) => newInfo[r.line] || { email: window.PD_ACCESS_RULES.domainAllowed(r.email) ? r.email.toLowerCase() : '', office: (() => { const o = r.vals.office ? normImport('office', r.vals.office, lists) : null; return o && o.value ? o.value : ''; })() };
+  const newProblem = (r) => {
+    const n = newFor(r);
+    if (!r.first || !r.last) return 'Needs a first and a last name';
+    if (!window.PD_ACCESS_RULES.domainAllowed(n.email)) return 'Needs a company work email';
+    if (all.some(e => String(e.workEmail || '').toLowerCase() === n.email.toLowerCase())) return 'That email is already on the roster';
+    if (!n.office) return 'Pick an office';
+    return '';
+  };
   const picked = useMemo(() => {
-    if (!result) return { changes: [], skipped: [] };
-    const out = [], skipped = [];
+    if (!result) return { changes: [], skipped: [], creates: [] };
+    const out = [], skipped = [], creates = [];
     result.review.forEach(r => {
       const c = choices[r.line];
       if (!c || c === 'skip') return;
+      if (c === 'new') {
+        if (newProblem(r)) return;
+        const n = newFor(r), emp = { first: r.first, last: r.last, workEmail: n.email.toLowerCase(), location: n.office };
+        IMPORT_FIELDS.forEach(f => {
+          if (!use[f.role] || !r.vals[f.role] || f.k === 'location') return;
+          const v = normImport(f.role, r.vals[f.role], lists);
+          if (v.error) skipped.push({ who: r.first + ' ' + r.last, what: f.label.toLowerCase(), raw: r.vals[f.role] }); else emp[f.k] = v.value;
+        });
+        creates.push({ line: r.line, employee: emp });
+        return;
+      }
       const emp = all.find(e => e.id === c);
       if (emp) changesFor(emp, r.vals, skipped).forEach(x => out.push(x));
     });
-    return { changes: out, skipped };
-  }, [result, choices, use, overwrite]);
+    return { changes: out, skipped, creates };
+  }, [result, choices, newInfo, use, overwrite]);
   const allChanges = result ? [...result.changes, ...picked.changes] : [];
+  const newPeople = picked.creates;
   const undecided = result ? result.review.filter(r => !choices[r.line]).length : 0;
 
 
@@ -465,7 +524,7 @@ function DirImport({ all, lists, onClose, onApply }) {
               </span>
             </div>
 
-            <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>{allChanges.length} change{allChanges.length === 1 ? '' : 's'} to add ({overwrite ? 'replace' : 'merge, blanks only'})</div>
+            <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>{allChanges.length} change{allChanges.length === 1 ? '' : 's'}{newPeople.length ? ' and ' + newPeople.length + ' new ' + (newPeople.length === 1 ? 'person' : 'people') : ''} to add ({overwrite ? 'replace' : 'merge, blanks only'})</div>
             <div style={{ maxHeight: 240, overflow: 'auto', border: '1px solid var(--line)', borderRadius: 'var(--r-md)' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
                 <tbody>
@@ -477,23 +536,50 @@ function DirImport({ all, lists, onClose, onApply }) {
                       <td style={{ padding: '5px 10px' }}>→ <b>{c.value}</b>{c.note ? <span style={{ color: 'var(--warn)' }}>{c.note}</span> : null}</td>
                     </tr>
                   ))}
-                  {!allChanges.length && <tr><td style={{ padding: 14, color: 'var(--ink-3)' }}>Nothing to change with these settings.</td></tr>}
+                  {newPeople.map((c, i) => (
+                    <tr key={'n' + i} style={{ borderBottom: '1px solid var(--line-soft)', background: 'var(--accent-softer)' }}>
+                      <td style={{ padding: '5px 10px', fontWeight: 600 }}>{c.employee.first} {c.employee.last}</td>
+                      <td style={{ padding: '5px 10px', color: 'var(--ink-3)' }}>New person</td>
+                      <td style={{ padding: '5px 10px', color: 'var(--ink-3)' }} colSpan={2}>{[c.employee.workEmail, c.employee.location, c.employee.department, c.employee.jobTitle, c.employee.employmentType, c.employee.startDate, c.employee.mobile].filter(Boolean).join(' · ')}</td>
+                    </tr>
+                  ))}
+                  {!allChanges.length && !newPeople.length && <tr><td style={{ padding: 14, color: 'var(--ink-3)' }}>Nothing to change with these settings.</td></tr>}
                 </tbody>
               </table>
             </div>
             {result.review.length > 0 && (
               <div style={{ marginTop: 14, padding: 12, border: '1.5px solid var(--warn)', borderRadius: 'var(--r-md)', background: 'var(--warn-soft)' }}>
-                <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>Needs your decision — {result.review.length} row{result.review.length === 1 ? '' : 's'} could not be matched for certain{undecided ? ` (${undecided} not decided yet; they are left out unless you pick someone)` : ''}</div>
-                {result.review.map(r => (
-                  <div key={r.line} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '6px 0', borderTop: '1px solid var(--line-soft)', fontSize: 13 }}>
-                    <div style={{ flex: '1 1 200px' }}><b>{r.who}</b><div style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>Line {r.line} · {r.why}{IMPORT_FIELDS.filter(f => r.vals[f.role]).map(f => ' · ' + f.label.toLowerCase() + ' ' + r.vals[f.role]).join('')}</div></div>
-                    <select value={choices[r.line] || ''} onChange={e => setChoices(c => ({ ...c, [r.line]: e.target.value }))} style={{ ...sel, flex: '1 1 300px' }}>
-                      <option value="">— decide —</option>
-                      {r.cands.map(e => <option key={e.id} value={e.id}>{e.name} — {[e.department, e.location].filter(Boolean).join(', ') || 'no department'}{e.status !== 'Active' ? ' (' + e.status + ')' : ''}{e.mobile ? ' · has phone' : ''}{e.startDate ? ' · has start date' : ''}</option>)}
-                      <option value="skip">Skip this row</option>
-                    </select>
-                  </div>
-                ))}
+                <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>Needs your decision — {result.review.length} row{result.review.length === 1 ? '' : 's'} could not be matched for certain{undecided ? ` (${undecided} not decided yet; they are left out unless you choose)` : ''}</div>
+                {result.review.map(r => {
+                  const ch = choices[r.line] || '', n = newFor(r), prob = ch === 'new' ? newProblem(r) : '';
+                  const rest = [...all].filter(e => e.status === 'Active' && !r.cands.some(c => c.id === e.id)).sort((x, y) => (x.name || '').localeCompare(y.name || ''));
+                  const opt = e => <option key={e.id} value={e.id}>{e.name} — {[e.department, e.location].filter(Boolean).join(', ') || 'no department'}{e.status !== 'Active' ? ' (' + e.status + ')' : ''}{e.mobile ? ' · has phone' : ''}{e.startDate ? ' · has start date' : ''}</option>;
+                  return (
+                    <div key={r.line} style={{ padding: '7px 0', borderTop: '1px solid var(--line-soft)', fontSize: 13 }}>
+                      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <div style={{ flex: '1 1 200px' }}><b>{r.who}</b><div style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>Line {r.line} · {r.why}{IMPORT_FIELDS.filter(f => r.vals[f.role]).map(f => ' · ' + f.label.toLowerCase() + ' ' + r.vals[f.role]).join('')}</div></div>
+                        <select value={ch} onChange={e => setChoices(c => ({ ...c, [r.line]: e.target.value }))} style={{ ...sel, flex: '1 1 320px' }}>
+                          <option value="">— decide —</option>
+                          {r.cands.length > 0 && <optgroup label="Possible matches">{r.cands.map(opt)}</optgroup>}
+                          <optgroup label="Choose from the roster">{rest.map(opt)}</optgroup>
+                          <optgroup label="Or">
+                            <option value="new">Create a new roster entry for this person</option>
+                            <option value="skip">Skip this row</option>
+                          </optgroup>
+                        </select>
+                      </div>
+                      {ch === 'new' && (
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 6, paddingLeft: 4 }}>
+                          <input value={n.email} onChange={e => setNewInfo(x => ({ ...x, [r.line]: { ...n, email: e.target.value } }))} placeholder="work email (required)" style={{ ...sel, appearance: 'none', width: 240 }} />
+                          <select value={n.office} onChange={e => setNewInfo(x => ({ ...x, [r.line]: { ...n, office: e.target.value } }))} style={sel}>
+                            <option value="">— office (required) —</option>{(lists.location || []).map(o => <option key={o} value={o}>{o}</option>)}
+                          </select>
+                          <span style={{ fontSize: 12, color: prob ? 'oklch(0.5 0.17 25)' : 'var(--ink-3)' }}>{prob || 'Ready — created when you save'}</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
             {result.skipped.length > 0 && <details style={{ marginTop: 10, fontSize: 12.5 }}><summary>{result.skipped.length} value{result.skipped.length === 1 ? '' : 's'} skipped because they could not be read</summary>
@@ -503,7 +589,7 @@ function DirImport({ all, lists, onClose, onApply }) {
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
               <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
-              <button className="btn btn-primary" disabled={!allChanges.length} onClick={() => onApply(allChanges)}><Icon name="check" /> Add {allChanges.length} change{allChanges.length === 1 ? '' : 's'} to the table</button>
+              <button className="btn btn-primary" disabled={!allChanges.length && !newPeople.length} onClick={() => onApply(allChanges, newPeople)}><Icon name="check" /> Add {allChanges.length} change{allChanges.length === 1 ? '' : 's'}{newPeople.length ? ' and ' + newPeople.length + ' new ' + (newPeople.length === 1 ? 'person' : 'people') : ''} to the table</button>
             </div>
           </div>
         )}
