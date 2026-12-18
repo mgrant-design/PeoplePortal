@@ -113,11 +113,11 @@ function ListSelect({ field, value, style, onChange }) {
    Canada, "+63 917 123 4567" for the Philippines. The text service reads the stored form
    (it needs the leading + and the digits), so the format is one this app already accepts. */
 const PHONE_COUNTRIES = [
-  { cc: '1', name: 'United States / Canada', len: 10 },
-  { cc: '63', name: 'Philippines', len: 10 },
-  { cc: '52', name: 'Mexico', len: 10 },
-  { cc: '91', name: 'India', len: 10 },
-  { cc: '44', name: 'United Kingdom', len: 10 },
+  { cc: '1', short: 'US', name: 'United States / Canada', len: 10 },
+  { cc: '63', short: 'PH', name: 'Philippines', len: 10 },
+  { cc: '52', short: 'MX', name: 'Mexico', len: 10 },
+  { cc: '91', short: 'IN', name: 'India', len: 10 },
+  { cc: '44', short: 'UK', name: 'United Kingdom', len: 10 },
 ];
 /* a stored or typed number → { cc, digits } (digits are the national part). A number with no
    country code is taken as US when it has 10 digits, or 11 beginning with 1. */
@@ -160,8 +160,8 @@ function PhoneInput({ value, style, onChange }) {
   const full = p.digits.length >= c.len;
   return (
     <div style={{ display: 'flex', gap: 6 }}>
-      <select value={p.cc} onChange={e => onChange(formatPhone(e.target.value, p.digits.slice(0, 10)))} style={{ ...style, width: 'auto', flex: 'none', appearance: 'auto' }} title="Country code">
-        {PHONE_COUNTRIES.map(x => <option key={x.cc} value={x.cc}>+{x.cc} {x.name}</option>)}
+      <select value={p.cc} onChange={e => onChange(formatPhone(e.target.value, p.digits.slice(0, 10)))} style={{ ...style, width: 74, minWidth: 0, flex: 'none', padding: '6px 4px', appearance: 'auto' }} title="Country code">
+        {PHONE_COUNTRIES.map(x => <option key={x.cc} value={x.cc} title={x.name}>{x.short} +{x.cc}</option>)}
       </select>
       <input inputMode="numeric" value={formatPhone(p.cc, p.digits).replace(/^\+\d+\s?/, '')} placeholder="digits only"
         onChange={e => onChange(formatPhone(p.cc, e.target.value.replace(/\D/g, '').slice(0, c.len)))}
