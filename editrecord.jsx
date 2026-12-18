@@ -87,6 +87,10 @@ function ManagerSelect({ value, selfId, style, onChange }) {
 function ListSelect({ field, value, style, onChange }) {
   const options = useMemo(() => {
     const key = field === 'location' ? e => e.location || e.loc : e => e[field];
+    /* departments and job titles come from the lists kept under Organization, when there are any */
+    const kept = field === 'department' ? 'departments' : field === 'jobTitle' ? 'titles' : null;
+    const cfg = kept && window.HR && Array.isArray(window.HR[kept]) ? window.HR[kept].map(x => String((x && x.name) || x || '').trim()).filter(Boolean) : [];
+    if (cfg.length) return [...new Set(cfg)].sort((a, b) => a.localeCompare(b));
     const set = new Set();
     (typeof EMPLOYEES === 'undefined' ? [] : EMPLOYEES).forEach(e => { const v = String(key(e) || '').trim(); if (v && v !== 'Unassigned') set.add(v); });
     return [...set].sort((a, b) => a.localeCompare(b));
