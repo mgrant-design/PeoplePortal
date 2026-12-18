@@ -60,7 +60,7 @@ const ADMIN_FIELDS = [
 ];
 /* managers can't change the fields that decide access and who someone is */
 /* a manager edits their team's contact details, not who reports to whom */
-const MANAGER_FIELDS = ADMIN_FIELDS.filter(f => !['jobTitle', 'department', 'workEmail', 'managerEmail', 'termDate', 'termReason'].includes(f.k));
+const MANAGER_FIELDS = ADMIN_FIELDS.filter(f => !['jobTitle', 'department', 'workEmail', 'managerEmail'].includes(f.k) && !f.termOnly);
 
 /* Who someone reports to, chosen from the active people on the roster. Top-level, not inside
    the modal: a component defined in a render is new on every keystroke and loses focus. The
