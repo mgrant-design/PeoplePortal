@@ -13,8 +13,10 @@ const DE_FIELDS = [
   { k: 'employmentType', label: 'Employment', kind: 'select', options: ['Full-time', 'Part-time', 'Per diem'], w: 120 },
   { k: 'mobile', label: 'Cell phone', kind: 'text', w: 140 },
   { k: 'startDate', label: 'Start date', kind: 'date', w: 140 },
+  { k: 'termDate', label: 'Term date', kind: 'date', w: 140 },
+  { k: 'termReason', label: 'Term reason', kind: 'text', w: 200 },
 ];
-const DE_BULK = DE_FIELDS.filter(f => f.kind !== 'date' && f.k !== 'mobile');
+const DE_BULK = DE_FIELDS.filter(f => f.kind !== 'date' && f.k !== 'mobile' && f.k !== 'termReason');
 
 function deValue(emp, edits, k) {
   const e = edits[emp.id];
@@ -49,7 +51,7 @@ function DirectoryEditor({ me, access }) {
   const lists = useMemo(() => ({ department: listFor('department'), jobTitle: listFor('jobTitle'), location: listFor('location') }), [all.length, tick]);
   const onList = (k, v) => !v || !lists[k] || lists[k].includes(v);
 
-  const base = useMemo(() => all.filter(e => showInactive || e.status === 'Active'), [all.length, showInactive, tick]);
+  const base = useMemo(() => all.filter(e => showInactive || need === 'noterm' || e.status === 'Active'), [all.length, showInactive, need, tick]);
   const offices = useMemo(() => [...new Set(base.map(e => e.location).filter(Boolean))].sort(), [base]);
   const depts = useMemo(() => [...new Set(base.map(e => e.department).filter(Boolean))].sort(), [base]);
 
@@ -59,6 +61,7 @@ function DirectoryEditor({ me, access }) {
     ['mobile', 'No cell phone', e => !e.mobile],
     ['dept', 'No department', e => !e.department],
     ['title', 'No job title', e => !e.jobTitle],
+    ['noterm', 'Terminated with no term date', e => e.status === 'Terminated' && !e.termDate],
     ['offlist', 'Department or title not on the lists', e => !onList('department', e.department) || !onList('jobTitle', e.jobTitle)],
   ];
   const needFn = (NEEDS.find(n => n[0] === need) || [])[2];
@@ -178,7 +181,7 @@ function DirectoryEditor({ me, access }) {
       {msg && <div style={{ marginBottom: 10, padding: '9px 12px', borderRadius: 'var(--r-md)', background: 'var(--accent-softer)', fontSize: 13.5 }}>{msg}</div>}
 
       <div className="card" style={{ padding: 0, overflow: 'auto', maxHeight: '64vh' }}>
-        <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 1100, fontSize: 13 }}>
+        <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 1400, fontSize: 13 }}>
           <thead>
             <tr style={{ position: 'sticky', top: 0, zIndex: 2, background: 'var(--surface-2)' }}>
               <th style={{ padding: '9px 10px', width: 34, borderBottom: '1px solid var(--line)' }}>
