@@ -51,7 +51,7 @@ const ADMIN_FIELDS = [
   { k: 'location', label: 'Office / location', pick: 'location' },
   { k: 'managerEmail', label: 'Manager', person: true },
   { k: 'workEmail', label: 'Work email' },
-  { k: 'mobile', label: 'Mobile phone' },
+  { k: 'mobile', label: 'Mobile phone', phone: true },
   { k: 'startDate', label: 'Start date' },
   { k: 'employmentType', label: 'Employment type', options: ['', 'Full-time', 'Part-time', 'Per diem'] },
   { k: 'status', label: 'Status', options: ['Active', 'Suspended', 'Terminated'] },
@@ -105,6 +105,68 @@ function ListSelect({ field, value, style, onChange }) {
       {options.map(o => <option key={o} value={o}>{o}</option>)}
       <option value="__other">Other… (type a new one)</option>
     </select>
+  );
+}
+
+/* ---- phone numbers ----
+   Typed as digits, stored and shown as a phone number: "+1 (555) 123-4567" for the US and
+   Canada, "+63 917 123 4567" for the Philippines. The text service reads the stored form
+   (it needs the leading + and the digits), so the format is one this app already accepts. */
+const PHONE_COUNTRIES = [
+  { cc: '1', name: 'United States / Canada', len: 10 },
+  { cc: '63', name: 'Philippines', len: 10 },
+  { cc: '52', name: 'Mexico', len: 10 },
+  { cc: '91', name: 'India', len: 10 },
+  { cc: '44', name: 'United Kingdom', len: 10 },
+];
+/* a stored or typed number → { cc, digits } (digits are the national part). A number with no
+   country code is taken as US when it has 10 digits, or 11 beginning with 1. */
+function parsePhone(raw) {
+  const text = String(raw || '').trim();
+  const all = text.replace(/\D/g, '');
+  if (!all) return { cc: '1', digits: '' };
+  if (text.startsWith('+')) {
+    const hit = [...PHONE_COUNTRIES].sort((a, b) => b.cc.length - a.cc.length).find(c => all.startsWith(c.cc));
+    return hit ? { cc: hit.cc, digits: all.slice(hit.cc.length) } : { cc: '1', digits: all, unknown: true };
+  }
+  if (all.length === 11 && all[0] === '1') return { cc: '1', digits: all.slice(1) };
+  if (all.length === 11 && all.startsWith('09')) return { cc: '63', digits: all.slice(1) };   // a Philippines number written the local way
+  return { cc: '1', digits: all };
+}
+function formatPhone(cc, digits) {
+  const d = String(digits || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (cc === '1') {
+    const a = d.slice(0, 3), b = d.slice(3, 6), c = d.slice(6, 10);
+    return '+1 ' + (d.length <= 3 ? a : d.length <= 6 ? '(' + a + ') ' + b : '(' + a + ') ' + b + '-' + c);
+  }
+  if (d.length <= 3) return '+' + cc + ' ' + d;
+  if (d.length <= 6) return '+' + cc + ' ' + d.slice(0, 3) + ' ' + d.slice(3);
+  return '+' + cc + ' ' + d.slice(0, 3) + ' ' + d.slice(3, 6) + ' ' + d.slice(6);
+}
+/* any text a person or a spreadsheet gives us → the stored form, or '' when it is not a usable number */
+function cleanPhone(raw, defaultCc) {
+  const p = parsePhone(raw);
+  const cc = /^\s*\+/.test(String(raw || '')) ? p.cc : (defaultCc || p.cc);
+  const c = PHONE_COUNTRIES.find(x => x.cc === cc);
+  const want = c ? c.len : 10;
+  const d = p.digits.slice(0, 15);
+  if (cc === '1' && /^[01]/.test(d)) return '';   // no US area code starts with 0 or 1
+  return d.length >= want ? formatPhone(cc, d.slice(0, want)) : '';
+}
+function PhoneInput({ value, style, onChange }) {
+  const p = parsePhone(value);
+  const c = PHONE_COUNTRIES.find(x => x.cc === p.cc) || PHONE_COUNTRIES[0];
+  const full = p.digits.length >= c.len;
+  return (
+    <div style={{ display: 'flex', gap: 6 }}>
+      <select value={p.cc} onChange={e => onChange(formatPhone(e.target.value, p.digits.slice(0, 10)))} style={{ ...style, width: 'auto', flex: 'none', appearance: 'auto' }} title="Country code">
+        {PHONE_COUNTRIES.map(x => <option key={x.cc} value={x.cc}>+{x.cc} {x.name}</option>)}
+      </select>
+      <input inputMode="numeric" value={formatPhone(p.cc, p.digits).replace(/^\+\d+\s?/, '')} placeholder="digits only"
+        onChange={e => onChange(formatPhone(p.cc, e.target.value.replace(/\D/g, '').slice(0, c.len)))}
+        style={{ ...style, flex: 1, minWidth: 0, ...(p.digits && !full ? { borderColor: 'var(--warn)' } : {}) }} title={p.digits && !full ? 'Not a full number yet' : ''} />
+    </div>
   );
 }
 
@@ -210,7 +272,9 @@ function EditRecordModal({ emp, fields, title, me, onSaved, onClose }) {
           {fields.filter(f => !f.termOnly || form.status === 'Terminated').map(f => (
             <label key={f.k} style={{ display: 'block', gridColumn: f.k === 'address' ? '1 / -1' : 'auto' }}>
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 5 }}>{f.label}</div>
-              {f.person
+              {f.phone
+                ? <PhoneInput value={form[f.k]} style={inp} onChange={v => set(f.k, v)} />
+                : f.person
                 ? <ManagerSelect value={form[f.k]} selfId={emp.id} style={inp} onChange={v => set(f.k, v)} />
                 : f.pick
                 ? <ListSelect field={f.pick} value={form[f.k]} style={inp} onChange={v => set(f.k, v)} />
@@ -337,7 +401,7 @@ function AddEmployeeModal({ offices, preset, onCreated, onClose }) {
             </select>
           </label>
           <label><div style={lbl}>Start date</div><input type="date" value={f.startDate} onChange={e => set('startDate', e.target.value)} style={inp} /></label>
-          <label><div style={lbl}>Mobile</div><input value={f.mobile} onChange={e => set('mobile', e.target.value)} style={inp} /></label>
+          <label style={{ gridColumn: '1 / -1' }}><div style={lbl}>Mobile</div><PhoneInput value={f.mobile} style={inp} onChange={v => set('mobile', v)} /></label>
           <label style={{ gridColumn: '1 / -1' }}><div style={lbl}>Manager's work email</div><input value={f.managerEmail} onChange={e => set('managerEmail', e.target.value)} placeholder="optional — sets who they report to" style={inp} /></label>
         </div>
 
@@ -356,4 +420,4 @@ function AddEmployeeModal({ offices, preset, onCreated, onClose }) {
   );
 }
 
-Object.assign(window, { saveEmpRecord, deriveEmp, applyEmpToRoster, EditRecordModal, AddEmployeeModal, ADMIN_FIELDS, MANAGER_FIELDS, domainForOffice });
+Object.assign(window, { PHONE_COUNTRIES, parsePhone, formatPhone, cleanPhone, PhoneInput, saveEmpRecord, deriveEmp, applyEmpToRoster, EditRecordModal, AddEmployeeModal, ADMIN_FIELDS, MANAGER_FIELDS, domainForOffice });

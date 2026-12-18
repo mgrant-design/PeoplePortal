@@ -11,7 +11,7 @@ const DE_FIELDS = [
   { k: 'jobTitle', label: 'Job title', kind: 'list', w: 210 },
   { k: 'location', label: 'Office', kind: 'list', w: 170 },
   { k: 'employmentType', label: 'Employment', kind: 'select', options: ['Full-time', 'Part-time', 'Per diem'], w: 120 },
-  { k: 'mobile', label: 'Cell phone', kind: 'text', w: 140 },
+  { k: 'mobile', label: 'Cell phone', kind: 'phone', w: 250 },
   { k: 'startDate', label: 'Start date', kind: 'date', w: 140 },
   { k: 'termDate', label: 'Term date', kind: 'date', w: 140 },
   { k: 'termReason', label: 'Term reason', kind: 'text', w: 200 },
@@ -37,6 +37,7 @@ function DirectoryEditor({ me, access }) {
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState({});             // id → message
   const [msg, setMsg] = useState('');
+  const [importing, setImporting] = useState(false);
   const [tick, setTick] = useState(0);                  // bumped after a save so rows re-read the roster
 
   /* the lists kept under Organization, else what is already on the roster */
@@ -119,6 +120,7 @@ function DirectoryEditor({ me, access }) {
     const v = deValue(emp, edits, f.k);
     const changed = !!(edits[emp.id] && f.k in edits[emp.id]);
     const st = { ...inp, ...(changed ? { borderColor: 'var(--accent)', background: 'var(--accent-softer)' } : {}), ...(f.kind === 'list' && v && !onList(f.k, v) ? { borderColor: 'var(--warn)' } : {}) };
+    if (f.kind === 'phone') return <PhoneInput value={v} style={st} onChange={val => setCell(emp, f.k, val)} />;
     if (f.kind === 'text') return <input value={v} onChange={e => setCell(emp, f.k, e.target.value)} style={st} placeholder="—" />;
     if (f.kind === 'date') return <input type="date" value={v} onChange={e => setCell(emp, f.k, e.target.value)} style={st} />;
     const opts = f.kind === 'select' ? f.options : lists[f.k];
@@ -153,7 +155,8 @@ function DirectoryEditor({ me, access }) {
         <label style={{ fontSize: 13, color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 6 }}>
           <input type="checkbox" checked={showInactive} onChange={e => setShowInactive(e.target.checked)} /> Include people who have left
         </label>
-        <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--ink-3)' }}>{rows.length} shown</span>
+        <button className="btn btn-ghost" onClick={() => setImporting(true)} style={{ marginLeft: 'auto' }}><Icon name="plus" /> Import a CSV</button>
+        <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>{rows.length} shown</span>
       </div>
 
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -177,6 +180,12 @@ function DirectoryEditor({ me, access }) {
         </select>
         <button className="btn btn-ghost" disabled={!pickedIds.length} onClick={applyBulk}>Apply to selected</button>
       </div>
+
+      {importing && <DirImport all={all} onClose={() => setImporting(false)} onApply={(changes) => {
+        changes.forEach(c => { const emp = all.find(e => e.id === c.id); if (emp) setCell(emp, c.k, c.value); });
+        setImporting(false);
+        setMsg(`Added ${changes.length} change${changes.length === 1 ? '' : 's'} from the file. Look them over, then save.`);
+      }} />}
 
       {msg && <div style={{ marginBottom: 10, padding: '9px 12px', borderRadius: 'var(--r-md)', background: 'var(--accent-softer)', fontSize: 13.5 }}>{msg}</div>}
 
@@ -211,6 +220,170 @@ function DirectoryEditor({ me, access }) {
         <span style={{ fontSize: 13, color: 'var(--ink-3)', marginRight: 'auto' }}>{dirtyCount ? `${dirtyCount} ${dirtyCount === 1 ? 'person has' : 'people have'} unsaved changes` : 'No unsaved changes'}</span>
         <button className="btn btn-ghost" disabled={!dirtyCount || saving} onClick={discard}>Discard</button>
         <button className="btn btn-primary" disabled={!dirtyCount || saving} onClick={save}><Icon name="check" /> {saving ? 'Saving…' : `Save ${dirtyCount || ''} edited ${dirtyCount === 1 ? 'person' : 'people'}`}</button>
+      </div>
+    </div>
+  );
+}
+
+/* ---- CSV import: match a spreadsheet to the roster and propose changes ----
+   Nothing is saved here. Matched changes are handed back to the editor as ordinary pending
+   edits, so they can be looked over (and corrected) before the Save button writes them. */
+function deParseCSV(text) {
+  const rows = []; let field = '', row = [], q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else q = false; } else field += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n' || c === '\r') { if (field !== '' || row.length) { row.push(field); rows.push(row); row = []; field = ''; } }
+    else field += c;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+const deFold = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+/* 5/17/2021, 05-17-21, 2021-05-17, May 17 2021 → 2021-05-17, or '' */
+function deDate(raw) {
+  const t = String(raw || '').trim();
+  if (!t) return '';
+  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+  m = t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
+  if (m) { let y = Number(m[3]); if (y < 100) y += y > 40 ? 1900 : 2000; const mo = Number(m[1]), d = Number(m[2]); if (mo > 12 || d > 31) return ''; return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0'); }
+  const dt = new Date(t);
+  return isNaN(dt) ? '' : dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+}
+const DI_GUESS = {
+  email: h => /e-?mail/.test(h) && !/personal/.test(h),
+  first: h => /^(first|given)/.test(h),
+  last: h => /^(last|sur|family)/.test(h),
+  name: h => /^(full ?name|name|employee|team ?member)/.test(h),
+  start: h => /(start|hire|hired|date of hire)/.test(h),
+  phone: h => /(cell|mobile|phone)/.test(h),
+};
+
+function DirImport({ all, onClose, onApply }) {
+  const [grid, setGrid] = useState(null);                // parsed rows, first row = headers
+  const [file, setFile] = useState('');
+  const [map, setMap] = useState({});                    // role → column index (as string) or ''
+  const [doStart, setDoStart] = useState(true);
+  const [doPhone, setDoPhone] = useState(true);
+  const [overwrite, setOverwrite] = useState(false);
+  const [err, setErr] = useState('');
+
+  const load = (f) => {
+    if (!f) return;
+    setErr(''); setFile(f.name);
+    const r = new FileReader();
+    r.onload = () => {
+      const rows = deParseCSV(String(r.result || '').replace(/^\uFEFF/, '')).filter(x => x.some(c => String(c).trim()));
+      if (rows.length < 2) { setErr('That file has no data rows.'); setGrid(null); return; }
+      const heads = rows[0].map(h => String(h).trim().toLowerCase());
+      const m = {};
+      Object.keys(DI_GUESS).forEach(role => { const i = heads.findIndex(DI_GUESS[role]); m[role] = i >= 0 ? String(i) : ''; });
+      setGrid(rows); setMap(m);
+    };
+    r.onerror = () => setErr('Could not read that file.');
+    r.readAsText(f);
+  };
+
+  const result = useMemo(() => {
+    if (!grid) return null;
+    const col = role => (map[role] === '' || map[role] == null ? -1 : Number(map[role]));
+    const byEmail = new Map(), byName = new Map();
+    all.forEach(e => {
+      [e.workEmail, e.personalEmail].forEach(x => { const k = String(x || '').trim().toLowerCase(); if (k) byEmail.set(k, e); });
+      const k = deFold((e.first || '') + (e.last || '')); if (k) byName.set(k, byName.has(k) ? 'dup' : e);
+    });
+    const changes = [], unmatched = [], skipped = [];
+    grid.slice(1).forEach((row, i) => {
+      const cell = role => (col(role) >= 0 ? String(row[col(role)] || '').trim() : '');
+      let emp = null;
+      const em = cell('email').toLowerCase();
+      if (em && byEmail.has(em)) emp = byEmail.get(em);
+      if (!emp) {
+        const nm = cell('first') || cell('last') ? deFold(cell('first') + cell('last')) : (() => { const n = cell('name'); if (n.includes(',')) { const [l, f] = n.split(','); return deFold(f + l); } return deFold(n); })();
+        const hit = nm && byName.get(nm);
+        if (hit && hit !== 'dup') emp = hit;
+        else if (hit === 'dup') { unmatched.push({ line: i + 2, who: cell('name') || (cell('first') + ' ' + cell('last')), why: 'More than one person on the roster has that name — add an email column' }); return; }
+      }
+      if (!emp) { unmatched.push({ line: i + 2, who: em || cell('name') || (cell('first') + ' ' + cell('last')).trim() || '(blank)', why: 'Not found on the roster' }); return; }
+      if (doStart && col('start') >= 0 && cell('start')) {
+        const d = deDate(cell('start'));
+        if (!d) skipped.push({ who: emp.name, what: 'start date', raw: cell('start') });
+        else if (d !== (emp.startDate || '') && (overwrite || !emp.startDate)) changes.push({ id: emp.id, who: emp.name, k: 'startDate', label: 'Start date', from: emp.startDate || '', value: d });
+      }
+      if (doPhone && col('phone') >= 0 && cell('phone')) {
+        const p = cleanPhone(cell('phone'));
+        if (!p) skipped.push({ who: emp.name, what: 'cell phone', raw: cell('phone') });
+        else if (p !== (emp.mobile || '') && (overwrite || !emp.mobile)) changes.push({ id: emp.id, who: emp.name, k: 'mobile', label: 'Cell phone', from: emp.mobile || '', value: p });
+      }
+    });
+    return { changes, unmatched, skipped, rows: grid.length - 1 };
+  }, [grid, map, doStart, doPhone, overwrite, all.length]);
+
+  const sel = { padding: '6px 8px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 13, appearance: 'auto' };
+  const heads = grid ? grid[0] : [];
+  const pick = (role, label) => (
+    <label style={{ fontSize: 12.5, display: 'block' }}><div style={{ fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', fontSize: 10.5, marginBottom: 3 }}>{label}</div>
+      <select value={map[role] || ''} onChange={e => setMap(m => ({ ...m, [role]: e.target.value }))} style={{ ...sel, width: '100%' }}>
+        <option value="">— not in the file —</option>
+        {heads.map((h, i) => <option key={i} value={String(i)}>{h || '(column ' + (i + 1) + ')'}</option>)}
+      </select></label>
+  );
+
+  return (
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'oklch(0.3 0.03 250 / 0.45)', display: 'grid', placeItems: 'start center', overflowY: 'auto', padding: '4vh 20px' }}>
+      <div className="card fade-in" onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 820, padding: 24, boxShadow: 'var(--shadow-lg)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
+          <h2 style={{ fontSize: 20, flex: 1 }}>Import a CSV</h2>
+          <button className="btn btn-quiet" style={{ padding: 7 }} onClick={onClose}><Icon name="x" /></button>
+        </div>
+        <p style={{ fontSize: 13.5, color: 'var(--ink-2)', marginBottom: 12 }}>
+          Choose a CSV (for example an export from your HR app). Each row is matched to someone on the roster by email, or by name when there is no email. Nothing is saved from here: the matches come back as unsaved changes in the table for you to check.
+        </p>
+        <input type="file" accept=".csv,text/csv" onChange={e => load(e.target.files && e.target.files[0])} />
+        {err && <div style={{ marginTop: 10, color: 'oklch(0.5 0.17 25)', fontSize: 13 }}>{err}</div>}
+
+        {grid && result && (
+          <div style={{ marginTop: 16 }}>
+            <div style={{ fontSize: 13, color: 'var(--ink-3)', marginBottom: 8 }}>{file} — {result.rows} rows. Check that each column was matched to the right thing:</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10, marginBottom: 12 }}>
+              {pick('email', 'Email')}{pick('name', 'Full name')}{pick('first', 'First name')}{pick('last', 'Last name')}{pick('start', 'Start date')}{pick('phone', 'Cell phone')}
+            </div>
+            <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13, marginBottom: 12 }}>
+              <label><input type="checkbox" checked={doStart} onChange={e => setDoStart(e.target.checked)} /> Update start dates</label>
+              <label><input type="checkbox" checked={doPhone} onChange={e => setDoPhone(e.target.checked)} /> Update cell phones</label>
+              <label title="Off: only people with nothing there now are filled in"><input type="checkbox" checked={overwrite} onChange={e => setOverwrite(e.target.checked)} /> Replace values that are already filled in</label>
+            </div>
+
+            <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>{result.changes.length} change{result.changes.length === 1 ? '' : 's'} to add{overwrite ? '' : ' (blanks only)'}</div>
+            <div style={{ maxHeight: 240, overflow: 'auto', border: '1px solid var(--line)', borderRadius: 'var(--r-md)' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+                <tbody>
+                  {result.changes.map((c, i) => (
+                    <tr key={i} style={{ borderBottom: '1px solid var(--line-soft)' }}>
+                      <td style={{ padding: '5px 10px', fontWeight: 600 }}>{c.who}</td>
+                      <td style={{ padding: '5px 10px', color: 'var(--ink-3)' }}>{c.label}</td>
+                      <td style={{ padding: '5px 10px', color: 'var(--ink-3)' }}>{c.from || '(blank)'}</td>
+                      <td style={{ padding: '5px 10px' }}>→ <b>{c.value}</b></td>
+                    </tr>
+                  ))}
+                  {!result.changes.length && <tr><td style={{ padding: 14, color: 'var(--ink-3)' }}>Nothing to change with these settings.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            {result.skipped.length > 0 && <details style={{ marginTop: 10, fontSize: 12.5 }}><summary>{result.skipped.length} value{result.skipped.length === 1 ? '' : 's'} skipped because they could not be read</summary>
+              {result.skipped.map((x, i) => <div key={i} style={{ color: 'var(--ink-2)' }}>{x.who} — {x.what}: “{x.raw}”</div>)}</details>}
+            {result.unmatched.length > 0 && <details style={{ marginTop: 8, fontSize: 12.5 }}><summary>{result.unmatched.length} row{result.unmatched.length === 1 ? '' : 's'} not matched to anyone</summary>
+              {result.unmatched.map((x, i) => <div key={i} style={{ color: 'var(--ink-2)' }}>Line {x.line}: {x.who} — {x.why}</div>)}</details>}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
+              <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
+              <button className="btn btn-primary" disabled={!result.changes.length} onClick={() => onApply(result.changes)}><Icon name="check" /> Add {result.changes.length} change{result.changes.length === 1 ? '' : 's'} to the table</button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
