@@ -114,6 +114,13 @@ function Scheduler({ me, access, onBack }) {
   const [weekKey, setWeekKey] = useState(() => { const v = PD_DRAFTS.getView(); return (v && v.weekKey) || thisWeekKey(); });
   useEffect(() => { PD_DRAFTS.setView({ weekKey, offices }); }, [weekKey, offices.join('|')]);
   const [view, setView] = useState('dept');
+  /* how much of the calendar the grid shows: a week, two weeks (the default) or a month.
+     Editing and publishing still work one week at a time — the week highlighted in the header. */
+  const [span, setSpanState] = useState(() => { try { const v = localStorage.getItem('pd_sched_span'); return v === 'w' || v === '2w' || v === 'm' ? v : '2w'; } catch (e) { return '2w'; } });
+  const [monthRef, setMonthRef] = useState(null);   // an ISO date inside the month on screen (month view only)
+  const setSpan = v => { setMonthRef(null); setSpanState(v); try { localStorage.setItem('pd_sched_span', v); } catch (e) {} };
+  /* the builder uses the full page width while it is open */
+  useEffect(() => { document.documentElement.classList.add('pd-sched-wide'); return () => document.documentElement.classList.remove('pd-sched-wide'); }, []);
   const [docs, setDocs] = useState({});           // office → week doc
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(null);       // { office, empId|null, date, shift|null }
@@ -141,6 +148,51 @@ function Scheduler({ me, access, onBack }) {
   const flash = flashRef.current;
 
   const days = useMemo(() => weekDaysFor(weekKey), [weekKey]);
+  const effSpan = narrow ? 'w' : span;
+  const viewDays = useMemo(() => {
+    if (effSpan === 'w') return days;
+    if (effSpan === '2w') return spanDays(weekKey, 14);
+    const r = parseISO(monthRef || addDaysISO(weekKey, 3));
+    const first = isoDate(new Date(r.getFullYear(), r.getMonth(), 1));
+    return spanDays(first, new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate());
+  }, [effSpan, weekKey, monthRef, days]);
+  const dens = effSpan === 'w' ? 0 : effSpan === '2w' ? 1 : 2;
+  const dayMin = dens === 0 ? fit.day : dens === 1 ? 62 : 40;
+  const nameW = dens === 0 ? fit.name : 170;
+  const isOutside = date => weekKeyOf(date) !== weekKey;
+  const monthTitle = () => { const r = parseISO(viewDays[10].date); return MONTH_NAMES[r.getMonth()] + ' ' + r.getFullYear(); };
+  const spanLabel = effSpan === 'w' ? weekLabel(weekKey) : effSpan === '2w' ? weekLabel(weekKey).split(' – ')[0] + ' – ' + (() => { const e = parseISO(addDaysISO(weekKey, 13)); return MONTH_NAMES[e.getMonth()] + ' ' + e.getDate(); })() : (viewDays.length ? monthTitle() : '');
+  const stepBy = dir => {
+    if (effSpan === 'm') {
+      const r = parseISO(viewDays[10].date); const t = new Date(r.getFullYear(), r.getMonth() + dir, 1);
+      setMonthRef(isoDate(t)); setWeekKey(weekKeyOf(t));
+    } else { setMonthRef(null); setWeekKey(k => addWeeks(k, dir * (effSpan === '2w' ? 2 : 1))); }
+  };
+  const goToday = () => { setMonthRef(null); setWeekKey(thisWeekKey()); };
+  /* shifts in the weeks beside the one being edited: shown, and opened for editing on click */
+  const extraKeys = useMemo(() => [...new Set(viewDays.map(d => weekKeyOf(d.date)))].filter(k => k !== weekKey), [viewDays, weekKey]);
+  const [extra, setExtra] = useState([]);
+  const [extraTick, setExtraTick] = useState(0);
+  useEffect(() => {
+    if (!extraKeys.length) { setExtra([]); return; }
+    let live = true;
+    Promise.all(extraKeys.map(k => fetchSchedules({ offices, weekKey: k }).catch(() => []).then(ds => ({ k, ds })))).then(rs => {
+      if (!live) return;
+      const out = [];
+      rs.forEach(({ k, ds }) => offices.forEach(o => {
+        const draft = PD_DRAFTS.get(k, o);
+        const doc = draft || ds.find(d => d.office === o);
+        ((doc && doc.shifts) || []).forEach(sh => out.push({ ...sh, _office: o }));
+      }));
+      setExtra(out);
+    });
+    return () => { live = false; };
+  }, [offices.join('|'), extraKeys.join('|'), extraTick]);
+  useEffect(() => {
+    const h = () => setExtraTick(t => t + 1);
+    window.addEventListener('pd-schedule-changed', h);
+    return () => window.removeEventListener('pd-schedule-changed', h);
+  }, []);
   const roster = useMemo(() => {
     let r = offices.flatMap(o => officeRoster(o, schedAll()));
     if (search.trim()) { const q = search.trim().toLowerCase(); r = r.filter(p => p.name.toLowerCase().includes(q)); }
@@ -158,15 +210,16 @@ function Scheduler({ me, access, onBack }) {
   /* every displayed shift, tagged with its office */
   const shifts = useMemo(() => offices.flatMap(o => ((docs[o] && docs[o].shifts) || []).map(s => ({ ...s, _office: o }))), [docs, offices]);
   const allWeekShifts = shifts; // conflict checks run against the loaded week
+  const viewShifts = useMemo(() => [...shifts, ...extra], [shifts, extra]);   // everything on screen, whichever week it is in
   /* approved time off for the week on screen: striped on the grid, warned on in the shift dialog */
   const [timeOff, setTimeOff] = useState([]);
   useEffect(() => {
-    const days = weekDaysFor(weekKey);
-    const get = () => fetchApprovedTimeOff({ from: days[0].date, to: days[6].date }).then(setTimeOff).catch(() => setTimeOff([]));
+    const days = viewDays;
+    const get = () => fetchApprovedTimeOff({ from: days[0].date, to: days[days.length - 1].date }).then(setTimeOff).catch(() => setTimeOff([]));
     get();
     window.addEventListener('pd-approvals-changed', get);
     return () => window.removeEventListener('pd-approvals-changed', get);
-  }, [weekKey]);
+  }, [viewDays[0].date, viewDays.length]);
   /* mode: nothing = ask first if there are unpublished edits, then discard them; true = discard;
      'keep' = put the unpublished edits kept in PD_DRAFTS back over what the server sent */
   const loadSeq = useRef(0);
@@ -204,7 +257,7 @@ function Scheduler({ me, access, onBack }) {
         conflicts.forEach(c => { const sh = mine.find(x => x.id === c.id); if (sh) clashed.push(sh); });
         kept = true;
       });
-      setDocs(next); setLoading(false);
+      setDocs(next); setLoading(false); setExtraTick(t => t + 1);
       setDirty(kept || repeatsRef.current.length > 0);
       if (clashed.length) flash('Someone changed shifts you also changed, so your edits to them were left out: ' + clashText(clashed) + '. Review the week before publishing.', false, 10000);
     });
@@ -465,9 +518,11 @@ function Scheduler({ me, access, onBack }) {
   /* ---- status counts (§3.2) ----
      unassignedCount: nobody on the shift at all (the Open shifts lane).
      grabsCount: still on someone's row, but flagged up for grabs or already offered. */
-  const unassignedCount = shifts.filter(s => !s.empId).length;
-  const grabsCount = shifts.filter(s => s.empId && (s.open || s.offered)).length;
-  const emptyCount = roster.reduce((a, p) => a + days.filter(d => !shifts.some(s => s.empId === p.id && s.date === d.date)).length, 0);
+  const unassignedCount = viewShifts.filter(s => !s.empId).length;
+  const grabsCount = viewShifts.filter(s => s.empId && (s.open || s.offered)).length;
+  const unpubView = viewShifts.filter(s => !s.pub).length;
+  const pubView = viewShifts.filter(s => s.pub).length;
+  const emptyCount = roster.reduce((a, p) => a + viewDays.filter(d => !viewShifts.some(s => s.empId === p.id && s.date === d.date)).length, 0);
 
   /* ---- per-person totals & sort ---- */
   const hoursOf = pid => shifts.filter(s => s.empId === pid && !s.open).reduce((a, s) => a + shiftHrs(s), 0);
@@ -521,7 +576,7 @@ function Scheduler({ me, access, onBack }) {
   }, [roster, view, focusEmp, shifts, search, dept]);
 
   /* dept view rows show only that group's office; person view shows all selected */
-  const cellShifts = (pid, date, office) => shifts.filter(s => s.empId === pid && s.date === date && (!office || s._office === office));
+  const cellShifts = (pid, date, office) => viewShifts.filter(s => s.empId === pid && s.date === date && (!office || s._office === office));
   /* Shifts with nobody on them. They cannot sit on a person's row — there is no person —
      so they get a lane of their own at the top of the grid, which is also where a manager
      looks to see what still needs covering. */
@@ -567,15 +622,21 @@ function Scheduler({ me, access, onBack }) {
     const deleteAllConfirmMsg = isSup && offices.some(o => docs[o] && docs[o].published)
     ? 'Delete every shift currently displayed? Published weeks send this to your manager for approval, one change at a time.'
     : 'Delete every shift currently displayed? This cannot be undone.';
-  const openLane = useMemo(() => shifts.filter(s => !s.empId), [shifts]);
+  const openLane = useMemo(() => viewShifts.filter(s => !s.empId), [viewShifts]);
   const openOn = (date) => openLane.filter(s => s.date === date);
   const boFor = (pid, date) => timeOff.some(t => t.empId === pid && t.dates.includes(date));
   const published = offices.every(o => docs[o] && docs[o].published);
   const anySaved = offices.some(o => docs[o] && (docs[o].shifts || []).length);
-  const colTemplate = `${fit.name}px repeat(7, minmax(${fit.day}px, 1fr))`;
+  const colTemplate = `${nameW}px repeat(${viewDays.length}, minmax(${dayMin}px, 1fr))`;
+  const jump = (date, close) => {
+    setWeekKey(weekKeyOf(date));
+    flash('Opened the week of ' + weekLabel(weekKeyOf(date)) + ' for editing. Click again to add or change a shift.');
+  };
+  const dropGuard = (a, date, o) => (isOutside(date) ? {} : dropProps(a, date, o));
   const dim = s => statusHi === 'unpub' ? !!s.pub
     : statusHi === 'unassigned' ? !!s.empId
     : statusHi === 'grabs' ? !(s.empId && (s.open || s.offered))
+    : statusHi === 'pubd' ? !s.pub
     : false;
 
   // unselecting the only selected location goes back to All
@@ -841,7 +902,8 @@ function Scheduler({ me, access, onBack }) {
       {/* selectors: offices (multi), week, view */}
       <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
         <SchedOfficeBar OFFICES={OFFICES} offices={offices} setOffices={setOffices} toggleOffice={toggleOffice} />
-        <SchedWeekNav weekKey={weekKey} setWeekKey={setWeekKey} />
+        <SchedSpanNav label={spanLabel} isHome={weekKey === thisWeekKey() && !monthRef} onPrev={() => stepBy(-1)} onNext={() => stepBy(1)} onToday={goToday} />
+        {!narrow && <SchedSpanSwitch span={span} setSpan={setSpan} />}
         <SchedViewSwitch view={view} setView={setView} />
         <SchedRoleSelect dept={dept} setDept={setDept} DEPTS={DEPTS} />
         {view === 'dept' && groupKeys.length > 1 && (
@@ -850,6 +912,7 @@ function Scheduler({ me, access, onBack }) {
             <Icon name="chevron" style={{ width: 12, height: 12, transform: allClosed ? 'rotate(90deg)' : 'rotate(-90deg)' }} /> {allClosed ? 'Expand all' : 'Collapse all'}
           </button>
         )}
+        {effSpan !== 'w' && <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>Editing and publishing apply to the underlined week ({weekLabel(weekKey)}). Click a day in another week to switch to it.</span>}
         {published && anySaved && <span className="badge badge-ok"><Icon name="check" /> All shifts published{isSup ? ' — your edits need manager approval' : ''}</span>}
       </div>
 
@@ -902,16 +965,19 @@ function Scheduler({ me, access, onBack }) {
             so the overflowX:auto scroller below actually scrolls instead of pushing the page */}
         <div className="card" style={{ padding: 0, minWidth: 0 }}>
           <div style={{ overflowX: 'auto' }}>
-            <div style={{ minWidth: fit.need }}>
+            <div style={{ minWidth: nameW + viewDays.length * dayMin }}>
               <div style={{ display: 'grid', gridTemplateColumns: colTemplate, borderBottom: '1px solid var(--line)', background: 'var(--surface-2)' }}>
                 <div style={{ padding: '10px 14px', fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '.04em', display: 'flex', alignItems: 'center', gap: 7 }}>
                   <Icon name="users" style={{ width: 15, height: 15 }} /> {multi ? offices.length + ' offices' : offices[0]}
                 </div>
-                {days.map(d => (
-                  <div key={d.date} style={{ padding: '9px 6px', textAlign: 'center', borderLeft: '1px solid var(--line)' }}>
-                    <div style={{ fontWeight: 700, fontSize: 13 }}>{d.dname} <span className="mono" style={{ fontSize: 10.5, color: 'var(--ink-3)', fontWeight: 500 }}>{d.month} {d.dnum}</span></div>
+                {viewDays.map(d => {
+                  const mine = !isOutside(d.date), startsWeek = weekKeyOf(d.date) === d.date, isToday = d.date === isoDate(new Date());
+                  return (
+                  <div key={d.date} style={{ padding: dens === 2 ? '6px 2px' : '9px 6px', textAlign: 'center', borderLeft: startsWeek && dens ? '2px solid var(--line)' : '1px solid var(--line)', borderBottom: dens && mine ? '3px solid var(--accent)' : 'none', background: isToday ? 'var(--accent-soft)' : 'transparent' }}>
+                    <div style={{ fontWeight: 700, fontSize: dens === 2 ? 10.5 : dens === 1 ? 12 : 13, lineHeight: 1.25 }}>{dens === 2 ? d.dname.slice(0, 1) : d.dname} <span className="mono" style={{ fontSize: dens === 2 ? 10.5 : 10.5, color: 'var(--ink-3)', fontWeight: dens === 2 ? 700 : 500 }}>{dens === 2 ? d.dnum : d.month + ' ' + d.dnum}</span></div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               {openLane.length > 0 && (
@@ -923,17 +989,17 @@ function Scheduler({ me, access, onBack }) {
                       <div style={{ fontSize: 10.5, color: 'var(--ink-3)' }}>{openLane.length} unassigned</div>
                     </div>
                   </div>
-                  {days.map(d => (
-                    <div key={d.date} className="sched-cell" onClick={() => setModal({ office: offices[0], empId: null, date: d.date, shift: null, open: true })}
-                      {...dropProps('', d.date, offices[0])}
-                      style={{ borderLeft: '1px solid var(--line-soft)', padding: 4, minHeight: 48, display: 'flex', flexDirection: 'column', gap: 3, cursor: 'pointer',
+                  {viewDays.map(d => (
+                    <div key={d.date} className="sched-cell" onClick={() => { if (isOutside(d.date)) return jump(d.date); setModal({ office: offices[0], empId: null, date: d.date, shift: null, open: true }); }}
+                      {...dropGuard('', d.date, offices[0])}
+                      style={{ borderLeft: '1px solid var(--line-soft)', padding: dens === 2 ? 2 : 4, minHeight: dens === 2 ? 34 : 48, display: 'flex', flexDirection: 'column', gap: 3, cursor: 'pointer',
                         background: isDropping('', d.date, offices[0]) ? 'var(--accent-soft)' : 'transparent',
                         outline: isDropping('', d.date, offices[0]) ? '2px solid var(--accent)' : 'none', outlineOffset: -2 }}>
                       {openOn(d.date).map(s => (
-                        <SchedShift editable key={s.id + s._office} s={s} hue={75} multi={multi} dim={dim(s)} hi={statusHi === 'unpub' && !s.pub} ot={false}
+                        <SchedShift editable dens={dens} key={s.id + s._office} s={s} hue={75} multi={multi} dim={dim(s)} hi={statusHi === 'unpub' && !s.pub} ot={false}
                           dragging={drag && drag.id === s.id}
-                          onDragStart={() => setDrag(s)} onDragEnd={() => { setDrag(null); setDropAt(null); }}
-                          onClick={(e) => { e.stopPropagation(); setModal({ office: s._office, empId: null, date: d.date, shift: s }); }} />
+                          onDragStart={isOutside(s.date) ? undefined : () => setDrag(s)} onDragEnd={() => { setDrag(null); setDropAt(null); }}
+                          onClick={(e) => { e.stopPropagation(); if (isOutside(d.date)) return jump(d.date); setModal({ office: s._office, empId: null, date: d.date, shift: s }); }} />
                       ))}
                     </div>
                   ))}
@@ -950,9 +1016,9 @@ function Scheduler({ me, access, onBack }) {
                         <Icon name="chevron" style={{ width: 11, height: 11, flex: 'none', transform: closed ? 'none' : 'rotate(90deg)', transition: 'transform .12s' }} />
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{group.dept} — {group.office}{closed ? ` (${group.people.length})` : ''}</span>
                       </div>
-                      {days.map(d => {
+                      {viewDays.map(d => {
                         const ids = new Set(group.people.map(p => p.id));
-                        const n = shifts.filter(s => s.date === d.date && !s.open && ids.has(s.empId) && (!group.office || s._office === group.office)).length;
+                        const n = viewShifts.filter(s => s.date === d.date && !s.open && ids.has(s.empId) && (!group.office || s._office === group.office)).length;
                         return (
                           <div key={d.date} style={{ borderLeft: '1px solid var(--line)', display: 'grid', placeItems: 'center', padding: '4px 2px' }}>
                             <span className="mono" title={`${n} scheduled`} style={{ fontSize: 10.5, fontWeight: 700, minWidth: 17, textAlign: 'center', padding: '1px 5px', borderRadius: 'var(--r-pill)', color: n ? `color-mix(in oklab, oklch(0.45 0.13 ${deptHue(group.dept)}) 70%, var(--ink))` : 'var(--ink-3)', background: n ? 'color-mix(in oklab, var(--surface) 70%, transparent)' : 'transparent' }}>{n || '·'}</span>
@@ -970,23 +1036,23 @@ function Scheduler({ me, access, onBack }) {
                           {view === 'person' && <div style={{ fontSize: 10.5, color: 'var(--ink-3)' }}>{p.dept}</div>}
                         </div>
                       </div>
-                      {days.map(d => {
+                      {viewDays.map(d => {
                         const list = cellShifts(p.id, d.date, group.office);
                         const bo = boFor(p.id, d.date);
                         const isEmpty = list.length === 0;
                         return (
-                          <div key={d.date} onClick={() => { if (isEmpty) setModal({ office: p.office, empId: p.id, date: d.date, shift: null }); }}
+                          <div key={d.date} onClick={() => { if (isOutside(d.date)) return jump(d.date); if (isEmpty) setModal({ office: p.office, empId: p.id, date: d.date, shift: null }); }}
                             className="sched-cell"
-                            {...dropProps(p.id, d.date, group.office || p.office)}
-                            style={{ borderLeft: '1px solid var(--line-soft)', padding: 4, minHeight: 48, display: 'flex', flexDirection: 'column', gap: 3, cursor: isEmpty ? 'pointer' : 'default',
+                            {...dropGuard(p.id, d.date, group.office || p.office)}
+                            style={{ borderLeft: '1px solid var(--line-soft)', padding: dens === 2 ? 2 : 4, minHeight: dens === 2 ? 34 : 48, display: 'flex', flexDirection: 'column', gap: 3, cursor: isEmpty ? 'pointer' : 'default',
                               background: isDropping(p.id, d.date, group.office || p.office) ? 'var(--accent-soft)'
                                 : bo ? 'repeating-linear-gradient(45deg, var(--danger-soft), var(--danger-soft) 6px, transparent 6px, transparent 12px)' : 'transparent',
                               outline: isDropping(p.id, d.date, group.office || p.office) ? '2px solid var(--accent)' : statusHi === 'empty' && isEmpty ? '2px dashed var(--accent)' : 'none', outlineOffset: -2 }}
                             title={bo ? 'Approved time off — this person can’t work this day' : ''}>
-                            {list.map(s => <SchedShift editable key={s.id + s._office} s={s} hue={deptHue(p.dept)} multi={multi && !group.office} dim={dim(s)} hi={statusHi === 'unpub' && !s.pub} ot={otIds.has(p.id)}
+                            {list.map(s => <SchedShift editable dens={dens} key={s.id + s._office} s={s} hue={deptHue(p.dept)} multi={multi && !group.office} dim={dim(s)} hi={statusHi === 'unpub' && !s.pub} ot={otIds.has(p.id)}
                               dragging={drag && drag.id === s.id}
-                              onDragStart={() => setDrag(s)} onDragEnd={() => { setDrag(null); setDropAt(null); }}
-                              onClick={() => setModal({ office: s._office, empId: p.id, date: d.date, shift: s })} />)}
+                              onDragStart={isOutside(s.date) ? undefined : () => setDrag(s)} onDragEnd={() => { setDrag(null); setDropAt(null); }}
+                              onClick={() => { if (isOutside(d.date)) return jump(d.date); setModal({ office: s._office, empId: p.id, date: d.date, shift: s }); }} />)}
                             {isEmpty && <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--ink-3)', opacity: 0.3 }}><Icon name="plus" style={{ width: 13, height: 13 }} /></div>}
                           </div>
                         );
@@ -1002,13 +1068,16 @@ function Scheduler({ me, access, onBack }) {
 
           {/* status overview bar (§3.2) — click to highlight */}
           <div style={{ display: 'flex', gap: 8, padding: '9px 14px', borderTop: '1px solid var(--line)', background: 'var(--surface-2)', alignItems: 'center', flexWrap: 'wrap' }}>
-            {[['empty', emptyCount, 'empty slots'], ['unpub', unpubCount, 'unpublished'], ['unassigned', unassignedCount, 'unassigned'], ['grabs', grabsCount, 'up for grabs / offered']].map(([id, n, label]) => (
+            {[['empty', emptyCount, 'empty', 'var(--ink-3)'], ['unpub', unpubView, 'unpublished', 'oklch(0.7 0.02 250)'], ['pubd', pubView, 'published', 'oklch(0.62 0.15 150)'], ['unassigned', unassignedCount, 'open shifts', 'oklch(0.62 0.17 320)'], ['grabs', grabsCount, 'up for grabs / offered', 'oklch(0.7 0.14 75)']].map(([id, n, label, dot]) => (
               <button key={id} onClick={() => setStatusHi(h => h === id ? null : id)}
-                style={{ border: '1px solid', borderColor: statusHi === id ? 'var(--accent)' : 'var(--line)', background: statusHi === id ? 'var(--accent-soft)' : 'var(--surface)', borderRadius: 'var(--r-pill)', padding: '4px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', color: statusHi === id ? 'var(--accent-strong)' : 'var(--ink-2)' }}>
+                style={{ border: '1px solid', borderColor: statusHi === id ? 'var(--accent)' : 'var(--line)', background: statusHi === id ? 'var(--accent-soft)' : 'var(--surface)', borderRadius: 'var(--r-pill)', padding: '4px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', color: statusHi === id ? 'var(--accent-strong)' : 'var(--ink-2)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: dot, flex: 'none' }} />
                 <b className="mono">{n}</b> {label}
               </button>
             ))}
-            <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--ink-3)' }} className="mono">{shifts.filter(s => !s.open).length} shifts · {Math.round(shifts.reduce((a, s) => a + (s.open ? 0 : shiftHrs(s)), 0))} hrs</span>
+            <span title="People over their weekly hours in the week being edited" style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 8px' }}><span style={{ width: 8, height: 8, borderRadius: '50%', background: 'oklch(0.58 0.19 25)' }} /><b className="mono">{otIds.size}</b> overtime warnings</span>
+            <span title="Approved time off in the dates on screen" style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 8px' }}><span style={{ width: 8, height: 8, borderRadius: '50%', background: 'transparent', border: '1.5px solid oklch(0.58 0.19 25)' }} /><b className="mono">{timeOff.length}</b> time off approved</span>
+            <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--ink-3)' }} className="mono">{viewShifts.filter(s => !s.open).length} shifts · {Math.round(viewShifts.reduce((a, s) => a + (s.open ? 0 : shiftHrs(s)), 0))} hrs</span>
           </div>
         </div>
       </div>

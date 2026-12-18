@@ -108,7 +108,7 @@ const deptHue = (() => { const cache = {}; let i = 0; const hues = [220, 155, 28
    fades it while dragged, and an unpublished shift reads "new". On the read-only Schedule tab
    it is plain, and `mineActions`, when given, renders under it — the offer/withdraw/claim-
    pending controls for the viewer's own shift. */
-function SchedShift({ s, hue, multi, hi, editable, dim, ot, onClick, onDragStart, onDragEnd, dragging, mineActions }) {
+function SchedShift({ s, hue, multi, hi, editable, dim, ot, dens, onClick, onDragStart, onDragEnd, dragging, mineActions }) {
   /* two different things share `s.open`: no empId = UNASSIGNED (sits in the Open shifts
      lane, nobody on it yet); empId + open = UP FOR GRABS (still this person's shift until
      a claim is approved). Same styling either way — only the label text differs. */
@@ -119,19 +119,19 @@ function SchedShift({ s, hue, multi, hi, editable, dim, ot, onClick, onDragStart
   const style = { display: 'block', width: '100%', textAlign: 'left',
     ...(editable ? { cursor: onDragStart ? 'grab' : 'pointer', border: 'none' } : {}),
     position: 'relative',
-    background: `color-mix(in oklab, ${tint} ${pub && !open && !off ? 20 : open ? 18 : 16}%, var(--surface))`,
+    background: `color-mix(in oklab, ${tint} ${pub && !open && !off ? 28 : open ? 18 : 16}%, var(--surface))`,
     borderLeft: `3px solid ${edge}`,
     ...(editable ? { boxShadow: ot ? 'inset 0 0 0 1.5px oklch(0.58 0.19 25)' : 'none' } : {}),
-    borderRadius: 'var(--r-sm)', padding: '5px 8px',
+    borderRadius: 'var(--r-sm)', padding: dens === 2 ? '2px 4px' : dens === 1 ? '4px 6px' : '5px 8px',
     ...(editable ? { opacity: dragging ? 0.4 : dim ? 0.35 : 1 } : {}),
     outline: hi ? '2px solid var(--accent)' : 'none', outlineOffset: 1 };
   const body = (
     <>
-      <span className="mono" style={{ fontSize: 11.5, fontWeight: 700, color: `color-mix(in oklab, ${label} 60%, var(--ink))` }}>{shiftRange(s)}{editable && ot ? <span title="Over their weekly hours" style={{ marginLeft: 4, color: 'oklch(0.55 0.19 25)' }}>⚠</span> : null}</span>
-      <span style={{ display: 'block', fontSize: 10, color: 'var(--ink-3)', marginTop: 1 }}>
+      <span className="mono" style={{ fontSize: dens === 2 ? 9.5 : dens === 1 ? 10.5 : 11.5, fontWeight: 700, color: `color-mix(in oklab, ${label} 60%, var(--ink))` }}>{shiftRange(s)}{editable && ot ? <span title="Over their weekly hours" style={{ marginLeft: 4, color: 'oklch(0.55 0.19 25)' }}>⚠</span> : null}</span>
+      <span style={{ display: dens === 2 && !multi ? 'none' : 'block', fontSize: dens ? 9 : 10, color: 'var(--ink-3)', marginTop: 1 }}>
         {open ? (unassigned ? 'Unassigned' : 'Up for grabs') : off ? 'Offered for swap' : `${shiftHrs(s)}h`}{multi ? ` · ${s._office}` : ''}{editable && !s.pub && !open ? ' · new' : ''}
       </span>
-      {s.note && <span style={{ display: 'flex', alignItems: 'flex-start', gap: 3, fontSize: 10, color: 'var(--ink-2)', marginTop: 3, lineHeight: 1.35 }}><Icon name="chat" style={{ width: 10, height: 10, flex: 'none', marginTop: 1 }} /> {s.note}</span>}
+      {s.note && dens !== 2 && <span style={{ display: 'flex', alignItems: 'flex-start', gap: 3, fontSize: 10, color: 'var(--ink-2)', marginTop: 3, lineHeight: 1.35 }}><Icon name="chat" style={{ width: 10, height: 10, flex: 'none', marginTop: 1 }} /> {s.note}</span>}
     </>
   );
   if (!editable) return <div className="sched-shift" style={style}>{body}{mineActions}</div>;
@@ -175,6 +175,27 @@ function SchedWeekNav({ weekKey, setWeekKey, label, home }) {
           <button className="btn btn-quiet" onClick={() => setWeekKey(now)} style={{ fontWeight: 700, fontSize: 13.5, padding: '6px 12px' }}>{label || weekLabel(weekKey)}{weekKey === now ? '' : ' ↺'}</button>
           <button className="btn btn-quiet" onClick={() => setWeekKey(k => addWeeks(k, 1))} title="Next week" style={{ padding: '6px 9px' }}><Icon name="chevron" style={{ width: 14, height: 14 }} /></button>
         </div>
+  );
+}
+
+/* Builder navigation over a span of one week, two weeks or a month */
+function SchedSpanNav({ label, isHome, onPrev, onNext, onToday }) {
+  return (
+    <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+      <button className="btn btn-quiet" onClick={onPrev} title="Previous" style={{ padding: '6px 9px' }}><Icon name="chevron" style={{ width: 14, height: 14, transform: 'rotate(180deg)' }} /></button>
+      <button className="btn btn-quiet" onClick={onToday} title="Back to this week" style={{ fontWeight: 700, fontSize: 13.5, padding: '6px 12px' }}>{label}{isHome ? '' : ' ↺'}</button>
+      <button className="btn btn-quiet" onClick={onNext} title="Next" style={{ padding: '6px 9px' }}><Icon name="chevron" style={{ width: 14, height: 14 }} /></button>
+    </div>
+  );
+}
+const SCHED_SPANS = [['w', 'Week'], ['2w', '2 weeks'], ['m', 'Month']];
+function SchedSpanSwitch({ span, setSpan }) {
+  return (
+    <div style={{ display: 'flex', gap: 0, border: '1px solid var(--line)', borderRadius: 'var(--r-pill)', overflow: 'hidden' }}>
+      {SCHED_SPANS.map(([id, label]) => (
+        <button key={id} onClick={() => setSpan(id)} style={{ border: 'none', cursor: 'pointer', padding: '7px 14px', fontSize: 12.5, fontWeight: 600, background: span === id ? 'var(--ink)' : 'var(--surface)', color: span === id ? 'var(--surface)' : 'var(--ink-2)' }}>{label}</button>
+      ))}
+    </div>
   );
 }
 
@@ -280,4 +301,4 @@ function LeaveDraftsDialog({ onStay, onLeave }) {
 }
 
 Object.assign(window, { LeaveDraftsDialog, SCHED_VIEWS, SCHED_FIT_DEFAULT, useSchedFit, schedAll, schedOffices, editableOffices, officeRoster, deptHue, SchedShift,
-  SchedOfficeBar, SchedWeekNav, SchedViewSwitch, SchedRoleSelect, SchedWeekRow, SchedOfficeChips, SchedViewChips, SchedRolePick, SchedDayStrip });
+  SchedOfficeBar, SchedWeekNav, SchedSpanNav, SchedSpanSwitch, SCHED_SPANS, SchedViewSwitch, SchedRoleSelect, SchedWeekRow, SchedOfficeChips, SchedViewChips, SchedRolePick, SchedDayStrip });
