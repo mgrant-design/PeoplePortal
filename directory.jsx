@@ -162,7 +162,7 @@ function Directory({ employees, access, me, onRecord, canRecord, canSeeInactive,
 
   const filtered = people.filter(e => {
     const st = showStatusFilter ? status : 'Active';
-    if (st !== 'All' && e.status !== st) return false;
+    if (st === 'Active' ? !(e.status === 'Active' || e.status === 'On Leave') : (st !== 'All' && e.status !== st)) return false;
     if (office !== 'All' && e.loc !== office) return false;
     if (dept !== 'All' && e.department !== dept) return false;
     if (q) { const s = q.toLowerCase(); if (!(`${e.name} ${e.jobTitle} ${e.department} ${e.workEmail}`.toLowerCase().includes(s))) return false; }
@@ -210,7 +210,7 @@ function Directory({ employees, access, me, onRecord, canRecord, canSeeInactive,
       </div>
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16, alignItems: 'center' }}>
-        {showStatusFilter && ['Active', 'All', 'Terminated', 'Suspended'].map(s => <Pill key={s} active={status === s} onClick={() => setStatus(s)}>{s}</Pill>)}
+        {showStatusFilter && ['Active', 'On Leave', 'All', 'Terminated', 'Suspended'].map(s => <Pill key={s} active={status === s} onClick={() => setStatus(s)}>{s}</Pill>)}
         {showStatusFilter && <div style={{ width: 1, height: 22, background: 'var(--line)', margin: '0 4px' }} />}
         <select value={office} onChange={e => setOffice(e.target.value)} className="dir-select">{offices.map(o => <option key={o}>{o === 'All' ? 'All offices' : o}</option>)}</select>
         <select value={dept} onChange={e => setDept(e.target.value)} className="dir-select">{depts.map(d => <option key={d}>{d === 'All' ? 'All departments' : d}</option>)}</select>
@@ -220,7 +220,7 @@ function Directory({ employees, access, me, onRecord, canRecord, canSeeInactive,
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         {filtered.length === 0 && <div style={{ padding: 40, textAlign: 'center', color: 'var(--ink-3)' }}>No people match your filters.</div>}
         {filtered.map((e, i) => {
-          const [stone, sicon] = ({ Active: ['badge-ok', 'check'], Terminated: ['badge-todo', 'x'], Suspended: ['badge-warn', 'lock'] }[e.status]) || ['badge-todo', 'check'];
+          const [stone, sicon] = ({ Active: ['badge-ok', 'check'], Terminated: ['badge-todo', 'x'], Suspended: ['badge-warn', 'lock'], 'On Leave': ['badge-prog', 'bell'] }[e.status]) || ['badge-todo', 'check'];
           return (
             <button key={e.id} onClick={() => handleOpen(e)} style={{ width: '100%', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 14, padding: '11px var(--pad)', border: 'none', borderTop: i ? '1px solid var(--line-soft)' : 'none', background: 'var(--surface)', cursor: 'pointer', transition: 'background .12s' }}
               onMouseEnter={ev => ev.currentTarget.style.background = 'var(--surface-2)'} onMouseLeave={ev => ev.currentTarget.style.background = 'var(--surface)'}>
