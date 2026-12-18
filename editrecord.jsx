@@ -84,26 +84,68 @@ function ManagerSelect({ value, selfId, style, onChange }) {
 /* A drop-down of the values already in use on the roster (departments, job titles, offices),
    so the same thing is always spelled the same way. The person's current value is always
    offered, and 'Other…' lets an admin type one that isn't listed yet. */
+/* Adds a department or job title to the lists kept under Organization. When no list has been
+   kept yet the drop-down is showing what is on the roster, so the new list starts from that and
+   the new name is added to it — otherwise saving one name would hide everything else. */
+async function addToOrgList(section, name) {
+  const clean = String(name || '').trim();
+  if (!clean) return;
+  const cur = ((window.HR && window.HR[section]) || []).map(x => ({ ...x }));
+  if (cur.some(x => String(x.name || '').trim().toLowerCase() === clean.toLowerCase())) return;
+  let base = cur;
+  if (!base.length && typeof EMPLOYEES !== 'undefined') {
+    const key = section === 'departments' ? 'department' : 'jobTitle';
+    const seen = new Set();
+    EMPLOYEES.forEach(e => { const v = String(e[key] || '').trim(); if (v && v !== 'Unassigned') seen.add(v); });
+    base = [...seen].sort((x, y) => x.localeCompare(y)).map((n, i) => ({ id: 'seed' + Date.now() + i, name: n }));
+  }
+  await saveOrgSection(section, [...base, { id: 'new' + Date.now(), name: clean }]);
+}
+
 function ListSelect({ field, value, style, onChange }) {
   const options = useMemo(() => {
-    const key = field === 'location' ? e => e.location || e.loc : e => e[field];
     /* departments and job titles come from the lists kept under Organization, when there are any */
     const kept = field === 'department' ? 'departments' : field === 'jobTitle' ? 'titles' : null;
     const cfg = kept && window.HR && Array.isArray(window.HR[kept]) ? window.HR[kept].map(x => String((x && x.name) || x || '').trim()).filter(Boolean) : [];
     if (cfg.length) return [...new Set(cfg)].sort((a, b) => a.localeCompare(b));
+    const key = field === 'location' ? e => e.location || e.loc : e => e[field];
     const set = new Set();
     (typeof EMPLOYEES === 'undefined' ? [] : EMPLOYEES).forEach(e => { const v = String(key(e) || '').trim(); if (v && v !== 'Unassigned') set.add(v); });
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [field]);
-  const [typing, setTyping] = useState(false);
+  const section = field === 'department' ? 'departments' : field === 'jobTitle' ? 'titles' : null;
+  const noun = field === 'department' ? 'department' : 'job title';
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [extra, setExtra] = useState([]);       // names added during this edit, so they show at once
   const v = value || '';
-  if (typing) return <input autoFocus value={v} placeholder="Type it, then click away" onChange={e => onChange(e.target.value)} onBlur={() => setTyping(false)} style={style} />;
+  const commit = async () => {
+    const name = draft.trim();
+    if (!name || busy) return;
+    setBusy(true); setErr('');
+    try { await addToOrgList(section, name); setExtra(x => [...x, name]); onChange(name); setAdding(false); setDraft(''); }
+    catch (e) { setErr(e.message === 'conflict' ? 'The list just changed — try again.' : (e.message || 'Could not add it')); }
+    setBusy(false);
+  };
+  if (adding) return (
+    <div>
+      <div style={{ display: 'flex', gap: 6 }}>
+        <input autoFocus value={draft} placeholder={'New ' + noun + ' name'} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') setAdding(false); }} style={{ ...style, flex: 1, minWidth: 0 }} />
+        <button type="button" className="btn btn-primary" disabled={!draft.trim() || busy} onClick={commit} style={{ padding: '6px 12px', fontSize: 12.5 }}>{busy ? 'Adding…' : 'Add'}</button>
+        <button type="button" className="btn btn-ghost" onClick={() => { setAdding(false); setErr(''); }} style={{ padding: '6px 10px', fontSize: 12.5 }}>Cancel</button>
+      </div>
+      {err && <div style={{ fontSize: 12, color: 'oklch(0.5 0.17 25)', marginTop: 4 }}>{err}</div>}
+    </div>
+  );
+  const shown = [...new Set([...options, ...extra])].sort((a, b) => a.localeCompare(b));
   return (
-    <select value={v} onChange={e => { if (e.target.value === '__other') { onChange(''); setTyping(true); } else onChange(e.target.value); }} style={{ ...style, appearance: 'auto' }}>
+    <select value={v} onChange={e => { if (e.target.value === '__add') setAdding(true); else onChange(e.target.value); }} style={{ ...style, appearance: 'auto' }}>
       <option value="">— none —</option>
-      {v && !options.includes(v) && <option value={v}>{v}</option>}
-      {options.map(o => <option key={o} value={o}>{o}</option>)}
-      <option value="__other">Other… (type a new one)</option>
+      {v && !shown.includes(v) && <option value={v}>{v}</option>}
+      {shown.map(o => <option key={o} value={o}>{o}</option>)}
+      {section && <option value="__add">+ Add a new {noun}…</option>}
     </select>
   );
 }
@@ -420,4 +462,4 @@ function AddEmployeeModal({ offices, preset, onCreated, onClose }) {
   );
 }
 
-Object.assign(window, { PHONE_COUNTRIES, parsePhone, formatPhone, cleanPhone, PhoneInput, saveEmpRecord, deriveEmp, applyEmpToRoster, EditRecordModal, AddEmployeeModal, ADMIN_FIELDS, MANAGER_FIELDS, domainForOffice });
+Object.assign(window, { addToOrgList, PHONE_COUNTRIES, parsePhone, formatPhone, cleanPhone, PhoneInput, saveEmpRecord, deriveEmp, applyEmpToRoster, EditRecordModal, AddEmployeeModal, ADMIN_FIELDS, MANAGER_FIELDS, domainForOffice });
