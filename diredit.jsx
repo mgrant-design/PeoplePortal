@@ -1,0 +1,216 @@
+/* diredit.jsx — Directory editor: the whole roster as an editable table, for fixing many
+   records in one sitting. Admin and HR only (the app registry decides who sees it).
+
+   Cells edit in place and only build up a list of pending changes; nothing is written until
+   "Save" is pressed, and then each changed person is saved through the same roster endpoint
+   the single-record form uses, so every rule there still applies. Status is deliberately not
+   here: deactivating someone needs a signature and a reason, which belong on their record. */
+
+const DE_FIELDS = [
+  { k: 'department', label: 'Department', kind: 'list', w: 190 },
+  { k: 'jobTitle', label: 'Job title', kind: 'list', w: 210 },
+  { k: 'location', label: 'Office', kind: 'list', w: 170 },
+  { k: 'employmentType', label: 'Employment', kind: 'select', options: ['Full-time', 'Part-time', 'Per diem'], w: 120 },
+  { k: 'mobile', label: 'Cell phone', kind: 'text', w: 140 },
+  { k: 'startDate', label: 'Start date', kind: 'date', w: 140 },
+];
+const DE_BULK = DE_FIELDS.filter(f => f.kind !== 'date' && f.k !== 'mobile');
+
+function deValue(emp, edits, k) {
+  const e = edits[emp.id];
+  return e && k in e ? e[k] : (emp[k] || '');
+}
+
+function DirectoryEditor({ me, access }) {
+  const all = typeof EMPLOYEES === 'undefined' ? [] : EMPLOYEES;
+  const [q, setQ] = useState('');
+  const [showInactive, setShowInactive] = useState(false);
+  const [dept, setDept] = useState('');
+  const [office, setOffice] = useState('');
+  const [need, setNeed] = useState('');                 // '' | a quick "needs attention" filter
+  const [edits, setEdits] = useState({});               // id → { field: value }
+  const [picked, setPicked] = useState({});             // id → true, for the bulk bar
+  const [bulkField, setBulkField] = useState('department');
+  const [bulkValue, setBulkValue] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState({});             // id → message
+  const [msg, setMsg] = useState('');
+  const [tick, setTick] = useState(0);                  // bumped after a save so rows re-read the roster
+
+  /* the lists kept under Organization, else what is already on the roster */
+  const listFor = (k) => {
+    const kept = k === 'department' ? 'departments' : k === 'jobTitle' ? 'titles' : null;
+    const cfg = kept && window.HR && Array.isArray(window.HR[kept]) ? window.HR[kept].map(x => String((x && x.name) || x || '').trim()).filter(Boolean) : [];
+    if (cfg.length) return [...new Set(cfg)].sort((a, b) => a.localeCompare(b));
+    const set = new Set();
+    all.forEach(e => { const v = String(e[k] || '').trim(); if (v && v !== 'Unassigned') set.add(v); });
+    return [...set].sort((a, b) => a.localeCompare(b));
+  };
+  const lists = useMemo(() => ({ department: listFor('department'), jobTitle: listFor('jobTitle'), location: listFor('location') }), [all.length, tick]);
+  const onList = (k, v) => !v || !lists[k] || lists[k].includes(v);
+
+  const base = useMemo(() => all.filter(e => showInactive || e.status === 'Active'), [all.length, showInactive, tick]);
+  const offices = useMemo(() => [...new Set(base.map(e => e.location).filter(Boolean))].sort(), [base]);
+  const depts = useMemo(() => [...new Set(base.map(e => e.department).filter(Boolean))].sort(), [base]);
+
+  const NEEDS = [
+    ['', 'Everyone'],
+    ['employment', 'No employment type', e => !e.employmentType],
+    ['mobile', 'No cell phone', e => !e.mobile],
+    ['dept', 'No department', e => !e.department],
+    ['title', 'No job title', e => !e.jobTitle],
+    ['offlist', 'Department or title not on the lists', e => !onList('department', e.department) || !onList('jobTitle', e.jobTitle)],
+  ];
+  const needFn = (NEEDS.find(n => n[0] === need) || [])[2];
+  const rows = useMemo(() => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return base.filter(e => {
+      if (dept && e.department !== dept) return false;
+      if (office && e.location !== office) return false;
+      if (needFn && !needFn(e)) return false;
+      const hay = `${e.name} ${e.jobTitle || ''} ${e.department || ''} ${e.workEmail || ''}`.toLowerCase();
+      return words.every(w => hay.includes(w));
+    }).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [base, q, dept, office, need, tick]);
+
+  const setCell = (emp, k, v) => setEdits(cur => {
+    const mine = { ...(cur[emp.id] || {}) };
+    if (v === (emp[k] || '')) delete mine[k]; else mine[k] = v;
+    const next = { ...cur };
+    if (Object.keys(mine).length) next[emp.id] = mine; else delete next[emp.id];
+    return next;
+  });
+  const dirtyIds = Object.keys(edits);
+  const dirtyCount = dirtyIds.length;
+  const pickedIds = Object.keys(picked).filter(id => picked[id]);
+  const allShown = rows.length > 0 && rows.every(r => picked[r.id]);
+
+  const applyBulk = () => {
+    if (!pickedIds.length) return;
+    pickedIds.forEach(id => { const emp = all.find(e => e.id === id); if (emp) setCell(emp, bulkField, bulkValue); });
+    setMsg(`Set ${DE_FIELDS.find(f => f.k === bulkField).label.toLowerCase()} to “${bulkValue || 'blank'}” on ${pickedIds.length} ${pickedIds.length === 1 ? 'person' : 'people'}. Not saved yet.`);
+  };
+
+  const save = async () => {
+    if (saving || !dirtyCount) return;
+    setSaving(true); setMsg(''); setErrors({});
+    let ok = 0; const bad = {};
+    for (const id of dirtyIds) {
+      const emp = all.find(e => e.id === id);
+      if (!emp) continue;
+      try {
+        const saved = await saveEmpRecord({ action: 'update', id, patch: edits[id] });
+        applyEmpToRoster(deriveEmp({ ...emp, ...saved }));
+        ok++;
+        setEdits(cur => { const n = { ...cur }; delete n[id]; return n; });
+      } catch (e) { bad[id] = e.message || 'Could not save'; }
+    }
+    setErrors(bad); setSaving(false); setTick(t => t + 1);
+    const failed = Object.keys(bad).length;
+    setMsg(`Saved ${ok} ${ok === 1 ? 'person' : 'people'}.` + (failed ? ` ${failed} could not be saved — the reason is shown on the row.` : ''));
+  };
+  const discard = () => { if (!dirtyCount || window.confirm('Throw away every change that has not been saved?')) { setEdits({}); setErrors({}); setMsg(''); } };
+
+  const inp = { width: '100%', padding: '6px 8px', borderRadius: 'var(--r-sm)', fontSize: 13, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontFamily: 'var(--font-body)' };
+  const cell = (emp, f) => {
+    const v = deValue(emp, edits, f.k);
+    const changed = !!(edits[emp.id] && f.k in edits[emp.id]);
+    const st = { ...inp, ...(changed ? { borderColor: 'var(--accent)', background: 'var(--accent-softer)' } : {}), ...(f.kind === 'list' && v && !onList(f.k, v) ? { borderColor: 'var(--warn)' } : {}) };
+    if (f.kind === 'text') return <input value={v} onChange={e => setCell(emp, f.k, e.target.value)} style={st} placeholder="—" />;
+    if (f.kind === 'date') return <input type="date" value={v} onChange={e => setCell(emp, f.k, e.target.value)} style={st} />;
+    const opts = f.kind === 'select' ? f.options : lists[f.k];
+    return (
+      <select value={v} onChange={e => setCell(emp, f.k, e.target.value)} style={{ ...st, appearance: 'auto' }}>
+        <option value="">—</option>
+        {v && !opts.includes(v) && <option value={v}>{v}{f.kind === 'list' ? ' (not on the list)' : ''}</option>}
+        {opts.map(o => <option key={o} value={o}>{o}</option>)}
+      </select>
+    );
+  };
+
+  const bulkOpts = bulkField === 'employmentType' ? DE_FIELDS.find(f => f.k === 'employmentType').options : lists[bulkField] || [];
+
+  return (
+    <div className="fade-in">
+      <div style={{ marginBottom: 14 }}>
+        <h1 style={{ fontSize: 26 }}>Directory editor</h1>
+        <p style={{ color: 'var(--ink-2)', fontSize: 14.5, marginTop: 6, maxWidth: 780 }}>
+          Fix many records at once. Change cells in the table, then save — nothing is written until you do. Status changes (terminate, suspend) stay on the person’s own record because they need a signature.
+        </p>
+      </div>
+
+      <div className="card" style={{ padding: 14, marginBottom: 12, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, title, department…" style={{ ...inp, width: 250 }} />
+        <select value={dept} onChange={e => setDept(e.target.value)} style={{ ...inp, width: 'auto', appearance: 'auto' }}>
+          <option value="">All departments</option>{depts.map(d => <option key={d}>{d}</option>)}
+        </select>
+        <select value={office} onChange={e => setOffice(e.target.value)} style={{ ...inp, width: 'auto', appearance: 'auto' }}>
+          <option value="">All offices</option>{offices.map(d => <option key={d}>{d}</option>)}
+        </select>
+        <label style={{ fontSize: 13, color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 6 }}>
+          <input type="checkbox" checked={showInactive} onChange={e => setShowInactive(e.target.checked)} /> Include people who have left
+        </label>
+        <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--ink-3)' }}>{rows.length} shown</span>
+      </div>
+
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+        {NEEDS.map(([id, label, fn]) => (
+          <button key={id} onClick={() => setNeed(id)} className="btn btn-quiet"
+            style={{ fontSize: 12.5, fontWeight: 700, padding: '5px 12px', borderRadius: 'var(--r-pill)', border: '1px solid', borderColor: need === id ? 'var(--accent)' : 'var(--line)', background: need === id ? 'var(--accent-soft)' : 'var(--surface)', color: need === id ? 'var(--accent-strong)' : 'var(--ink-2)' }}>
+            {label}{fn ? ` (${base.filter(fn).length})` : ''}
+          </button>
+        ))}
+      </div>
+
+      <div className="card" style={{ padding: 12, marginBottom: 12, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', background: 'var(--surface-2)' }}>
+        <b style={{ fontSize: 13 }}>{pickedIds.length} selected</b>
+        <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>Set</span>
+        <select value={bulkField} onChange={e => { setBulkField(e.target.value); setBulkValue(''); }} style={{ ...inp, width: 'auto', appearance: 'auto' }}>
+          {DE_BULK.map(f => <option key={f.k} value={f.k}>{f.label}</option>)}
+        </select>
+        <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>to</span>
+        <select value={bulkValue} onChange={e => setBulkValue(e.target.value)} style={{ ...inp, width: 'auto', minWidth: 180, appearance: 'auto' }}>
+          <option value="">— blank —</option>{bulkOpts.map(o => <option key={o} value={o}>{o}</option>)}
+        </select>
+        <button className="btn btn-ghost" disabled={!pickedIds.length} onClick={applyBulk}>Apply to selected</button>
+      </div>
+
+      {msg && <div style={{ marginBottom: 10, padding: '9px 12px', borderRadius: 'var(--r-md)', background: 'var(--accent-softer)', fontSize: 13.5 }}>{msg}</div>}
+
+      <div className="card" style={{ padding: 0, overflow: 'auto', maxHeight: '64vh' }}>
+        <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 1100, fontSize: 13 }}>
+          <thead>
+            <tr style={{ position: 'sticky', top: 0, zIndex: 2, background: 'var(--surface-2)' }}>
+              <th style={{ padding: '9px 10px', width: 34, borderBottom: '1px solid var(--line)' }}>
+                <input type="checkbox" checked={allShown} onChange={e => { const on = e.target.checked; setPicked(cur => { const n = { ...cur }; rows.forEach(r => { n[r.id] = on; }); return n; }); }} title="Select everyone shown" />
+              </th>
+              <th style={{ padding: '9px 10px', textAlign: 'left', borderBottom: '1px solid var(--line)', minWidth: 190, fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)' }}>Name</th>
+              {DE_FIELDS.map(f => <th key={f.k} style={{ padding: '9px 10px', textAlign: 'left', borderBottom: '1px solid var(--line)', minWidth: f.w, fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)' }}>{f.label}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(emp => (
+              <tr key={emp.id} style={{ borderBottom: '1px solid var(--line-soft)', background: edits[emp.id] ? 'var(--accent-softer)' : 'transparent' }}>
+                <td style={{ padding: '6px 10px' }}><input type="checkbox" checked={!!picked[emp.id]} onChange={e => setPicked(cur => ({ ...cur, [emp.id]: e.target.checked }))} /></td>
+                <td style={{ padding: '6px 10px' }}>
+                  <div style={{ fontWeight: 600 }}>{emp.name}{emp.status !== 'Active' ? <span className="badge badge-todo" style={{ marginLeft: 6 }}>{emp.status}</span> : null}</div>
+                  {errors[emp.id] && <div style={{ fontSize: 12, color: 'oklch(0.5 0.17 25)', marginTop: 2 }}>{errors[emp.id]}</div>}
+                </td>
+                {DE_FIELDS.map(f => <td key={f.k} style={{ padding: '5px 8px' }}>{cell(emp, f)}</td>)}
+              </tr>
+            ))}
+            {rows.length === 0 && <tr><td colSpan={DE_FIELDS.length + 2} style={{ padding: 30, textAlign: 'center', color: 'var(--ink-3)' }}>No one matches.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      <div style={{ position: 'sticky', bottom: 0, display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'flex-end', padding: '12px 0', background: 'var(--bg)' }}>
+        <span style={{ fontSize: 13, color: 'var(--ink-3)', marginRight: 'auto' }}>{dirtyCount ? `${dirtyCount} ${dirtyCount === 1 ? 'person has' : 'people have'} unsaved changes` : 'No unsaved changes'}</span>
+        <button className="btn btn-ghost" disabled={!dirtyCount || saving} onClick={discard}>Discard</button>
+        <button className="btn btn-primary" disabled={!dirtyCount || saving} onClick={save}><Icon name="check" /> {saving ? 'Saving…' : `Save ${dirtyCount || ''} edited ${dirtyCount === 1 ? 'person' : 'people'}`}</button>
+      </div>
+    </div>
+  );
+}
+
+Object.assign(window, { DirectoryEditor });
