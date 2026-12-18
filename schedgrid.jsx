@@ -113,14 +113,15 @@ function SchedShift({ s, hue, multi, hi, editable, dim, ot, dens, onClick, onDra
      lane, nobody on it yet); empId + open = UP FOR GRABS (still this person's shift until
      a claim is approved). Same styling either way — only the label text differs. */
   const open = !!s.open, unassigned = !s.empId, off = !!s.offered, pub = !!s.pub;
-  const tint = open ? 'oklch(0.7 0.14 75)' : off ? 'oklch(0.65 0.16 320)' : pub ? 'oklch(0.68 0.14 150)' : `oklch(0.65 0.13 ${hue})`;
-  const edge = open ? 'var(--warn)' : off ? 'oklch(0.6 0.16 320)' : pub ? 'oklch(0.55 0.14 150)' : `oklch(0.58 0.14 ${hue})`;
-  const label = open ? 'oklch(0.55 0.13 65)' : off ? 'oklch(0.55 0.16 320)' : pub ? 'oklch(0.44 0.13 150)' : `oklch(0.5 0.14 ${hue})`;
+  const tint = open ? 'oklch(0.7 0.14 75)' : off ? 'oklch(0.65 0.16 320)' : pub ? 'oklch(0.68 0.14 150)' : 'oklch(0.6 0.01 250)';
+  const edge = open ? 'var(--warn)' : off ? 'oklch(0.6 0.16 320)' : pub ? 'oklch(0.55 0.14 150)' : 'oklch(0.62 0.01 250)';
+  const label = open ? 'oklch(0.55 0.13 65)' : off ? 'oklch(0.55 0.16 320)' : pub ? 'oklch(0.44 0.13 150)' : 'oklch(0.45 0.01 250)';
   const style = { display: 'block', width: '100%', textAlign: 'left',
     ...(editable ? { cursor: onDragStart ? 'grab' : 'pointer', border: 'none' } : {}),
     position: 'relative',
-    background: `color-mix(in oklab, ${tint} ${pub && !open && !off ? 28 : open ? 18 : 16}%, var(--surface))`,
+    background: `color-mix(in oklab, ${tint} ${pub && !open && !off ? 28 : open ? 18 : 22}%, var(--surface))`,
     borderLeft: `3px solid ${edge}`,
+    borderBottom: `${dens === 2 ? 3 : 4}px solid oklch(0.65 0.15 ${hue})`,   /* the role colour, along the bottom of the block */
     ...(editable ? { boxShadow: ot ? 'inset 0 0 0 1.5px oklch(0.58 0.19 25)' : 'none' } : {}),
     borderRadius: 'var(--r-sm)', padding: dens === 2 ? '2px 4px' : dens === 1 ? '4px 6px' : '5px 8px',
     ...(editable ? { opacity: dragging ? 0.4 : dim ? 0.35 : 1 } : {}),
