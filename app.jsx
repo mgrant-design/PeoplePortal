@@ -520,6 +520,20 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
     };
   }, [navMode, access, flags, view]);
 
+  /* the schedule asks to open someone's record (right-click on a name) */
+  const openEmpById = useRef(null);
+  openEmpById.current = (id) => {
+    const e = EMPLOYEES.find(x => x.id === id);
+    if (!e) return;
+    if (!canRecord(e)) { flash('You do not have access to that employee record.'); return; }
+    openEmp(e);
+  };
+  useEffect(() => {
+    const h = (ev) => openEmpById.current && openEmpById.current(ev.detail && ev.detail.id);
+    window.addEventListener('pd-open-employee', h);
+    return () => window.removeEventListener('pd-open-employee', h);
+  }, []);
+
   /* these pages use the full width of the screen instead of the standard column */
   useEffect(() => {
     const wide = ['applicants', 'reports', 'scrubs'].includes(view);
