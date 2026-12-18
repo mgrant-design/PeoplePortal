@@ -57,8 +57,9 @@ test('a step in an error state never counts as done', () => {
   const steps = R.stepsFor({ provider: true, kind: 'dentist', email: { outcome: 'sent', to: 'x@y.com', at: '2026-12-16T14:02:00Z' }, text: { outcome: 'skipped' },
     npi: { status: 'match', number: '1234567893' }, accounts: [{ key: 'g', label: 'G', doneAt: 'x' }], chat: { outcome: 'posted', at: 'x' } });
   assert.deepEqual(steps.map(s => s.key), ['offer', 'record', 'email', 'text', 'npi', 'license', 'dea', 'accounts', 'call', 'chat']);
-  assert.deepEqual(steps.filter(s => s.state === 'error').map(s => s.text), ['license · no registry connected', 'dea · no registry connected', 'voice · no provider connected']);
-  assert.equal(R.progressLine(steps), '7 of 10 done · 3 errors');
+  assert.deepEqual(steps.filter(s => s.state === 'error').map(s => s.text), ['license · no registry connected', 'dea · no registry connected']);
+  assert.equal(steps.find(s => s.key === 'call').chip, 'Not Yet');
+  assert.equal(R.progressLine(steps), '7 of 10 done · 2 errors');
   assert.equal(R.currentStep(steps).key, 'license');
 });
 
@@ -162,4 +163,31 @@ test('the sign-in email has the work email, the temporary password and a Sign In
   const m = w.signin({ first: 'Jordan', email: 'jordan.alvarez@puredental.com', password: 'Pd-abc123!42' });
   assert.equal(m.subject, 'Your Pure Dental sign-in');
   for (const s of ['Your sign-in is ready, Jordan.', 'jordan.alvarez@puredental.com', 'Pd-abc123!42', '>Sign In</a>', 'choose your own password']) assert.ok(m.html.includes(s), s);
+});
+
+test('the Welcome Call step shows how the call went', () => {
+  const step = (call) => R.stepsFor({ call, accounts: [{ key: 'g', label: 'G', doneAt: 'x' }] }).find(s => s.key === 'call');
+  assert.equal(step({ outcome: 'test', to: '6315550100', phones: 2, at: '2026-12-16T14:02:00Z' }).chip, 'Called · Test');
+  assert.equal(step({ outcome: 'test', to: '6315550100', phones: 2, at: 'x', result: { how: 'voicemail' } }).chip, 'Voicemail · Test');
+  assert.equal(step({ outcome: 'called', to: '6315550100', at: 'x', result: { how: 'answered' } }).chip, 'Answered');
+  assert.equal(step({ outcome: 'scheduled', to: '6315550100', for: '2026-12-21T14:00:00Z' }).state, 'pending');
+  assert.equal(step({ outcome: 'skipped' }).chip, 'Skipped');
+  assert.equal(step({ outcome: 'failed', reason: 'not configured' }).text, 'call · not configured');
+});
+
+test('a live welcome call rings only weekdays 9 AM to 7 PM Eastern, and never on or after the first day', () => {
+  const retell = require('../_shared/retell');
+  const at = (s) => Date.parse(s);
+  // Friday 2:00 PM Eastern → now
+  assert.equal(retell.callingTime(at('2026-12-18T19:00:00Z')), at('2026-12-18T19:00:00Z'));
+  // Friday 10:00 PM Eastern → Monday 9:00 AM Eastern
+  assert.equal(retell.callingTime(at('2026-12-19T03:00:00Z')), at('2026-12-21T14:00:00Z'));
+  // Tuesday 7:30 AM Eastern → 9:00 AM that day
+  assert.equal(retell.callingTime(at('2026-12-22T12:30:00Z')), at('2026-12-22T14:00:00Z'));
+  // summer time: Monday 8:00 PM EDT → Tuesday 9:00 AM EDT
+  assert.equal(retell.callingTime(at('2026-07-07T00:00:00Z')), at('2026-07-07T13:00:00Z'));
+  // signed Saturday night, starts Monday 8:00 AM → the next opening is after that, so no call
+  assert.equal(retell.firstDayAt('2026-12-21', '8:00 AM'), at('2026-12-21T13:00:00Z'));
+  assert.equal(retell.callingTime(at('2026-12-20T02:00:00Z'), retell.firstDayAt('2026-12-21', '8:00 AM')), null);
+  assert.equal(retell.firstDayAt('2026-12-21', '1:30 PM'), at('2026-12-21T18:30:00Z'));
 });

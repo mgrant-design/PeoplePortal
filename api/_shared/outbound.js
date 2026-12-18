@@ -29,6 +29,7 @@ const sms = require('./sms');
 const gchat = require('./gchat');
 const optin = require('./textoptin');
 const rules = require('./access-rules');
+const retell = require('./retell');
 
 const NOTICES = db.collPath('notices');
 const OUTBOX_KEY = '~outbox';                 // the notices partition that holds Outbox entries
@@ -241,6 +242,52 @@ async function sendText({ to, name, email, body, why, sample }) {
   return { sent: false, reason: 'not sent' };
 }
 
+/* ---- phone calls (Riley's welcome call, through Retell) ---- */
+/* One call to one person → { placed, scheduled?, redirected?, sentTo?, recorded?, skipped?, reason?, callIds? }.
+   Never throws. `vars` are what Riley says (the call flow's details), `metadata` comes back
+   with the call's result, `firstDay` is the hire's first-day timestamp.
+     Live      rings the person, inside calling hours only (_shared/retell.js callingTime):
+               outside them the call is scheduled for the next opening, and when that would
+               be at or after their first day it is skipped.
+     Redirect  rings the test phones right away, any hour, with the same details.
+     Record    saved to the Outbox and not placed. */
+async function placeCall({ to, name, vars, why, metadata, firstDay }) {
+  if (!retell.configured()) return { placed: false, reason: 'not configured' };
+  const m = await currentMode();
+  const who = name ? `${name} (${to || 'no number'})` : String(to || '');
+  const entry = { channel: 'call', why: why || '', intended: [who], subject: "Riley's welcome call", body: Object.entries(vars || {}).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('\n') };
+  const from = process.env.RETELL_FROM_NUMBER.trim(), agent = process.env.RETELL_AGENT_ID.trim();
+  const ring = (num) => retell.api('POST', '/v2/create-phone-call', { from_number: from, to_number: num, override_agent_id: agent, retell_llm_dynamic_variables: vars, metadata });
+  if (m === 'live') {
+    const num = sms.normPhone(to);
+    if (!num) return { placed: false, reason: 'no mobile number on file' };
+    const now = Date.now(), at = retell.callingTime(now, firstDay);
+    if (at === null) return { placed: false, skipped: true, reason: 'no calling hours left before their first day' };
+    try {
+      if (at > now + 60000) {
+        await retell.api('POST', '/create-batch-call', { name: "Riley's welcome call: " + (name || num), from_number: from, trigger_timestamp: at,
+          tasks: [{ to_number: num, override_agent_id: agent, retell_llm_dynamic_variables: vars, metadata }] });
+        return { placed: false, scheduled: new Date(at).toISOString() };
+      }
+      const c = await ring(num);
+      return { placed: true, callIds: [c.call_id] };
+    } catch (e) { return { placed: false, reason: e.message }; }
+  }
+  const targets = m === 'redirect' ? (await testTargets()).phones : [];
+  if (!targets.length) {
+    const reason = m === 'record' ? 'Record Only' : 'No test number';
+    await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
+    return { placed: false, recorded: true, reason };
+  }
+  const reached = [], callIds = [], errors = [];
+  for (const phone of targets) {
+    try { const c = await ring(phone); reached.push(phone); callIds.push(c.call_id); }
+    catch (e) { errors.push(e.message); }
+  }
+  await record({ ...entry, outcome: reached.length ? 'redirected' : 'recorded', reason: reached.length ? '' : (errors[0] || ''), sentTo: reached });
+  return reached.length ? { placed: true, redirected: true, sentTo: reached, callIds } : { placed: false, recorded: true, reason: errors[0] || 'not placed' };
+}
+
 /* ---- Google Chat ---- */
 function postJson(urlStr, body) {
   return new Promise((resolve, reject) => {
@@ -362,4 +409,4 @@ async function status() {
   };
 }
 
-module.exports = { mode, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, postChat, postCard, chatConfigured, noticeRoute, recordNotice, saveTestTargets, listOutbox, clearOutbox, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, MODE_LABEL };
+module.exports = { mode, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, postChat, postCard, chatConfigured, noticeRoute, recordNotice, saveTestTargets, listOutbox, clearOutbox, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, MODE_LABEL };

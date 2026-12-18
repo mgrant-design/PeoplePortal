@@ -76,6 +76,20 @@
   };
   const err = (key, name, text) => ({ key, label: name, state: 'error', chip: 'Error', text, card: text, mono: true });
 
+  /* the Welcome Call step, from run.call: { outcome: 'called' | 'test' | 'scheduled' | 'skipped' | 'failed',
+     to, phones, for, reason, at, result: { how: 'answered' | 'voicemail' | 'no answer', at } } */
+  function callStep(c) {
+    const name = 'Welcome Call';
+    if (!c) return { key: 'call', label: name, state: 'pending', chip: 'Not Yet', text: '', card: 'Not called yet' };
+    const res = c.result || {};
+    const how = res.how === 'answered' ? 'Answered' : res.how === 'voicemail' ? 'Voicemail' : res.how === 'no answer' ? 'No answer' : '';
+    if (c.outcome === 'called') return { key: 'call', label: name, state: 'done', chip: how || 'Called', text: [c.to, time(c.at)].filter(Boolean).join(' · '), card: (how || 'Called') + ' ' + when(res.at || c.at) };
+    if (c.outcome === 'test') return { key: 'call', label: name, state: 'done', chip: (how || 'Called') + ' · Test', text: `${c.to} → ${c.phones === 1 ? '1 test phone' : (c.phones || 2) + ' test phones'} · ${time(c.at)}`, card: 'Called test phones ' + when(c.at) };
+    if (c.outcome === 'scheduled') return { key: 'call', label: name, state: 'pending', chip: 'Scheduled', text: c.to + ' · ' + stamp(c.for), card: 'Scheduled for ' + stamp(c.for) };
+    if (c.outcome === 'skipped') return { key: 'call', label: name, state: 'done', chip: 'Skipped', text: 'No calling hours left before their first day', card: 'Skipped: no calling hours left before their first day' };
+    return err('call', name, label('call', c.reason));
+  }
+
   /* the NPI step, from run.npi: { status: 'match' | 'mismatch' | 'unreachable' | 'none', number, diffs, reviewedByName, reviewedAt } */
   function npiStep(n) {
     const name = 'NPI Check';
@@ -119,7 +133,7 @@
     steps.push({ key: 'accounts', label: 'Accounts', state: all ? 'done' : failed && !people ? 'error' : 'waiting', chip: `${checked} of ${items.length} Done`, text: '',
       card: all ? 'Done' : people ? 'Waiting on IT/HR' : failed.error, items });
 
-    steps.push(err('call', 'Welcome Call', 'voice · no provider connected'));
+    steps.push(callStep(r.call));
 
     const c = r.chat || {};
     if (c.outcome === 'posted') steps.push({ key: 'chat', label: 'Team Recap in Google Chat', state: 'done', chip: 'Posted', text: 'Card · ' + time(c.at), card: '' });
