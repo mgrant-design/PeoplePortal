@@ -57,7 +57,7 @@ test('Live: the card goes to the Onboarding space, then the card it replaces is 
   assert.deepEqual(r, { posted: true, message: 'spaces/AAAAreal01/messages/m1' });
   assert.deepEqual(w.did.map(d => d.post || 'delete ' + d.delete), ['spaces/AAAAreal01', 'delete spaces/AAAAreal01/messages/old']);
   assert.equal(w.did[0].message, card);
-  assert.deepEqual(w.outbox(), []);
+  assert.deepEqual(w.outbox().map(b => [b.channel, b.mode, b.outcome, b.space]), [['chat', 'live', 'sent', 'Onboarding']]);
 }));
 test('Live: a failed post keeps the old card, and a first card deletes nothing', withSettings({ NOTIFY_MODE: 'live', ...SPACES }, async () => {
   const bad = world({ failPost: true });

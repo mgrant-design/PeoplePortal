@@ -7,7 +7,7 @@ const mia = { id: 'm1', first: 'Mia', last: 'Mgr', workEmail: 'mia@puredental.co
 const ned = { id: 'n1', first: 'Ned', last: 'Mgr', workEmail: 'ned@puredental.com', department: 'Front Desk', jobTitle: 'Office Manager', location: 'Islandia' };
 const employees = [hal, ada, mia, ned];
 const support = { users: [{ email: 'ada@puredental.com', admin: true }], managers: [], approvers: { timeoffFinal: '', offboarding: [], offer: 'hal@puredental.com' } };
-const CHAT = 'https://chat.test/hook';
+const CHAT = 'https://chat.googleapis.com/v1/spaces/AAAAhiring1/messages?key=k&token=t';
 test.beforeEach(() => { process.env.APPLICANTS_GCHAT_WEBHOOK = CHAT; });
 const stored = () => [
   { id: 'c1', office: 'Manorville', name: 'Cal Cand', role: 'Hygienist', stage: 'offer', offer: { status: 'draft', role: 'Hygienist', payType: 'Hourly', pay: '$41.50' }, workingInterview: { status: 'scheduled', hours: '4', rate: '$38.00' } },
@@ -22,7 +22,7 @@ test('a save made by a test is recorded, not sent to the Chat space', async () =
   const ep = as(hal.workEmail);
   const r = await ep.call({ method: 'POST', body: c1({ stage: 'hired' }) });
   assert.equal(r.status, 200);
-  assert.equal(ep.net.length, 1); assert.equal(ep.net[0].hostname, 'chat.test');
+  assert.equal(ep.net.length, 1); assert.equal(ep.net[0].path, '/v1/spaces/AAAAhiring1/messages');
 });
 test('a manager lists only their office', async () => {
   const r = await as(mia.workEmail).call({ method: 'GET' });

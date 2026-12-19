@@ -143,8 +143,8 @@ test('among the shared files, only the checkpoint loads the email and text files
   const reads = shared.filter(f => /NOTIFY_MODE|GCHAT_WEBHOOK|GCHAT_SPACE/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
   assert.deepEqual(reads, []);
 });
-test('the notice writer asks the checkpoint where each notice goes', () => {
-  assert.match(fs.readFileSync(path.join(API, '_shared', 'notices.js'), 'utf8'), /await outbound\.noticeRoute\(/);
+test('the notice writer sends nothing out of the portal: it does not load the checkpoint', () => {
+  assert.doesNotMatch(fs.readFileSync(path.join(API, '_shared', 'notices.js'), 'utf8'), /require\(['"]\.\/outbound['"]\)/);
 });
 test('the checkpoint is Live only for the exact word, and the built-in test inboxes are the developers', () => {
   const src = fs.readFileSync(path.join(API, '_shared', 'outbound.js'), 'utf8');

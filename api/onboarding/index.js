@@ -37,7 +37,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const notStarted = canCheck(c)
       ? c.employees.filter(e => e.hiredFromApplicantId && e.status !== 'Terminated' && !have.has(e.id)).map(e => ({ empId: e.id, name: nameOf(e) }))
       : [];
-    return { body: { runs, testMode: (await outbound.currentMode()) !== 'live', canCheck: canCheck(c), notStarted } };
+    return { body: { runs, testMode: Object.values(await outbound.modes()).some(live => !live), canCheck: canCheck(c), notStarted } };
   }
 
   const input = body || {};

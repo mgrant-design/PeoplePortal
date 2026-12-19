@@ -65,7 +65,7 @@ async function sendWelcomeEmail(run, office) {
   if (!run.personalEmail) return { outcome: 'failed', reason: 'no personal email', at };
   const msg = welcome.build({ first: run.first, role: run.role, office, officeName: run.office, start: run.start, arrival: run.arrival || '', manager: run.manager, managerTitle: run.managerTitle }, { base: BASE });
   const r = await outbound.sendEmail({
-    to: run.personalEmail, subject: msg.subject, html: msg.html, fromName: run.manager || 'Pure Dental',
+    to: run.personalEmail, toName: run.name, subject: msg.subject, html: msg.html, fromName: run.manager || 'Pure Dental',
     replyTo: [run.managerEmail, HR_MAILBOX].filter(Boolean), why: 'Welcome email for ' + run.name,
   });
   // the email as sent, so the Onboarding page can show it (View)
@@ -102,10 +102,10 @@ function callDetails(run, office) {
   };
 }
 
-async function placeWelcomeCall(run, office) {
+async function placeWelcomeCall(run, office, { forRun = true } = {}) {
   const at = new Date().toISOString();
-  const r = await outbound.placeCall({ to: run.mobile, name: run.name, vars: callDetails(run, office || { name: run.office }),
-    why: 'Welcome call for ' + run.name, metadata: { runId: run.id }, firstDay: retell.firstDayAt(run.start, run.arrival) });
+  const r = await outbound.placeCall({ to: run.mobile, name: run.name, email: run.personalEmail, vars: callDetails(run, office || { name: run.office }),
+    why: 'Welcome call for ' + run.name, metadata: forRun ? { runId: run.id } : {}, firstDay: retell.firstDayAt(run.start, run.arrival) });
   if (r.placed && r.redirected) return { outcome: 'test', to: run.mobile, phones: (r.sentTo || []).length, callIds: r.callIds, at };
   if (r.placed) return { outcome: 'called', to: run.mobile, callIds: r.callIds, at };
   if (r.scheduled) return { outcome: 'scheduled', to: run.mobile, for: r.scheduled, at };
@@ -119,7 +119,7 @@ async function callResult(id, result) {
 }
 
 /* The hire's Google Workspace account. On the live site the portal makes it and emails the
-   hire their sign-in; in Test mode it only saves to the Outbox what it would make.
+   hire their sign-in; while Email is on Test it only saves what it would make.
    → the account item, updated */
 async function setupGoogle(run, item) {
   const at = new Date().toISOString();
@@ -127,7 +127,7 @@ async function setupGoogle(run, item) {
   const plan = { email: run.workEmail, first: run.first, last: run.last, ou: item.ou, groups: (item.groups || []).map(g => g + '@' + domain), sku: item.sku };
   const { test, error, doneAt, doneBy, doneByName, ...base } = item;
   if (!plan.email) return { ...base, error: 'google · no work email', triedAt: at };
-  if ((await outbound.currentMode()) !== 'live') {
+  if ((await outbound.currentMode('email')) !== 'live') {
     await outbound.recordAction({ why: 'Google account for ' + run.name, intended: [plan.email],
       subject: 'Would make a Google Workspace account',
       body: [plan.email, 'OU ' + plan.ou, 'Groups ' + plan.groups.join(', '), plan.sku].join('\n') });
@@ -168,9 +168,9 @@ function cardFor(run) {
 }
 
 /* post the run's card, replacing the last one → run.chat */
-async function postCard(run) {
+async function postCard(run, { replace = true } = {}) {
   const { message, summary } = cardFor(run);
-  const r = await outbound.postCard('onboarding', message, { why: 'Onboarding card for ' + run.name, summary, replaces: run.chat && run.chat.message });
+  const r = await outbound.postCard('onboarding', message, { why: 'Onboarding card for ' + run.name, summary, about: run.name, replaces: replace ? run.chat && run.chat.message : undefined });
   const at = new Date().toISOString();
   if (r.posted) return { outcome: r.redirected ? 'test' : 'posted', message: r.message, at };
   // a card that could not be posted leaves the last one in place, so its name is kept
@@ -231,4 +231,37 @@ async function startRun(context, { applicant, employee, how, employees, support 
   return (await refreshCard(context, id)) || (await getRun(id) || {}).run;
 }
 
-module.exports = { TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, cardFor, setupAuto, callDetails, callResult };
+/* ---- Send test (the Messages page) ---- */
+
+/* One of Riley's four messages for one person, sent the way that channel's switch points:
+   the welcome email, the welcome text, the welcome call or the onboarding card. A person
+   with an onboarding run gets that run's details; anyone else gets the same details taken
+   from their staff record. The run itself is not changed.
+   → what the send answered ({ outcome, reason?, … }) */
+async function sendTest(channel, employee, { employees, support }) {
+  const offices = (support && support.offices) || [];
+  const got = await getRun(runId(employee.id));
+  let run = got && got.run;
+  if (!run) {
+    const mgr = (employees || []).find(e => lower(e.workEmail) && lower(e.workEmail) === lower(employee.managerEmail));
+    const role = employee.jobTitle || '';
+    const provider = !!employee.provider;
+    const kind = rules.roleKind({ provider, providerType: employee.providerType, role, department: employee.department });
+    run = {
+      id: runId(employee.id), empId: employee.id, name: nameOf(employee), first: employee.first || '', last: employee.last || '',
+      role, office: employee.location || employee.loc || '', start: employee.startDate || '', arrival: '8:00 AM',
+      manager: nameOf(mgr) || employee.manager || '', managerEmail: lower(employee.managerEmail), managerTitle: (mgr && mgr.jobTitle) || '',
+      provider, kind, workEmail: employee.workEmail || '', personalEmail: employee.personalEmail || employee.workEmail || '',
+      mobile: employee.mobile || employee.personalPhone || employee.phone || employee.cell || '',
+      accounts: rules.accountsFor(kind),
+    };
+  }
+  const office = offices.find(o => normLoc(o.name) === normLoc(run.office)) || { name: run.office };
+  if (channel === 'email') { const { view, ...r } = await sendWelcomeEmail(run, office); return r; }
+  if (channel === 'text') { const r = await sendWelcomeText(run); return r.outcome === 'skipped' ? { ...r, reason: 'not signed up for texts' } : r; }
+  if (channel === 'call') return placeWelcomeCall(run, office, { forRun: false });
+  if (channel === 'chat') return postCard(run, { replace: false });
+  throw new Error('unknown channel ' + channel);
+}
+
+module.exports = { TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, cardFor, setupAuto, callDetails, callResult, sendTest };

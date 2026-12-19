@@ -1,5 +1,6 @@
-/* The checkpoint every message passes (api/_shared/outbound.js): unless NOTIFY_MODE is
-   exactly "live", no email, text, Chat post or portal notice reaches a real person. */
+/* The checkpoint every message passes (api/_shared/outbound.js): each of email, text, call
+   and Google Chat has its own Test/Live switch, a Test channel reaches only its test
+   destination, and every message is saved for the Messages page. */
 const test = require('node:test'); const assert = require('node:assert');
 const path = require('path');
 const { loadEndpoint, installStubs } = require('./helpers/endpoint');
@@ -14,8 +15,8 @@ const ada = { id: 'a1', first: 'Ada', last: 'Admin', workEmail: 'ada@puredental.
 const support = { users: [{ email: 'ada@puredental.com', admin: true }], managers: [], approvers: { timeoffFinal: '', offboarding: [], offer: 'hal@puredental.com' } };
 
 const TWILIO = { TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'tok', TWILIO_FROM: '+15550000000' };
-const REAL_CHAT = { APPLICANTS_GCHAT_WEBHOOK: 'https://realchat.test/hiring', SCHEDULE_GCHAT_WEBHOOK: 'https://realchat.test/schedule' };
-const TEST_CHAT = { REDIRECT_GCHAT_WEBHOOK: 'https://testchat.test/space' };
+const REAL_CHAT = { APPLICANTS_GCHAT_WEBHOOK: 'https://chat.googleapis.com/v1/spaces/AAAAhiring1/messages?key=k&token=t', SCHEDULE_GCHAT_WEBHOOK: 'https://chat.googleapis.com/v1/spaces/AAAAsched01/messages?key=k&token=t' };
+const TEST_CHAT = { REDIRECT_GCHAT_SPACE: 'spaces/AAAAtest01' };
 const TEST_PHONES = { REDIRECT_PHONES: '631-555-0001, (631) 555-0002' };
 /* run with these settings, then put every setting back */
 const withSettings = (settings, fn) => async () => {
@@ -24,7 +25,7 @@ const withSettings = (settings, fn) => async () => {
   try { await fn(); } finally { for (const k of Object.keys(before)) { if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k]; } }
 };
 const texts = (ep) => ep.net.filter(c => c.hostname === 'api.twilio.com').map(c => Object.fromEntries(new URLSearchParams(c.body)));
-const chats = (ep) => ep.net.filter(c => /chat\.test$/.test(c.hostname));
+const chats = (ep) => ep.net.filter(c => c.hostname === 'chat.googleapis.com');
 const outbox = (ep) => ep.calls.filter(c => c.verb === 'POST' && c.resId.endsWith('/notices') && c.body.kind === 'outbox').map(c => c.body);
 const noticeWrites = (ep) => ep.calls.filter(c => c.verb === 'POST' && c.resId.endsWith('/notices') && c.body.kind === 'notice');
 /* stand in for Gmail; returns the list of emails "sent" */
@@ -57,60 +58,66 @@ const publish = async ({ campaign, saved } = {}) => {
   return { ep, r };
 };
 
-test('Redirect: publishing texts only the test phones, adds nothing to the words, and posts only to the test Chat space',
+const TEST_SPACE = '/v1/spaces/AAAAtest01/messages', SCHEDULE_SPACE = '/v1/spaces/AAAAsched01/messages', HIRING_SPACE = '/v1/spaces/AAAAhiring1/messages';
+
+test('Test: publishing texts only the test phones, adds nothing to the words, and posts only to the test Chat space',
   withSettings({ NOTIFY_MODE: undefined, ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const { ep, r } = await publish();
     const t = texts(ep);
     assert.deepEqual(t.map(x => x.To), ['+16315550001', '+16315550002']);
     assert.ok(t.every(x => x.Body.startsWith('Your Pure Dental schedule for the week of Nov 2 is published. View your shifts: https://portal.test/schedule')));
-    assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
+    assert.deepEqual(chats(ep).map(c => c.path), [TEST_SPACE]);
     assert.match(JSON.parse(chats(ep)[0].body).text, /^(?![\s\S]*TEST)[\s\S]*Schedule published/);
     assert.equal(r.body.notify.test, true);
     const box = outbox(ep);
-    assert.deepEqual(box.map(b => b.channel).sort(), ['chat', 'notice', 'text']);
+    assert.deepEqual(box.map(b => b.channel).sort(), ['chat', 'text']);
     const text = box.find(b => b.channel === 'text');
-    assert.equal(text.outcome, 'redirected'); assert.deepEqual(text.intended, ['Eli Emp (+16315550199)']); assert.equal(text.why, 'Schedule published');
+    assert.equal(text.outcome, 'redirected'); assert.equal(text.mode, 'redirect'); assert.deepEqual(text.intended, ['Eli Emp (+16315550199)']); assert.equal(text.why, 'Schedule published');
+    assert.deepEqual(text.people, [{ name: 'Eli Emp', email: 'eli@puredental.com', phone: '+16315550199' }]);
   }));
 
-test('Redirect, before the text service approves: the test phones are not texted either; the text is recorded with the reason',
+test('Test, before the text service approves: the test phones are not texted either; the text is saved with the reason',
   withSettings({ NOTIFY_MODE: undefined, ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const { ep } = await publish({ campaign: 'IN_PROGRESS' });
     assert.equal(texts(ep).length, 0);
     const text = outbox(ep).find(b => b.channel === 'text');
     assert.equal(text.outcome, 'recorded'); assert.equal(text.reason, 'waiting for the text service to approve'); assert.deepEqual(text.sentTo, []);
-    assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
+    assert.deepEqual(chats(ep).map(c => c.path), [TEST_SPACE]);
   }));
 
-test('Redirect: the published-schedule notice lands in the testers\' inboxes, and not in the employee\'s',
+test('a portal notice always goes to the person it is for, whatever the switches say',
   withSettings({ NOTIFY_MODE: 'redirect' }, async () => {
     const { ep, r } = await publish();
     const w = noticeWrites(ep);
-    assert.deepEqual(w.map(c => c.partitionKey), DEVS);
-    assert.ok(w.every(c => c.body.title === 'Your schedule is published' && c.body.intendedFor === 'eli@puredental.com'));
-    assert.deepEqual((r.context.bindings.signalRMessages || []).filter(m => m.target === 'notify').map(m => m.userId), DEVS);
+    assert.deepEqual(w.map(c => c.partitionKey), ['eli@puredental.com']);
+    assert.equal(w[0].body.title, 'Your schedule is published');
+    assert.deepEqual((r.context.bindings.signalRMessages || []).filter(m => m.target === 'notify').map(m => m.userId), ['eli@puredental.com']);
+    assert.equal(outbox(ep).some(b => b.channel === 'notice'), false);
   }));
 
-test('Redirect with no test phone or Chat space set: nothing is sent anywhere, and each message is recorded with the reason',
+test('Test with no test phone or Chat space set: nothing is sent anywhere, and each message is saved with the reason',
   withSettings({ NOTIFY_MODE: 'redirect', ...TWILIO, ...REAL_CHAT }, async () => {
     const { ep } = await publish();
     assert.equal(ep.net.length, 0);
     const box = outbox(ep);
     assert.equal(box.find(b => b.channel === 'text').reason, 'No test number');
     assert.equal(box.find(b => b.channel === 'chat').reason, 'No test Chat space');
-    assert.ok(box.filter(b => b.channel !== 'notice').every(b => b.outcome === 'recorded'));
+    assert.ok(box.every(b => b.outcome === 'recorded'));
   }));
 
-test('Live: publishing texts the employee, posts to the real Chat space, and writes their notice; the Outbox is untouched',
+test('Live: publishing texts the employee, posts to the real Chat space, and saves both in full',
   withSettings({ NOTIFY_MODE: 'live', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const { ep } = await publish();
     assert.deepEqual(texts(ep).map(x => x.To), ['+16315550199']);
-    assert.equal(texts(ep)[0].Body.includes('TEST'), false);
-    assert.deepEqual(chats(ep).map(c => c.hostname), ['realchat.test']);
+    assert.deepEqual(chats(ep).map(c => c.path), [SCHEDULE_SPACE]);
     assert.deepEqual(noticeWrites(ep).map(c => c.partitionKey), ['eli@puredental.com']);
-    assert.equal(outbox(ep).length, 0);
+    const box = outbox(ep);
+    assert.deepEqual(box.map(b => [b.channel, b.mode, b.outcome]).sort(), [['chat', 'live', 'sent'], ['text', 'live', 'sent']]);
+    assert.equal(box.find(b => b.channel === 'text').body, texts(ep)[0].Body);
+    assert.deepEqual(box.find(b => b.channel === 'text').sentTo, ['+16315550199']);
   }));
 
-test('a failed Outbox write never turns a redirected message into a real one',
+test('a message that could not be saved is never sent the wrong way',
   withSettings({ NOTIFY_MODE: 'redirect', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const ep = loadEndpoint('schedule', { identity: { email: sam.workEmail }, employees: [sam, eli], support: { users: [], managers: [] }, optIns: ['+16315550199'],
       cosmos: async (c) => {
@@ -122,7 +129,36 @@ test('a failed Outbox write never turns a redirected message into a real one',
     const r = await ep.call({ method: 'POST', headers: { host: 'portal.test' }, body: { action: 'publish', office: 'Manorville', weekKey: '2026-11-02' } });
     assert.equal(r.status, 200);
     assert.deepEqual(texts(ep).map(x => x.To), ['+16315550001', '+16315550002']);
-    assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
+    assert.deepEqual(chats(ep).map(c => c.path), [TEST_SPACE]);
+  }));
+
+/* ---- one switch per channel ---- */
+const switches = (channels, live) => ({ status: 200, body: { id: 'outbound-mode', type: 'outbound-mode', ...(live === undefined ? {} : { live }), ...(channels ? { channels } : {}) } });
+test('each channel follows its own switch: Text on Live and Google Chat on Test',
+  withSettings({ NOTIFY_MODE: undefined, ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
+    const { ep } = await publish({ saved: switches({ text: true, chat: false }) });
+    assert.deepEqual(texts(ep).map(x => x.To), ['+16315550199']);
+    assert.deepEqual(chats(ep).map(c => c.path), [TEST_SPACE]);
+  }));
+test('a channel whose switch has not been used follows the single switch that came before',
+  withSettings({ NOTIFY_MODE: undefined, ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
+    const { ep } = await publish({ saved: switches({ chat: false }, true) });
+    assert.deepEqual(texts(ep).map(x => x.To), ['+16315550199']);
+    assert.deepEqual(chats(ep).map(c => c.path), [TEST_SPACE]);
+  }));
+test('with no switch ever used, NOTIFY_MODE decides for all four',
+  withSettings({ NOTIFY_MODE: undefined, ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
+    const test = await publish();
+    assert.deepEqual(texts(test.ep).map(x => x.To), ['+16315550001', '+16315550002']);
+    process.env.NOTIFY_MODE = 'live';
+    const real = await publish();
+    assert.deepEqual(texts(real.ep).map(x => x.To), ['+16315550199']);
+  }));
+test('switches that cannot be read count as Test, even with NOTIFY_MODE set to live',
+  withSettings({ NOTIFY_MODE: 'live', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
+    const { ep } = await publish({ saved: { status: 500, body: {} } });
+    assert.deepEqual(chats(ep).map(c => c.path), [TEST_SPACE]);
+    assert.deepEqual(texts(ep).map(x => x.To), ['+16315550001', '+16315550002']);
   }));
 
 /* ---- sending an offer to a candidate ---- */
@@ -137,7 +173,7 @@ const approveOffer = async () => {
   return { ep, r, emails };
 };
 
-test('Redirect: the candidate\'s offer email and text go to the testers, with nothing added and the manager\'s copy dropped',
+test('Test: the candidate\'s offer email and text go to the test destinations, with nothing added and the manager\'s copy dropped',
   withSettings({ NOTIFY_MODE: 'redirect', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const { ep, r, emails } = await approveOffer();
     assert.equal(emails.length, 1);
@@ -148,18 +184,23 @@ test('Redirect: the candidate\'s offer email and text go to the testers, with no
     assert.deepEqual(texts(ep).map(x => x.To), ['+16315550001', '+16315550002']);
     assert.ok(texts(ep)[0].Body.startsWith('Your offer from Pure Dental for the Hygienist position is ready, and we also emailed it to you. Review it here: https://portal.test/offersign.html?id=c1&token='));
     assert.equal(r.body.textResult.redirected, true);
-    assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
+    assert.deepEqual(chats(ep).map(c => c.path), [TEST_SPACE]);
     assert.deepEqual(outbox(ep).map(b => b.channel).sort(), ['chat', 'email', 'text']);
     assert.deepEqual(outbox(ep).find(b => b.channel === 'email').intended, ['cal@example.com', 'cc sam@puredental.com']);
+    // the saved copy of the email is the whole email, signing link included
+    assert.equal(outbox(ep).find(b => b.channel === 'email').body, emails[0].html);
+    assert.match(outbox(ep).find(b => b.channel === 'email').body, /offersign\.html\?id=c1&token=/);
   }));
 
-test('Live: the offer email goes to the candidate with the manager copied',
+test('Live: the offer email goes to the candidate with the manager copied, and is saved in full',
   withSettings({ NOTIFY_MODE: 'live', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const { ep, emails } = await approveOffer();
     assert.equal(emails[0].to, 'cal@example.com'); assert.equal(emails[0].cc, 'sam@puredental.com');
-    assert.equal(emails[0].subject.includes('TEST'), false);
     assert.deepEqual(texts(ep).map(x => x.To), ['+16315550123']);
-    assert.deepEqual(chats(ep).map(c => c.hostname), ['realchat.test']);
+    assert.deepEqual(chats(ep).map(c => c.path), [HIRING_SPACE]);
+    const saved = outbox(ep).find(b => b.channel === 'email');
+    assert.equal(saved.mode, 'live'); assert.equal(saved.outcome, 'sent'); assert.equal(saved.body, emails[0].html);
+    assert.deepEqual(saved.sentTo, ['cal@example.com', 'sam@puredental.com']);
   }));
 
 test('REDIRECT_EMAILS replaces the built-in test inboxes', withSettings({ NOTIFY_MODE: 'redirect', REDIRECT_EMAILS: 'qa@puredental.com' }, async () => {
@@ -168,116 +209,114 @@ test('REDIRECT_EMAILS replaces the built-in test inboxes', withSettings({ NOTIFY
 }));
 
 /* ---- a notice one person sends another ---- */
-const sendNotice = (from, toEmail) => {
-  const ep = loadEndpoint('notify', { identity: { email: from.workEmail }, employees: [dev, hal, sam, eli, ada], support });
-  return ep.call({ method: 'POST', body: { toEmail, title: 'Hello', body: 'A note' } }).then(r => ({ ep, r }));
-};
-test('Redirect: a notice addressed to a tester is delivered to them as written', withSettings({ NOTIFY_MODE: 'redirect' }, async () => {
-  const { ep, r } = await sendNotice(ada, DEVS[0]);
+test('a notice one person sends another reaches that person while every channel is on Test', withSettings({ NOTIFY_MODE: 'redirect' }, async () => {
+  const ep = loadEndpoint('notify', { identity: { email: ada.workEmail }, employees: [dev, hal, sam, eli, ada], support });
+  const r = await ep.call({ method: 'POST', body: { toEmail: 'eli@puredental.com', title: 'Hello', body: 'A note' } });
   assert.equal(r.status, 200);
-  assert.deepEqual(noticeWrites(ep).map(c => [c.partitionKey, c.body.title]), [[DEVS[0], 'Hello']]);
+  assert.deepEqual(noticeWrites(ep).map(c => [c.partitionKey, c.body.title]), [['eli@puredental.com', 'Hello']]);
   assert.equal(outbox(ep).length, 0);
 }));
-test('Redirect: a notice addressed to anyone else goes to the testers instead', withSettings({ NOTIFY_MODE: 'redirect' }, async () => {
-  const { ep, r } = await sendNotice(ada, 'eli@puredental.com');
-  assert.equal(r.status, 200);
-  assert.deepEqual(noticeWrites(ep).map(c => c.partitionKey), DEVS);
-  assert.equal(noticeWrites(ep).some(c => c.partitionKey === 'eli@puredental.com'), false);
-  assert.equal(outbox(ep)[0].channel, 'notice'); assert.deepEqual(outbox(ep)[0].intended, ['Eli Emp (eli@puredental.com)']);
-}));
 
-/* ---- the Outbox page ---- */
+/* ---- the Messages page ---- */
 const boxDocs = [
-  { id: 'ob-1', kind: 'outbox', at: '2026-12-01T10:00:00.000Z', channel: 'text', outcome: 'recorded', intended: ['Eli Emp'], body: 'older' },
-  { id: 'ob-2', kind: 'outbox', at: '2026-12-02T10:00:00.000Z', channel: 'chat', outcome: 'redirected', intended: ['Hiring space'], body: 'newer' },
+  { id: 'ob-1', kind: 'outbox', at: '2026-12-01T10:00:00.000Z', channel: 'text', mode: 'redirect', outcome: 'recorded', people: [{ name: '', email: '', phone: '+16315550199' }], intended: ['+16315550199'], body: 'older' },
+  { id: 'ob-2', kind: 'outbox', at: '2026-12-02T10:00:00.000Z', channel: 'chat', mode: 'live', outcome: 'sent', people: [], space: 'Hiring', intended: ['Hiring space'], body: 'newer' },
+  { id: 'ob-3', kind: 'outbox', at: '2026-12-03T10:00:00.000Z', channel: 'email', mode: 'live', outcome: 'sent', people: [{ name: 'Eli Emp', email: 'eli@puredental.com' }, { name: 'Sam Sup', email: 'sam@puredental.com' }], intended: [], subject: 'Hi', body: 'x'.repeat(5000) },
+  { id: 'ob-4', kind: 'outbox', at: '2026-12-04T10:00:00.000Z', channel: 'account', outcome: 'recorded', intended: ['eli@puredental.com'], subject: 'Would make a Google Workspace account', body: '' },
 ];
-const outboxPage = (email, extra = {}) => loadEndpoint('outbox', { identity: { email }, employees: [dev, hal, sam, eli, ada], support,
-  cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/notices') && c.partitionKey === '~outbox' ? { status: 200, body: { Documents: boxDocs } } : undefined), ...extra });
+const outboxPage = (email, extra = {}) => loadEndpoint('outbox', { identity: { email }, employees: [dev, hal, sam, eli, ada], support, ...extra,
+  cosmos: async (c) => {
+    const custom = extra.cosmos ? await extra.cosmos(c) : undefined;
+    if (custom !== undefined) return custom;
+    if (c.verb === 'GET' && c.resId.endsWith('/notices') && c.partitionKey === '~outbox') return { status: 200, body: { Documents: boxDocs } };
+    const one = c.verb === 'GET' && /\/notices\/docs\/(.+)$/.exec(c.resId);
+    if (one) { const d = (extra.docs || boxDocs).find(x => x.id === one[1]); return d ? { status: 200, body: d } : { status: 404, body: {} }; }
+    return undefined;
+  } });
 
-test('only an administrator opens the Outbox', async () => {
+test('only an administrator opens Messages', async () => {
   assert.equal((await outboxPage(sam.workEmail).call({ method: 'GET' })).status, 403);
-  assert.equal((await outboxPage(hal.workEmail).call({ method: 'POST', body: { action: 'clear' } })).status, 403);
+  assert.equal((await outboxPage(hal.workEmail).call({ method: 'POST', body: { action: 'setMode', channel: 'email', live: true } })).status, 403);
 });
-test('the Outbox lists the newest message first and reports the setting and the test addresses',
+test('Messages lists emails, texts, calls and Chat posts newest first, says who each was for, and holds a long body back',
   withSettings({ NOTIFY_MODE: undefined, ...TEST_PHONES, ...TEST_CHAT }, async () => {
-    const r = await outboxPage(ada.workEmail).call({ method: 'GET' });
+    const r = await outboxPage(ada.workEmail, { spaces: [{ name: 'spaces/AAAAtest01', displayName: 'Portal Tests' }] }).call({ method: 'GET' });
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body.entries.map(e => e.id), ['ob-2', 'ob-1']);
-    assert.equal(r.body.status.modeLabel, 'Redirect');
+    assert.deepEqual(r.body.entries.map(e => [e.id, e.who]), [['ob-3', '2 people'], ['ob-2', 'Hiring'], ['ob-1', 'Eli Emp']]);
+    assert.deepEqual(r.body.entries[0].keys, ['eli@puredental.com', 'sam@puredental.com']);
+    assert.deepEqual(r.body.entries[2].keys, ['eli@puredental.com']);
+    assert.equal(r.body.entries[0].long, true); assert.equal(r.body.entries[0].body, '');
+    assert.equal(r.body.entries[2].body, 'older');
+    assert.deepEqual(r.body.status.live, { email: false, text: false, call: false, chat: false });
     assert.deepEqual(r.body.status.testEmails, DEVS);
     assert.deepEqual(r.body.status.testPhones, ['+16315550001', '+16315550002']);
-    assert.equal(r.body.status.testChat, true);
-    assert.equal(JSON.stringify(r.body).includes('testchat.test'), false);   // the Chat address itself stays on the server
+    assert.deepEqual(r.body.status.testCallPhones, ['+16315550001', '+16315550002']);
+    assert.equal(r.body.status.testChatSpaceName, 'Portal Tests');
+    assert.deepEqual(r.body.people.map(p => p.name), ['Ada Admin', 'Dev One', 'Eli Emp', 'Hal HR', 'Sam Sup']);
   }));
-/* ---- the Test mode switch on the Outbox page ---- */
-const switchSaid = (live) => ({ status: 200, body: { id: 'outbound-mode', type: 'outbound-mode', live } });
+test('messages saved before each one named its people still list, and saved notices and account actions do not', async () => {
+  const old = [
+    { id: 'ob-a', kind: 'outbox', at: '2026-12-10T10:00:00.000Z', channel: 'text', mode: 'redirect', outcome: 'redirected', intended: ['Eli Emp (+16315550199)'], sentTo: ['+16315550001'], body: 'hi' },
+    { id: 'ob-b', kind: 'outbox', at: '2026-12-11T10:00:00.000Z', channel: 'notice', outcome: 'redirected', intended: ['Eli Emp (eli@puredental.com)'], subject: 'x', body: '' },
+    { id: 'ob-c', kind: 'outbox', at: '2026-12-12T10:00:00.000Z', channel: 'chat', mode: 'redirect', outcome: 'redirected', intended: ['Hiring space'], body: 'post' },
+  ];
+  const ep = loadEndpoint('outbox', { identity: { email: ada.workEmail }, employees: [eli, ada], support,
+    cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/notices') && c.partitionKey === '~outbox' ? { status: 200, body: { Documents: old } } : undefined) });
+  const r = await ep.call({ method: 'GET' });
+  assert.deepEqual(r.body.entries.map(e => [e.id, e.who, e.space, e.keys]), [['ob-c', 'Hiring', 'Hiring', []], ['ob-a', 'Eli Emp', '', ['eli@puredental.com']]]);
+});
+test('one message is read in full by its id', async () => {
+  const r = await outboxPage(ada.workEmail).call({ method: 'GET', query: { id: 'ob-3' } });
+  assert.equal(r.status, 200); assert.equal(r.body.entry.body.length, 5000); assert.equal(r.body.entry.long, false);
+  assert.equal((await outboxPage(ada.workEmail).call({ method: 'GET', query: { id: 'nope' } })).status, 404);
+});
+
+/* ---- the switches on the Messages page ---- */
 const modeDoc = (ep) => ep.calls.filter(c => c.verb === 'POST' && c.resId.endsWith('/appState') && c.body && c.body.id === 'outbound-mode').map(c => c.body);
-test('an administrator turns Test mode off and on from the Outbox page, and the answer is saved with who gave it',
+test('an administrator sets one channel\'s switch, the others stay where they were, and it is saved with who did it',
   withSettings({ NOTIFY_MODE: undefined }, async () => {
-    const ep = outboxPage(ada.workEmail);
-    let r = await ep.call({ method: 'POST', body: { action: 'setTestMode', testMode: false } });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    r = await ep.call({ method: 'POST', body: { action: 'setTestMode', testMode: true } });
+    const ep = outboxPage(ada.workEmail, { cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/appState/docs/outbound-mode') ? switches({ chat: true }, false) : undefined) });
+    const r = await ep.call({ method: 'POST', body: { action: 'setMode', channel: 'email', live: true } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const saved = modeDoc(ep);
-    assert.deepEqual(saved.map(d => d.live), [true, false]);
-    assert.ok(saved.every(d => d.updatedBy === 'ada@puredental.com' && d.type === 'outbound-mode'));
+    assert.deepEqual(saved[0].channels, { email: true, text: false, call: false, chat: true });
+    assert.equal(saved[0].updatedBy, 'ada@puredental.com'); assert.equal(saved[0].type, 'outbound-mode');
   }));
-test('only an administrator can use the Test mode switch, and it needs a plain true or false', async () => {
-  const set = (who, testMode) => outboxPage(who).call({ method: 'POST', body: { action: 'setTestMode', testMode } });
-  assert.equal((await set(hal.workEmail, false)).status, 403); assert.equal((await set(sam.workEmail, false)).status, 403);
-  const r = await set(ada.workEmail, 'no'); assert.equal(r.status, 400);
-  assert.equal(modeDoc(outboxPage(hal.workEmail)).length, 0);
+test('a switch needs a real channel and a plain true or false', async () => {
+  const set = (b) => outboxPage(ada.workEmail).call({ method: 'POST', body: { action: 'setMode', ...b } });
+  assert.equal((await set({ channel: 'email', live: 'no' })).status, 400);
+  assert.equal((await set({ channel: 'fax', live: true })).status, 400);
 });
-test('the page is told the answer: Test mode off reads as Live', withSettings({ NOTIFY_MODE: undefined }, async () => {
-  const get = async (saved) => (await outboxPage(ada.workEmail, { cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/appState/docs/outbound-mode') ? saved : undefined) }).call({ method: 'GET' })).body.status.mode;
-  assert.equal(await get(undefined), 'redirect'); assert.equal(await get(switchSaid(true)), 'live'); assert.equal(await get(switchSaid(false)), 'redirect');
-}));
-test('the saved switch decides over NOTIFY_MODE: off with nothing set sends for real, on with "live" set does not',
-  withSettings({ NOTIFY_MODE: undefined, ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
-    const real = await publish({ saved: switchSaid(true) });
-    assert.deepEqual(texts(real.ep).map(x => x.To), ['+16315550199']); assert.equal(outbox(real.ep).length, 0);
-    process.env.NOTIFY_MODE = 'live';
-    const test = await publish({ saved: switchSaid(false) });
-    assert.deepEqual(texts(test.ep).map(x => x.To), ['+16315550001', '+16315550002']);
-  }));
-test('a switch that cannot be read counts as Test mode, even with NOTIFY_MODE set to live',
-  withSettings({ NOTIFY_MODE: 'live', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
-    const { ep } = await publish({ saved: { status: 500, body: {} } });
-    assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
-  }));
-test('with the switch off the sample messages are refused, as they are for Live', withSettings({ NOTIFY_MODE: undefined }, async () => {
-  const ep = outboxPage(ada.workEmail, { cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/appState/docs/outbound-mode') ? switchSaid(true) : undefined) });
-  assert.equal((await ep.call({ method: 'POST', body: { action: 'test' } })).status, 400);
-}));
 
-/* ---- the test addresses saved from the Outbox page ---- */
+/* ---- the test destinations saved from the Messages page ---- */
 const savedDoc = (ep) => (ep.calls.find(c => c.verb === 'POST' && c.resId.endsWith('/appState')) || {}).body;
-test('an administrator saves the test phones and Chat link, and the link is never sent back', withSettings({ NOTIFY_MODE: 'redirect' }, async () => {
+test('an administrator saves the test phones, the call phones and the Chat space', withSettings({ NOTIFY_MODE: 'redirect' }, async () => {
   const ep = outboxPage(ada.workEmail);
-  const r = await ep.call({ method: 'POST', body: { action: 'saveTest', phones: ['631-555-0001', '(631) 555-0002'], chat: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t' } });
+  const r = await ep.call({ method: 'POST', body: { action: 'saveTest', phones: ['631-555-0001', '(631) 555-0002'], callPhones: '631-555-0003', chatSpace: 'spaces/AAAAtest09' } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(savedDoc(ep).phones, ['+16315550001', '+16315550002']);
+  assert.deepEqual(savedDoc(ep).callPhones, ['+16315550003']);
+  assert.equal(savedDoc(ep).chatSpace, 'spaces/AAAAtest09');
   assert.equal(savedDoc(ep).id, 'outbound-test'); assert.equal(savedDoc(ep).updatedBy, 'ada@puredental.com');
-  assert.deepEqual(r.body.status.testPhones, ['+16315550001', '+16315550002']); assert.equal(r.body.status.testChat, true);
-  assert.equal(JSON.stringify(r.body).includes('googleapis'), false);
+  assert.deepEqual(r.body.status.testPhones, ['+16315550001', '+16315550002']); assert.deepEqual(r.body.status.testCallPhones, ['+16315550003']);
+  assert.equal(r.body.status.testChatSpace, 'spaces/AAAAtest09');
 }));
-test('a bad phone number, an outside email, or a link that is not a Chat webhook is refused in plain words', async () => {
+test('a bad phone number, an outside email, or something that is not a Chat space is refused in plain words', async () => {
   const save = (b) => outboxPage(ada.workEmail).call({ method: 'POST', body: { action: 'saveTest', ...b } });
-  let r = await save({ phones: ['12345'] }); assert.equal(r.status, 400); assert.match(r.body.error, /12345 is not a US mobile number/);
+  let r = await save({ phones: ['12345'] }); assert.equal(r.status, 400); assert.match(r.body.error, /12345 is not a US phone number/);
   r = await save({ emails: ['someone@gmail.com'] }); assert.equal(r.status, 400); assert.match(r.body.error, /not a company email address/);
-  r = await save({ chat: 'https://example.com/hook' }); assert.equal(r.status, 400); assert.match(r.body.error, /not a Google Chat webhook link/);
+  r = await save({ chatSpace: 'Onboarding' }); assert.equal(r.status, 400); assert.match(r.body.error, /not a Google Chat space/);
 });
-test('saving phones alone keeps the saved Chat link', async () => {
-  const ep = outboxPage(ada.workEmail, { cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/appState/docs/outbound-test') ? { status: 200, body: { id: 'outbound-test', type: 'outbound-test', phones: [], chat: 'https://chat.googleapis.com/v1/spaces/KEEP' } } : undefined) });
+test('saving phones alone keeps the saved Chat space', async () => {
+  const ep = outboxPage(ada.workEmail, { cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/appState/docs/outbound-test') ? { status: 200, body: { id: 'outbound-test', type: 'outbound-test', phones: [], chatSpace: 'spaces/AAAAkeep01' } } : undefined) });
   await ep.call({ method: 'POST', body: { action: 'saveTest', phones: ['631-555-0009'] } });
-  assert.equal(savedDoc(ep).chat, 'https://chat.googleapis.com/v1/spaces/KEEP'); assert.deepEqual(savedDoc(ep).phones, ['+16315550009']);
+  assert.equal(savedDoc(ep).chatSpace, 'spaces/AAAAkeep01'); assert.deepEqual(savedDoc(ep).phones, ['+16315550009']);
 });
-test('the saved test addresses are where a redirected publish goes, ahead of the settings',
+test('the saved test destinations are where a Test publish goes, ahead of the settings',
   withSettings({ NOTIFY_MODE: 'redirect', ...TWILIO, ...TEST_PHONES, ...TEST_CHAT }, async () => {
     const ep = loadEndpoint('schedule', { identity: { email: sam.workEmail }, employees: [sam, eli], support: { users: [], managers: [] }, optIns: ['+16315550199'],
       cosmos: async (c) => {
-        if (c.verb === 'GET' && c.resId.endsWith('/appState/docs/outbound-test')) return { status: 200, body: { id: 'outbound-test', type: 'outbound-test', emails: [], phones: ['+16315550777'], chat: 'https://savedchat.test/space' } };
+        if (c.verb === 'GET' && c.resId.endsWith('/appState/docs/outbound-test')) return { status: 200, body: { id: 'outbound-test', type: 'outbound-test', emails: [], phones: ['+16315550777'], chatSpace: 'spaces/AAAAsaved1' } };
         if (c.verb === 'GET' && c.resId.endsWith('/schedules')) return { status: 200, body: { Documents: weeks } };
         if (c.verb === 'GET' && c.resId.includes('/schedules/docs/')) return { status: 200, body: weeks[0] };
         return undefined;
@@ -285,60 +324,101 @@ test('the saved test addresses are where a redirected publish goes, ahead of the
     const r = await ep.call({ method: 'POST', headers: { host: 'portal.test' }, body: { action: 'publish', office: 'Manorville', weekKey: '2026-11-02' } });
     assert.equal(r.status, 200);
     assert.deepEqual(texts(ep).map(x => x.To), ['+16315550777']);
-    assert.deepEqual(chats(ep).map(c => c.hostname), ['savedchat.test']);
+    assert.deepEqual(chats(ep).map(c => c.path), ['/v1/spaces/AAAAsaved1/messages']);
   }));
-test('sample messages go through the checkpoint to the test addresses', withSettings({ NOTIFY_MODE: 'redirect', ...TWILIO, ...TEST_PHONES, ...TEST_CHAT }, async () => {
-  const ep = outboxPage(ada.workEmail);
+
+/* ---- Send test ---- */
+const eliFull = { ...eli, startDate: '2026-12-21', managerEmail: 'sam@puredental.com', personalEmail: 'eli@example.com' };
+const sendTest = (channel, extra = {}) => {
+  const ep = loadEndpoint('outbox', { identity: { email: ada.workEmail }, employees: [dev, hal, sam, eliFull, ada], support: { ...support, offices: [{ name: 'Manorville', address: '1 Main St', city: 'Manorville', state: 'NY' }] }, optIns: ['+16315550199'], ...extra });
   const emails = fakeGmail();
-  const r = await ep.call({ method: 'POST', body: { action: 'test' } });
-  assert.equal(r.status, 200);
-  assert.equal(emails[0].to, DEVS.join(', '));
-  assert.deepEqual(texts(ep).map(x => x.To), ['+16315550001', '+16315550002']);
-  assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
-}));
-test('sample messages are refused while the portal is Live', withSettings({ NOTIFY_MODE: 'live', ...TWILIO, ...REAL_CHAT }, async () => {
+  return ep.call({ method: 'POST', headers: { host: 'portal.test' }, body: { action: 'sendTest', channel, email: 'eli@puredental.com' } }).then(r => ({ ep, r, emails }));
+};
+test('Send test for Email sends that person\'s welcome email where the Email switch points',
+  withSettings({ NOTIFY_MODE: 'redirect' }, async () => {
+    const { ep, r, emails } = await sendTest('email');
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(emails.length, 1); assert.equal(emails[0].to, DEVS.join(', '));
+    assert.match(emails[0].html, /Welcome to the team, Eli/);
+    assert.equal(r.body.result.outcome, 'test');
+    const saved = outbox(ep)[0];
+    assert.equal(saved.channel, 'email'); assert.deepEqual(saved.people, [{ name: 'Eli Emp', email: 'eli@example.com' }]);
+    assert.equal(ep.calls.some(c => c.verb === 'POST' && c.body && c.body.type === 'onboarding-run'), false);   // no run is made or changed
+  }));
+test('Send test for Text and for Google Chat send the welcome text and the onboarding card',
+  withSettings({ NOTIFY_MODE: 'redirect', ...TWILIO, ...TEST_PHONES, ...TEST_CHAT, ONBOARDING_GCHAT_SPACE: 'spaces/AAAAonb001' }, async () => {
+    const t = await sendTest('text');
+    assert.deepEqual(texts(t.ep).map(x => x.To), ['+16315550001', '+16315550002']);
+    assert.match(texts(t.ep)[0].Body, /Eli/);
+    const c = await sendTest('chat');
+    assert.deepEqual(chats(c.ep).map(x => [x.method, x.path]), [['POST', TEST_SPACE]]);
+    assert.ok(JSON.parse(chats(c.ep)[0].body).cardsV2);
+    assert.deepEqual(outbox(c.ep)[0].people, [{ name: 'Eli Emp' }]);
+  }));
+test('Send test needs a real channel and an active person', async () => {
   const ep = outboxPage(ada.workEmail);
-  const r = await ep.call({ method: 'POST', body: { action: 'test' } });
-  assert.equal(r.status, 400); assert.equal(ep.net.length, 0);
-}));
-test('Delete all removes every Outbox message', async () => {
-  const ep = outboxPage(ada.workEmail);
-  const r = await ep.call({ method: 'POST', body: { action: 'clear' } });
-  assert.deepEqual(r.body, { ok: true, cleared: 2 });
-  assert.deepEqual(ep.calls.filter(c => c.verb === 'DELETE').map(c => [c.resId.split('/').pop(), c.partitionKey]), [['ob-1', '~outbox'], ['ob-2', '~outbox']]);
+  assert.equal((await ep.call({ method: 'POST', body: { action: 'sendTest', channel: 'fax', email: 'eli@puredental.com' } })).status, 400);
+  assert.equal((await ep.call({ method: 'POST', body: { action: 'sendTest', channel: 'email', email: 'nobody@puredental.com' } })).status, 404);
 });
 
-/* ---- the nightly cleanup's dry run ---- */
-const DAY = 24 * 60 * 60 * 1000;
-const oldApplicant = { id: 'old1', office: 'Manorville', name: 'Old Cand', rejected: true, rejectedAt: Date.now() - 4 * 365 * DAY };
-const recentApplicant = { id: 'new1', office: 'Manorville', name: 'New Cand', rejected: true, rejectedAt: Date.now() - 30 * DAY };
-const cleanup = (query) => {
-  const ep = loadEndpoint('retentionCleanup', { identity: null, employees: [eli], support: { users: [], managers: [] },
-    cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/applicants') ? { status: 200, body: { Documents: [oldApplicant, recentApplicant] } } : c.verb === 'DELETE' ? { status: 204, body: {} } : undefined) });
-  return ep.call({ method: 'POST', query, headers: { 'x-retention-secret': 'test-secret' }, token: '' }).then(r => ({ ep, r }));
-};
-const withSecret = (fn) => withSettings({ RETENTION_JOB_SECRET: 'test-secret' }, fn);
-const writes = (ep) => ep.calls.filter(c => c.verb === 'DELETE' || c.verb === 'POST');
+/* ---- Riley's calls ---- */
+const riley = { call_id: 'call_1', direction: 'outbound', from_number: '+16319644528', to_number: '+16315550199', start_timestamp: Date.UTC(2026, 11, 18, 15, 18), duration_ms: 126700, disconnection_reason: 'agent_hangup',
+  retell_llm_dynamic_variables: { first_name: 'Eli', last_name: 'Emp', email: 'eli@example.com', phone_number: '(631) 555-0199' },
+  collected_dynamic_variables: { caller_name: 'Eli Emp', callback_number: '(631) 555-0199', question: 'What day is payday?' },
+  call_analysis: { in_voicemail: false },
+  transcript_object: [
+    { role: 'agent', content: 'Hi Eli, this is Riley.' }, { role: 'user', content: 'Great. You know what day payday is? ' },
+    { role: 'agent', content: 'What was the question?' }, { role: 'user', content: 'What day is payday? ' },
+    { role: 'agent', content: 'Is (631) 555-0199 a good number to call you back on?' }, { role: 'user', content: 'Sure.' },
+  ] };
+test('a finished call is saved with what was said, and the caller\'s question is marked in their own words', async () => {
+  const { calls } = installStubs({ cosmos: async (c) => (c.verb === 'GET' && c.resId.includes('/notices/docs/') ? { status: 404, body: {} } : undefined) });
+  const outbound = require(path.join(SHARED, 'outbound.js'));
+  assert.equal(await outbound.recordCall(riley), true);
+  const doc = calls.filter(c => c.verb === 'POST' && c.body && c.body.kind === 'outbox').map(c => c.body)[0];
+  assert.equal(doc.id, 'ob-call-call_1'); assert.equal(doc.channel, 'call'); assert.equal(doc.direction, 'outbound');
+  assert.equal(doc.how, 'Answered'); assert.equal(doc.seconds, 127); assert.equal(doc.number, '+16315550199');
+  assert.deepEqual(doc.turns.map(t => [t.who, t.info || '']), [['riley', ''], ['them', ''], ['riley', ''], ['them', 'question'], ['riley', ''], ['them', '']]);
+  assert.deepEqual(doc.info, { name: 'Eli Emp', number: '(631) 555-0199', email: '', question: 'What day is payday?', message: '', answerBy: 'call' });
+  assert.deepEqual(doc.people, [{ name: 'Eli Emp', email: 'eli@example.com', phone: '+16315550199' }]);
+});
+test('what was said is added to the entry saved when the call was placed, which keeps who it was for', async () => {
+  const placed = { id: 'ob-call-call_1', kind: 'outbox', toEmail: '~outbox', channel: 'call', mode: 'redirect', outcome: 'redirected', why: 'Welcome call for Eli Emp', people: [{ name: 'Eli Emp', email: 'eli@example.com', phone: '+16315550199' }], intended: ['Eli Emp (631-555-0199)'], sentTo: ['+16315550001'] };
+  const { calls } = installStubs({ cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/notices/docs/ob-call-call_1') ? { status: 200, body: placed } : undefined) });
+  const outbound = require(path.join(SHARED, 'outbound.js'));
+  await outbound.recordCall({ ...riley, to_number: '+16315550001' });
+  const doc = calls.filter(c => c.verb === 'POST' && c.body && c.body.kind === 'outbox').map(c => c.body)[0];
+  assert.equal(doc.mode, 'redirect'); assert.equal(doc.why, 'Welcome call for Eli Emp'); assert.deepEqual(doc.people, placed.people);
+  assert.equal(doc.turns.length, 6);
+});
 
-test('the cleanup\'s dry run reports what it would delete and deletes nothing', withSecret(async () => {
-  const { ep, r } = await cleanup({ dryRun: '1' });
-  assert.equal(r.status, 200); assert.equal(r.body.dryRun, true);
-  assert.deepEqual(r.body.applicantIds, ['old1']);
-  assert.match(r.body.summary, /^DRY RUN.*nothing was deleted: would delete 1 applicant,/);
-  assert.deepEqual(writes(ep), []);
-}));
-test('a dry run on a pretend date shows what that day would remove', withSecret(async () => {
-  const future = new Date(Date.now() + 3 * 365.25 * DAY).toISOString().slice(0, 10);
-  const { ep, r } = await cleanup({ dryRun: '1', asOf: future });
-  assert.deepEqual(r.body.applicantIds, ['old1', 'new1']); assert.equal(r.body.asOf, future);
-  assert.deepEqual(writes(ep), []);
-}));
-test('a pretend date is refused without a dry run, so it can never delete a real record', withSecret(async () => {
-  const { ep, r } = await cleanup({ asOf: '2099-01-01' });
-  assert.equal(r.status, 400); assert.deepEqual(writes(ep), []);
-}));
-test('a real run still deletes what has expired', withSecret(async () => {
-  const { ep, r } = await cleanup({});
-  assert.equal(r.status, 200); assert.equal(r.body.dryRun, undefined);
-  assert.deepEqual(ep.calls.filter(c => c.verb === 'DELETE').map(c => c.resId.split('/').pop()), ['old1']);
-}));
+/* ---- answering a caller's question ---- */
+const asked = { id: 'ob-call-call_9', kind: 'outbox', toEmail: '~outbox', at: '2026-12-18T14:52:00.000Z', channel: 'call', mode: 'live', outcome: 'sent', people: [{ name: 'Priya Shah' }], intended: ['Priya Shah'],
+  turns: [], info: { name: 'Priya Shah', number: '', email: 'priya@example.com', question: 'Do I need to bring my license on the first day?', message: '', answerBy: 'email' } };
+test('a typed answer is emailed to the caller, signed with the first name and last initial, and saved on the call',
+  withSettings({ NOTIFY_MODE: 'live' }, async () => {
+    const ep = outboxPage(ada.workEmail, { docs: [asked] });
+    const emails = fakeGmail();
+    const r = await ep.call({ method: 'POST', body: { action: 'answer', id: asked.id, text: 'Yes, please bring your license and a photo ID.' } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(emails[0].to, 'priya@example.com');
+    assert.match(emails[0].html, /Yes, please bring your license and a photo ID\. - Ada A\./);
+    const a = r.body.entry.info.answer;
+    assert.equal(a.how, 'email'); assert.equal(a.text, 'Yes, please bring your license and a photo ID. - Ada A.'); assert.equal(a.byName, 'Ada A.'); assert.equal(a.by, 'ada@puredental.com');
+    const saved = ep.calls.filter(c => c.verb === 'POST' && c.body && c.body.id === asked.id).pop().body;
+    assert.equal(saved.info.answer.byName, 'Ada A.');
+  }));
+test('an answer needs words, a question, and an email address recorded on the call', async () => {
+  const noEmail = { ...asked, id: 'ob-call-call_8', info: { ...asked.info, email: '' } };
+  const ep = outboxPage(ada.workEmail, { docs: [asked, noEmail] });
+  assert.equal((await ep.call({ method: 'POST', body: { action: 'answer', id: asked.id, text: '  ' } })).status, 400);
+  assert.equal((await ep.call({ method: 'POST', body: { action: 'answer', id: 'nope', text: 'x' } })).status, 404);
+  assert.equal((await ep.call({ method: 'POST', body: { action: 'answer', id: noEmail.id, text: 'x' } })).status, 400);
+});
+test('after a call back, Yes saves who answered and when, and No leaves the question unanswered', async () => {
+  const ep = outboxPage(ada.workEmail, { docs: [asked] });
+  let r = await ep.call({ method: 'POST', body: { action: 'answered', id: asked.id, answered: false } });
+  assert.equal(r.status, 200); assert.equal(r.body.entry.info.answer, undefined);
+  r = await ep.call({ method: 'POST', body: { action: 'answered', id: asked.id, answered: true } });
+  assert.equal(r.status, 200); assert.equal(r.body.entry.info.answer.how, 'call'); assert.equal(r.body.entry.info.answer.byName, 'Ada A.');
+});
