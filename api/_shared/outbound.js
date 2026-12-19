@@ -259,6 +259,26 @@ async function sendText({ to, name, email, body, why }) {
   return { sent: false, reason: 'not sent' };
 }
 
+/* A text someone sent back to the portal's number (api/textreply). The portal is told only
+   the text's id, and reads the text itself from the text service, so nobody can make one up.
+   The reply is saved on the newest text that went to that number; a text from a number the
+   portal never texted gets an entry of its own. → true when saved. Never throws. */
+async function recordReply(messageSid) {
+  try {
+    const m = await sms.fetchMessage(messageSid);
+    if (!m || !m.inbound || !m.from || m.to !== sms.normPhone(process.env.TWILIO_FROM)) return false;
+    const reply = { sid: String(messageSid), at: m.at, text: m.body, from: m.from };
+    const sent = (await db.listAll(NOTICES, { partitionKey: OUTBOX_KEY })).filter(d => d.kind === 'outbox' && d.channel === 'text')
+      .filter(d => (d.sentTo || []).includes(m.from) || (d.people || []).some(p => p.phone === m.from))
+      .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))[0];
+    if (sent && (sent.replies || []).some(r => r.sid === reply.sid)) return true;
+    const doc = sent ? { ...db.strip(sent), replies: [...(sent.replies || []), reply] }
+      : { id: 'ob-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8), at: m.at, mode: 'live', channel: 'text', direction: 'inbound', why: '', people: [{ name: '', email: '', phone: m.from }], intended: [m.from], subject: '', body: '', outcome: 'received', reason: '', sentTo: [], replies: [reply] };
+    const r = await db.cosmos({ verb: 'POST', resId: NOTICES, path: `/${NOTICES}/docs`, body: { ...doc, kind: 'outbox', toEmail: OUTBOX_KEY }, partitionKey: OUTBOX_KEY, upsert: true });
+    return r.status === 200 || r.status === 201;
+  } catch (e) { return false; }
+}
+
 /* ---- phone calls (Riley, through Retell) ---- */
 const callEntryId = (callId) => 'ob-call-' + String(callId).replace(/[\/\\?#]/g, '_');
 /* One call to one person → { placed, scheduled?, redirected?, sentTo?, recorded?, skipped?, reason?, callIds? }.
@@ -463,4 +483,4 @@ async function status() {
   };
 }
 
-module.exports = { mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, recordCall, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };
+module.exports = { mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, recordCall, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };
