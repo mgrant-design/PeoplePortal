@@ -4,7 +4,7 @@
 
    The NOTIFY_MODE setting decides what happens to a message:
      Redirect     (the default) really sent, but only to the test inbox, phones and Chat
-                  space, labelled with who it would have gone to.
+                  space.
      Live         goes to the real person. Only the live site sets this.
    A missing or misspelled NOTIFY_MODE means Redirect, and a Redirect with no test address
    for that kind of message is recorded instead — so nothing reaches a real person unless
@@ -134,8 +134,6 @@ async function record(entry) {
   } catch (e) { return false; }
 }
 
-const people = (list) => list.filter(Boolean).join(', ');
-const escapeHtml = (s) => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
 /* ---- email ---- */
 /* → { sent, reason?, redirected?, recorded? }. Never throws. `why` names what set it off. */
@@ -151,8 +149,7 @@ async function sendEmail({ to, cc, subject, html, fromName, replyTo, why }) {
     await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
     return { sent: false, recorded: true, reason };
   }
-  const banner = `<p style="padding:10px 14px;background:#fff4d6;border:1px solid #e2c36b;border-radius:6px;font-size:13px;"><b>TEST</b> — this would have gone to ${escapeHtml(to)}${ccList.length ? ', with a copy to ' + escapeHtml(people(ccList)) : ''}.</p>`;
-  const r = await email.sendEmail({ to: targets.join(', '), subject: '[TEST] ' + subject, html: banner + html, fromName });
+  const r = await email.sendEmail({ to: targets.join(', '), subject, html, fromName });
   await record({ ...entry, outcome: r.sent ? 'redirected' : 'recorded', reason: r.sent ? '' : r.reason, sentTo: r.sent ? targets : [] });
   return r.sent ? { sent: true, redirected: true, sentTo: targets } : { sent: false, recorded: true, reason: r.reason };
 }
@@ -219,10 +216,9 @@ async function sendTexts({ recipients, body, why, sample }) {
     await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
     return { ...out, recorded: true, reason };
   }
-  const label = intended.length === 1 ? `[TEST for ${intended[0]}] ` : `[TEST for ${intended.length} people: ${people(list.slice(0, 3).map(r => r.name || r.to))}${intended.length > 3 ? ', …' : ''}] `;
   const reached = [];
   for (const phone of targets) {
-    const res = await sms.sendSms({ to: phone, body: label + body });
+    const res = await sms.sendSms({ to: phone, body });
     if (res.sent) reached.push(phone); else out.errors.push('sms ' + res.reason);
   }
   await record({ ...entry, outcome: reached.length ? 'redirected' : 'recorded', reason: reached.length ? '' : (out.errors[0] || ''), sentTo: reached });
@@ -323,7 +319,7 @@ async function postChat(space, text, { why } = {}) {
     await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
     return { posted: false, recorded: true, skipped: reason };
   }
-  const r = await post(target, `🧪 *TEST* — this would have been posted in the ${def.label} space:\n${text}`);
+  const r = await post(target, text);
   await record({ ...entry, outcome: r.posted ? 'redirected' : 'recorded', reason: r.posted ? '' : r.error, sentTo: r.posted ? ['the test Chat space'] : [] });
   return r.posted ? { posted: true, redirected: true } : { ...r, recorded: true };
 }
@@ -333,7 +329,7 @@ async function postChat(space, text, { why } = {}) {
    before the old one is deleted, so a failed post leaves the old card where it was.
    `message` is the Chat API message body ({ cardsV2 }); `summary` is plain text for the
    Outbox; `replaces` is the name of the card posted last time.
-   In Test mode the card goes to the test space with a TEST line at the top.
+   In Test mode the card goes to the test space.
    → { posted, message? (the new card's name, to pass as `replaces` next time), error?,
        redirected?, recorded? }. Never throws. */
 async function postCard(space, message, { why, summary, replaces } = {}) {
@@ -354,14 +350,9 @@ async function postCard(space, message, { why, summary, replaces } = {}) {
     await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
     return { posted: false, recorded: true, error: 'chat · no test space set' };
   }
-  const r = await swap(target, withTestLine(message, def.label));
+  const r = await swap(target, message);
   await record({ ...entry, outcome: r.posted ? 'redirected' : 'recorded', reason: r.posted ? '' : r.error, sentTo: r.posted ? ['the test Chat space'] : [] });
   return r.posted ? { ...r, redirected: true } : { ...r, recorded: true };
-}
-/* the same card, with a first section that says it's a test and where it was meant to go */
-function withTestLine(message, label) {
-  const line = { widgets: [{ textParagraph: { text: `<b>TEST</b> · meant for the ${label} space` } }] };
-  return { ...message, cardsV2: (message.cardsV2 || []).map(c => ({ ...c, card: { ...c.card, sections: [line, ...((c.card && c.card.sections) || [])] } })) };
 }
 
 /* ---- portal notices (api/_shared/notices.js asks before it writes one) ----
@@ -373,7 +364,7 @@ async function noticeRoute(toEmail, toName) {
   const testers = (await testTargets()).emails;
   if (testers.includes(to)) return { deliverTo: [to], label: '' };          // already a tester: theirs as written
   if (!testers.length) return { deliverTo: [], label: '', recorded: true, reason: 'No test email' };
-  return { deliverTo: testers, label: `[TEST for ${toName || to}] `, redirected: true };
+  return { deliverTo: testers, label: '', redirected: true };
 }
 const recordNotice = ({ to, toName, title, body, route, why }) => record({
   channel: 'notice', why: why || '', intended: [toName && toName !== to ? `${toName} (${to})` : to], subject: title, body,

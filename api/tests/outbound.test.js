@@ -57,14 +57,14 @@ const publish = async ({ campaign, saved } = {}) => {
   return { ep, r };
 };
 
-test('Redirect: publishing texts only the test phones, names who it was for, and posts only to the test Chat space',
+test('Redirect: publishing texts only the test phones, adds nothing to the words, and posts only to the test Chat space',
   withSettings({ NOTIFY_MODE: undefined, ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const { ep, r } = await publish();
     const t = texts(ep);
     assert.deepEqual(t.map(x => x.To), ['+16315550001', '+16315550002']);
-    assert.ok(t.every(x => x.Body.startsWith('[TEST for Eli Emp (+16315550199)] Your Pure Dental schedule for the week of Nov 2 is published. View your shifts: https://portal.test/schedule')));
+    assert.ok(t.every(x => x.Body.startsWith('Your Pure Dental schedule for the week of Nov 2 is published. View your shifts: https://portal.test/schedule')));
     assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
-    assert.match(JSON.parse(chats(ep)[0].body).text, /TEST.*would have been posted in the Schedule space[\s\S]*Schedule published/);
+    assert.match(JSON.parse(chats(ep)[0].body).text, /^(?![\s\S]*TEST)[\s\S]*Schedule published/);
     assert.equal(r.body.notify.test, true);
     const box = outbox(ep);
     assert.deepEqual(box.map(b => b.channel).sort(), ['chat', 'notice', 'text']);
@@ -81,12 +81,12 @@ test('Redirect, before the text service approves: the test phones are not texted
     assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
   }));
 
-test('Redirect: the published-schedule notice lands in the testers\' inboxes, labelled, and not in the employee\'s',
+test('Redirect: the published-schedule notice lands in the testers\' inboxes, and not in the employee\'s',
   withSettings({ NOTIFY_MODE: 'redirect' }, async () => {
     const { ep, r } = await publish();
     const w = noticeWrites(ep);
     assert.deepEqual(w.map(c => c.partitionKey), DEVS);
-    assert.ok(w.every(c => c.body.title === '[TEST for Eli Emp] Your schedule is published' && c.body.intendedFor === 'eli@puredental.com'));
+    assert.ok(w.every(c => c.body.title === 'Your schedule is published' && c.body.intendedFor === 'eli@puredental.com'));
     assert.deepEqual((r.context.bindings.signalRMessages || []).filter(m => m.target === 'notify').map(m => m.userId), DEVS);
   }));
 
@@ -137,16 +137,16 @@ const approveOffer = async () => {
   return { ep, r, emails };
 };
 
-test('Redirect: the candidate\'s offer email and text go to the testers, with the candidate named and the manager\'s copy dropped',
+test('Redirect: the candidate\'s offer email and text go to the testers, with nothing added and the manager\'s copy dropped',
   withSettings({ NOTIFY_MODE: 'redirect', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const { ep, r, emails } = await approveOffer();
     assert.equal(emails.length, 1);
     assert.equal(emails[0].to, DEVS.join(', ')); assert.equal(emails[0].cc, undefined);
-    assert.match(emails[0].subject, /^\[TEST\] Your offer from Pure Dental/);
-    assert.match(emails[0].html, /TEST<\/b> — this would have gone to cal@example\.com, with a copy to sam@puredental\.com/);
+    assert.match(emails[0].subject, /^Your offer from Pure Dental/);
+    assert.doesNotMatch(emails[0].html, /TEST/);
     assert.deepEqual(r.body.emailResult, { sent: true, redirected: true, sentTo: DEVS });
     assert.deepEqual(texts(ep).map(x => x.To), ['+16315550001', '+16315550002']);
-    assert.ok(texts(ep)[0].Body.startsWith('[TEST for Cal Cand (+16315550123)] Your offer from Pure Dental for the Hygienist position is ready, and we also emailed it to you. Review it here: https://portal.test/offersign.html?id=c1&token='));
+    assert.ok(texts(ep)[0].Body.startsWith('Your offer from Pure Dental for the Hygienist position is ready, and we also emailed it to you. Review it here: https://portal.test/offersign.html?id=c1&token='));
     assert.equal(r.body.textResult.redirected, true);
     assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
     assert.deepEqual(outbox(ep).map(b => b.channel).sort(), ['chat', 'email', 'text']);
@@ -240,12 +240,10 @@ test('the saved switch decides over NOTIFY_MODE: off with nothing set sends for 
     process.env.NOTIFY_MODE = 'live';
     const test = await publish({ saved: switchSaid(false) });
     assert.deepEqual(texts(test.ep).map(x => x.To), ['+16315550001', '+16315550002']);
-    assert.ok(texts(test.ep).every(x => x.Body.startsWith('[TEST for Eli Emp')));
   }));
 test('a switch that cannot be read counts as Test mode, even with NOTIFY_MODE set to live',
   withSettings({ NOTIFY_MODE: 'live', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const { ep } = await publish({ saved: { status: 500, body: {} } });
-    assert.ok(texts(ep).every(x => x.Body.startsWith('[TEST for Eli Emp')));
     assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
   }));
 test('with the switch off the sample messages are refused, as they are for Live', withSettings({ NOTIFY_MODE: undefined }, async () => {

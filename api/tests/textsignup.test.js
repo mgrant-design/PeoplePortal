@@ -104,7 +104,7 @@ test('outside Live, the confirmation goes to the test phone and not to the numbe
     const r = await p.confirm({ mobile: '6315550123', agree: true });
     assert.equal(r.status, 200);
     const sent = p.texts();
-    assert.equal(sent.length, 1); assert.equal(sent[0].To, '+15550002222'); assert.match(sent[0].Body, /^\[TEST for \+16315550123\] You are signed up/);
+    assert.equal(sent.length, 1); assert.equal(sent[0].To, '+15550002222'); assert.match(sent[0].Body, /^You are signed up/);
   } finally { process.env.NOTIFY_MODE = 'live'; delete process.env.REDIRECT_PHONES; }
 });
 test('anything but a POST or the status read is refused', async () => {
