@@ -5,7 +5,6 @@
    The NOTIFY_MODE setting decides what happens to a message:
      Redirect     (the default) really sent, but only to the test inbox, phones and Chat
                   space, labelled with who it would have gone to.
-     Record Only  saved to the Outbox and never sent.
      Live         goes to the real person. Only the live site sets this.
    A missing or misspelled NOTIFY_MODE means Redirect, and a Redirect with no test address
    for that kind of message is recorded instead — so nothing reaches a real person unless
@@ -35,7 +34,7 @@ const NOTICES = db.collPath('notices');
 const OUTBOX_KEY = '~outbox';                 // the notices partition that holds Outbox entries
 const APP = db.collPath('appState');
 const TEST_DOC = 'outbound-test';             // appState document (partition /type) holding the saved test addresses
-const MODE_LABEL = { live: 'Live', redirect: 'Redirect', record: 'Record Only' };
+const MODE_LABEL = { live: 'Live', redirect: 'Redirect' };
 /* the Chat spaces the portal posts to, and the setting that holds each one's address */
 const CHAT_SPACES = { hiring: { setting: 'APPLICANTS_GCHAT_WEBHOOK', label: 'Hiring' }, schedule: { setting: 'SCHEDULE_GCHAT_WEBHOOK', label: 'Schedule' } };
 /* the spaces the Chat app posts cards in (api/_shared/gchat.js), and the setting that holds each one's address */
@@ -44,7 +43,6 @@ const APP_SPACES = { onboarding: { setting: 'ONBOARDING_GCHAT_SPACE', label: 'On
 function mode() {
   const raw = String(process.env.NOTIFY_MODE || '').toLowerCase().replace(/[^a-z]/g, '');
   if (raw === 'live') return 'live';
-  if (raw === 'recordonly' || raw === 'record') return 'record';
   return 'redirect';
 }
 
@@ -147,9 +145,9 @@ async function sendEmail({ to, cc, subject, html, fromName, replyTo, why }) {
   if (m === 'live') return email.sendEmail({ to, cc, subject, html, fromName, replyTo });
   const ccList = Array.isArray(cc) ? cc.filter(Boolean) : (cc ? [cc] : []);
   const entry = { channel: 'email', why: why || '', intended: [to, ...ccList.map(a => 'cc ' + a)], subject, body: html };
-  const targets = m === 'redirect' ? (await testTargets()).emails : [];
+  const targets = (await testTargets()).emails;
   if (!targets.length) {
-    const reason = m === 'record' ? 'Record Only' : 'No test email';
+    const reason = 'No test email';
     await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
     return { sent: false, recorded: true, reason };
   }
@@ -211,13 +209,13 @@ async function sendTexts({ recipients, body, why, sample }) {
   const entry = { channel: 'text', why: why || '', intended, subject: '', body, ...(out.noYes ? { notSignedUp: naming(all.filter(r => !numberFor(r))) } : {}) };
   /* Until the text service has approved the registration, a text to ANY number, a test phone
      included, is only turned away by the carriers, so none is attempted: it is recorded. */
-  if (m === 'redirect' && !(await sms.approved())) {
+  if (!(await sms.approved())) {
     await record({ ...entry, outcome: 'recorded', reason: NOT_APPROVED, sentTo: [] });
     return { ...out, recorded: true, reason: NOT_APPROVED };
   }
-  const targets = m === 'redirect' ? (await testTargets()).phones : [];
+  const targets = (await testTargets()).phones;
   if (!targets.length) {
-    const reason = m === 'record' ? 'Record Only' : 'No test number';
+    const reason = 'No test number';
     await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
     return { ...out, recorded: true, reason };
   }
@@ -273,9 +271,9 @@ async function placeCall({ to, name, vars, why, metadata, firstDay }) {
       return { placed: true, callIds: [c.call_id] };
     } catch (e) { return { placed: false, reason: e.message }; }
   }
-  const targets = m === 'redirect' ? (await testTargets()).phones : [];
+  const targets = (await testTargets()).phones;
   if (!targets.length) {
-    const reason = m === 'record' ? 'Record Only' : 'No test number';
+    const reason = 'No test number';
     await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
     return { placed: false, recorded: true, reason };
   }
@@ -319,9 +317,9 @@ async function postChat(space, text, { why } = {}) {
   const m = await currentMode();
   if (m === 'live') return real ? post(real, text) : { posted: false, skipped: 'no Chat address set' };
   const entry = { channel: 'chat', why: why || '', intended: [`${def.label} space${real ? '' : ' (no address set yet)'}`], subject: '', body: text };
-  const target = m === 'redirect' ? (await testTargets()).chat : '';
+  const target = (await testTargets()).chat;
   if (!target) {
-    const reason = m === 'record' ? 'Record Only' : 'No test Chat space';
+    const reason = 'No test Chat space';
     await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
     return { posted: false, recorded: true, skipped: reason };
   }
@@ -350,11 +348,11 @@ async function postCard(space, message, { why, summary, replaces } = {}) {
   };
   if (m === 'live') return real ? swap(real, message) : { posted: false, error: 'chat · no space set' };
   const entry = { channel: 'chat', why: why || '', intended: [`${def.label} space${real ? '' : ' (no address set yet)'}`], subject: '', body: summary || '' };
-  const target = m === 'redirect' ? (await testTargets()).chatSpace : '';
+  const target = (await testTargets()).chatSpace;
   if (!target) {
-    const reason = m === 'record' ? 'Record Only' : 'No test Chat space';
+    const reason = 'No test Chat space';
     await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
-    return { posted: false, recorded: true, error: m === 'record' ? '' : 'chat · no test space set' };
+    return { posted: false, recorded: true, error: 'chat · no test space set' };
   }
   const r = await swap(target, withTestLine(message, def.label));
   await record({ ...entry, outcome: r.posted ? 'redirected' : 'recorded', reason: r.posted ? '' : r.error, sentTo: r.posted ? ['the test Chat space'] : [] });
@@ -372,7 +370,6 @@ async function noticeRoute(toEmail, toName) {
   const to = String(toEmail || '').toLowerCase();
   const m = await currentMode();
   if (m === 'live') return { deliverTo: [to], label: '' };
-  if (m === 'record') return { deliverTo: [], label: '', recorded: true, reason: 'Record Only' };
   const testers = (await testTargets()).emails;
   if (testers.includes(to)) return { deliverTo: [to], label: '' };          // already a tester: theirs as written
   if (!testers.length) return { deliverTo: [], label: '', recorded: true, reason: 'No test email' };

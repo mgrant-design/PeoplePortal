@@ -1,7 +1,7 @@
 /* api/outbox/index.js — the Outbox page: every message the checkpoint in
    _shared/outbound.js redirected to the testers or recorded without sending.
    GET  /api/outbox → { status, total, entries } — status is the current setting
-        (Redirect, Record Only or Live) and which test addresses and services are set up.
+        (Redirect or Live) and which test addresses and services are set up.
    POST { action: 'saveTest', emails?, phones?, chat? } → save where redirected messages go.
         Leave `chat` out to keep the saved Chat link; the link is never sent back to a screen.
    POST { action: 'setTestMode', testMode: true|false } → the Test mode switch. On: messages go

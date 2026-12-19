@@ -31,7 +31,7 @@ function OutboxEntry({ entry }) {
           <div style={{ fontWeight: 600, fontSize: 13.5 }}>{(entry.intended || []).join(', ')}</div>
           <div style={meta}>{[ch[0], entry.why, outboxWhen(entry.at)].filter(Boolean).join(' · ')}</div>
           {entry.subject && <div style={{ ...meta, color: 'var(--ink-2)' }}>{entry.subject}</div>}
-          {redirected ? <div style={meta}>Sent to: {(entry.sentTo || []).join(', ')}</div> : reason && reason !== 'Record Only' ? <div style={meta}>{reason}</div> : null}
+          {redirected ? <div style={meta}>Sent to: {(entry.sentTo || []).join(', ')}</div> : reason ? <div style={meta}>{reason}</div> : null}
         </div>
         <span className={'badge ' + (redirected ? 'badge-ok' : 'badge-warn')} style={{ flex: 'none' }}>{redirected ? 'Redirected' : 'Recorded'}</span>
       </button>
