@@ -9,6 +9,7 @@
      (weekdays 9 AM to 7 PM Eastern), else the next opening; null when that opening would be
      at or after the hire's first day (`firstDay`, a timestamp), so the call is skipped.
    firstDayAt(start, arrival) → that timestamp, from '2027-01-05' and '8:00 AM' (Eastern).
+   nextBusinessDay(now) → the weekday name of the next business day, for Riley to offer.
    configured() → true once the key, the number and Riley's agent are all set.
 
    Settings: RETELL_API_KEY, RETELL_FROM_NUMBER, RETELL_AGENT_ID. */
@@ -81,4 +82,13 @@ function callingTime(now, firstDay) {
   return at;
 }
 
-module.exports = { signed, api, configured, callingTime, firstDayAt };
+/* the weekday name of the next business day after `now` (Eastern), e.g. 'Monday' */
+function nextBusinessDay(now) {
+  for (let i = 1; i < 8; i++) {
+    const e = eastern(now + i * 86400000);
+    if (e.dow !== 0 && e.dow !== 6) return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][e.dow];
+  }
+  return '';
+}
+
+module.exports = { signed, api, configured, callingTime, firstDayAt, nextBusinessDay };

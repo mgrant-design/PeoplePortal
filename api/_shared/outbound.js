@@ -299,6 +299,8 @@ async function placeCall({ to, name, email: personEmail, vars, why, metadata, fi
   if (live) {
     const num = sms.normPhone(to);
     if (!num) return { placed: false, reason: 'no mobile number on file' };
+    const stop = await blocked(num);
+    if (stop) return { placed: false, skipped: true, reason: stop.reason || 'not to be called' };
     const now = Date.now(), at = retell.callingTime(now, firstDay);
     if (at === null) return { placed: false, skipped: true, reason: 'no calling hours left before their first day' };
     try {
@@ -329,6 +331,43 @@ async function placeCall({ to, name, email: personEmail, vars, why, metadata, fi
   return reached.length ? { placed: true, redirected: true, sentTo: reached, callIds } : { placed: false, recorded: true, reason: errors[0] || 'not placed' };
 }
 
+/* ---- numbers Riley must not call again (a wrong number, or someone who asked her to stop) ---- */
+const BLOCK_DOC = 'do-not-call';
+async function blockedNumbers() {
+  try {
+    const r = await db.cosmos({ verb: 'GET', resId: `${APP}/docs/${BLOCK_DOC}`, path: `/${APP}/docs/${BLOCK_DOC}`, partitionKey: BLOCK_DOC });
+    return r.status === 200 && r.body && r.body.id === BLOCK_DOC ? (r.body.numbers || []) : [];
+  } catch (e) { return []; }
+}
+/* → the saved { number, reason, name, at } for a number Riley must not call, or null */
+async function blocked(number) {
+  const num = sms.normPhone(number);
+  return (num && (await blockedNumbers()).find(n => n.number === num)) || null;
+}
+/* Save a number Riley must not call again. Never throws. → true when saved */
+async function blockNumber(number, reason, name) {
+  const num = sms.normPhone(number);
+  if (!num) return false;
+  try {
+    const numbers = (await blockedNumbers()).filter(n => n.number !== num).concat({ number: num, reason: reason || '', name: name || '', at: new Date().toISOString() });
+    const r = await db.cosmos({ verb: 'POST', resId: APP, path: `/${APP}/docs`, body: { id: BLOCK_DOC, type: BLOCK_DOC, numbers }, partitionKey: BLOCK_DOC, upsert: true });
+    return r.status === 200 || r.status === 201;
+  } catch (e) { return false; }
+}
+
+/* How a finished call ended, in the words the Messages page shows. Riley saves `outcome`
+   at the record boxes of her call flow; the rest comes from how Retell says the call ended. */
+const ENDED = { wrong_number: 'Wrong number', not_starting: 'Not starting', no_response: 'No response', try_again: 'Not available', voicemail: 'Voicemail' };
+function callHow(call) {
+  const said = (call && call.collected_dynamic_variables) || {}, why = String((call && call.disconnection_reason) || '');
+  if (ENDED[said.outcome]) return ENDED[said.outcome];
+  if (why === 'user_requested_dnc') return 'Asked not to be called';
+  if ((call.call_analysis || {}).in_voicemail || why === 'voicemail_reached') return 'Voicemail';
+  if (/^dial_|no_answer|busy/.test(why)) return 'No answer';
+  if (why === 'inactivity') return 'No response';
+  return 'Answered';
+}
+
 /* What was recorded for HR on a call, and which of the caller's own words carry it. */
 const digits = (v) => String(v || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
 const wordsOf = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9@. ]+/g, ' ').split(/\s+/).filter(w => w.length > 2);
@@ -349,9 +388,12 @@ async function recordCall(call) {
     const inbound = call.direction === 'inbound';
     const theirNumber = inbound ? call.from_number : call.to_number;
     const name = said.caller_name || `${known.first_name || ''} ${known.last_name || ''}`.trim();
-    const question = String(said.question || '').trim(), message = String(said.message || '').trim();
-    const replyEmail = String(said.new_email || said.reply_email || '').trim();
-    const number = String(said.callback_number || '').trim();
+    /* Riley's newer call flow saves one question-or-message, how to answer it (reply_by) and
+       the number or address to use (reply_to); the older one saved them under separate names */
+    const question = String(said.question || said.question_or_message || '').trim(), message = String(said.message || '').trim();
+    const replyTo = String(said.reply_to || '').trim(), by = String(said.reply_by || said.answer_by || '').trim().toLowerCase();
+    const replyEmail = String(said.new_email || said.reply_email || (replyTo.includes('@') ? replyTo : '')).trim();
+    const number = String(said.callback_number || (replyTo && !replyTo.includes('@') ? replyTo : '')).trim();
     let askedAt = -1;
     const turns = (call.transcript_object || []).filter(t => t && (t.role === 'agent' || t.role === 'user') && String(t.content || '').trim())
       .map(t => ({ who: t.role === 'agent' ? 'riley' : 'them', text: String(t.content).trim() }));
@@ -363,10 +405,9 @@ async function recordCall(call) {
       else if (replyEmail && t.text.toLowerCase().replace(/\s+/g, '').includes(replyEmail.toLowerCase())) t.info = 'email';
       else if (number && digits(number).length === 10 && digits(t.text).includes(digits(number))) t.info = 'number';
     });
-    const a = call.call_analysis || {};
-    const how = a.in_voicemail ? 'Voicemail' : /^dial_|no_answer|busy/.test(call.disconnection_reason || '') ? 'No answer' : 'Answered';
-    const info = (question || message) ? { name, number: number || known.phone_number || '', email: replyEmail || (said.answer_by === 'email' ? known.email || '' : ''), question, message,
-      answerBy: said.answer_by === 'email' || said.answer_by === 'call' ? said.answer_by : (replyEmail ? 'email' : 'call') } : null;
+    const how = callHow(call);
+    const info = (question || message) ? { name, number: number || known.phone_number || '', email: replyEmail || (by === 'email' ? known.email || '' : ''), question, message,
+      answerBy: by === 'email' || by === 'call' ? by : (replyEmail ? 'email' : 'call') } : null;
     const doc = {
       ...(had || { id, kind: 'outbox', toEmail: OUTBOX_KEY, channel: 'call', mode: 'live', why: '', outcome: 'sent', reason: '', subject: '', body: '',
         people: [{ name, email: String(known.email || '').toLowerCase(), phone: sms.normPhone(theirNumber) || '' }], intended: [name || theirNumber], sentTo: [theirNumber] }),
@@ -483,4 +524,4 @@ async function status() {
   };
 }
 
-module.exports = { mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, recordCall, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };
+module.exports = { mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, recordCall, callHow, blocked, blockNumber, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };

@@ -99,6 +99,8 @@ function callDetails(run, office) {
     parking_note: office.parking || '', manager: run.manager || '',
     phone_number: phone.length === 10 ? `(${phone.slice(0, 3)}) ${phone.slice(3, 6)}-${phone.slice(6)}` : '',
     email: run.personalEmail || '',
+    next_business_day: retell.nextBusinessDay(Date.now()),
+    start_iso: m ? m[0] : '',
   };
 }
 
