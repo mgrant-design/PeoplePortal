@@ -17,6 +17,16 @@ function msgPhone(v) {
   const d = String(v || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
   return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(v || '');
 }
+const msgDayKey = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+/* a day's heading in the list: Today, Yesterday, then the weekday and date */
+function msgDayName(iso) {
+  const d = new Date(iso), now = new Date();
+  if (isNaN(d)) return '';
+  if (msgSameDay(d, now)) return 'Today';
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (msgSameDay(d, y)) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+}
 const msgLength = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} sec` : `${s} sec`);
 const msgOpen = (e) => !!(e && e.info && e.info.question && !e.info.answer);   // a question nobody has answered
 
@@ -27,6 +37,78 @@ function msgSubline(e) {
   if (e.channel === 'chat') return [e.space ? e.space + ' space' : '', ...notSent].filter(Boolean).join(' · ');
   if (e.channel === 'text') return [e.to.map(t => { const m = /\(([^)]+)\)$/.exec(t); return msgPhone(m ? m[1] : t); }).slice(0, 3).join(', ') + (e.to.length > 3 ? ', …' : ''), ...notSent].filter(Boolean).join(' · ');
   return [e.to.filter(t => !/^cc /.test(t)).join(', '), e.subject, ...notSent].filter(Boolean).join(' · ');
+}
+
+/* The second line of a row in the list: what the message was. */
+function msgDetail(e) {
+  const notSent = e.outcome === 'recorded' || e.outcome === 'failed' ? 'Not sent' : '';
+  const what = e.channel === 'email' ? e.subject
+    : e.channel === 'call' ? [e.how, e.seconds ? msgLength(e.seconds) : ''].filter(Boolean).join(' · ')
+    : e.channel === 'chat' ? (e.space ? e.space + ' space' : '')
+    : String(e.body || '').replace(/\s+/g, ' ').slice(0, 90);
+  return [notSent, what].filter(Boolean).join(' · ');
+}
+
+/* The list in the order and groups it is shown in. By time it is grouped by day; by name it
+   is grouped by person, each person's messages newest first. */
+const MSG_SORTS = [['new', 'Newest'], ['old', 'Oldest'], ['name', 'Name']];
+function msgGroups(entries, sort) {
+  const t = (e) => new Date(e.at).getTime() || 0;
+  const list = entries.slice().sort((a, b) => sort === 'old' ? t(a) - t(b)
+    : sort === 'name' ? String(a.who).localeCompare(String(b.who), 'en', { sensitivity: 'base' }) || t(b) - t(a)
+    : t(b) - t(a));
+  const groups = [];
+  list.forEach(e => {
+    const key = sort === 'name' ? String(e.who).toLowerCase() : msgDayKey(e.at);
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.items.push(e);
+    else groups.push({ key, name: sort === 'name' ? e.who : msgDayName(e.at), items: [e] });
+  });
+  return groups;
+}
+
+/* the person picker: a button that opens a search box over the list of names */
+function MsgPerson({ people, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [at, setAt] = useState(0);
+  const box = useRef(null), list = useRef(null);
+  const term = q.trim().toLowerCase();
+  const options = [{ email: '', name: 'Everyone' }, ...people].filter(p => !term || p.name.toLowerCase().includes(term) || p.email.includes(term));
+  const current = people.find(p => p.email === value);
+  useEffect(() => {
+    if (!open) return;
+    const away = (ev) => { if (box.current && !box.current.contains(ev.target)) setOpen(false); };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [open]);
+  useEffect(() => { const el = list.current && list.current.children[at]; if (el) el.scrollIntoView({ block: 'nearest' }); }, [at, open]);
+  const pick = (p) => { onChange(p.email); setOpen(false); };
+  const keys = (ev) => {
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); setAt(i => Math.min(options.length - 1, i + 1)); }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); setAt(i => Math.max(0, i - 1)); }
+    else if (ev.key === 'Enter') { ev.preventDefault(); if (options[at]) pick(options[at]); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); setOpen(false); }
+  };
+  return (
+    <div className="msg-person" ref={box}>
+      <button type="button" className="msg-field msg-person-btn" aria-haspopup="listbox" aria-expanded={open} aria-label="Person" onClick={() => { setOpen(o => !o); setQ(''); setAt(0); }}>
+        <span>{current ? current.name : 'Everyone'}</span>
+        <Icon name="chevron" style={{ width: 14, height: 14, flex: 'none', transform: 'rotate(90deg)' }} />
+      </button>
+      {open && (
+        <div className="card msg-person-pop">
+          <input className="msg-field" aria-label="Search" placeholder="Search" value={q} autoFocus onChange={e => { setQ(e.target.value); setAt(0); }} onKeyDown={keys} />
+          <div className="msg-person-list" role="listbox" aria-label="Person" ref={list}>
+            {options.map((p, i) => (
+              <button type="button" key={p.email || 'everyone'} role="option" aria-selected={p.email === value} className={'msg-person-opt' + (i === at ? ' at' : '') + (p.email === value ? ' on' : '')} onMouseEnter={() => setAt(i)} onClick={() => pick(p)}>{p.name}</button>
+            ))}
+            {!options.length && <div className="msg-none">No match</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /* What was recorded for HR on a call, as plain lines. */
@@ -390,18 +472,37 @@ function MsgStyles() {
 .msg{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) 46px;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--gap);font-size:14px;color:var(--ink)}
 .msg-head{grid-column:1;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
 .msg-box{min-height:0;min-width:0;overflow:auto}
-.msg-list{grid-column:1;grid-row:2 / 4;padding:8px;container-type:inline-size}
+.msg-list{grid-column:1;grid-row:2 / 4;padding:0;display:flex;flex-direction:column;overflow:hidden;container-type:inline-size}
+.msg-tools{flex:none;display:grid;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.msg-chips{display:flex;gap:6px;flex-wrap:wrap}
+.msg-tools-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.msg-fb{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12.5px;font-weight:700;line-height:1.5;padding:2px 11px;border-radius:var(--r-pill);border:1.5px solid var(--line);background:var(--surface);color:var(--ink-2);cursor:pointer;white-space:nowrap}
+.msg-fb:hover{border-color:var(--ink-3)}
+.msg-fb.on{background:var(--ink);border-color:var(--ink);color:var(--surface)}
+.msg-sort{padding:3px 8px;font-size:13px}
+.msg-rows{flex:1;min-height:0;overflow:auto;padding:0 8px 8px}
+.msg-group{position:sticky;top:0;z-index:1;padding:10px 12px 5px;background:var(--surface);font-size:12.5px;font-weight:700;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg-person{position:relative;flex:none;width:260px;max-width:60%}
+.msg-person-btn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;cursor:pointer;text-align:left}
+.msg-person-btn span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg-person-pop{position:absolute;top:calc(100% + 6px);right:0;z-index:9;width:100%;min-width:240px;padding:8px;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;gap:6px}
+.msg-person-pop .msg-field{width:100%;box-sizing:border-box}
+.msg-person-list{max-height:min(320px,50vh);overflow:auto}
+.msg-person-opt{display:block;width:100%;padding:7px 10px;border:0;border-radius:var(--r-sm);background:none;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg-person-opt.at{background:var(--surface-2)}
+.msg-person-opt.on{font-weight:700}
 .msg-field{font:inherit;font-size:13.5px;color:var(--ink);background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r-sm);padding:7px 10px;outline:none;min-width:0}
 .msg-field:focus-visible,.msg-answer textarea:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
-.msg-picker{max-width:60%;flex:none}
-.msg-li{display:flex;gap:12px;align-items:center;width:100%;padding:10px 12px;border:0;border-radius:var(--r-sm);background:none;color:inherit;font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.msg-li{display:flex;gap:12px;align-items:center;width:100%;padding:7px 12px;border:0;border-radius:var(--r-sm);background:none;color:inherit;font:inherit;font-size:14px;text-align:left;cursor:pointer}
 .msg-li:hover{background:var(--surface-2)}
 .msg-li.on{background:var(--accent-soft)}
-.msg-li:focus-visible,.msg-strip:focus-visible,.msg-gear:focus-visible,.msg-sumbtn:focus-visible,.msg-pb:focus-visible,.msg-gb:focus-visible,.msg-q:focus-visible,.msg-copy:focus-visible,.msg-set-val:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.msg-li:focus-visible,.msg-fb:focus-visible,.msg-person-btn:focus-visible,.msg-strip:focus-visible,.msg-gear:focus-visible,.msg-sumbtn:focus-visible,.msg-pb:focus-visible,.msg-gb:focus-visible,.msg-q:focus-visible,.msg-copy:focus-visible,.msg-set-val:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .msg-li-type{flex:none;width:100px;display:flex;align-items:center;gap:8px;white-space:nowrap}
-.msg-li-who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg-li-mid{flex:1;min-width:0}
+.msg-li-who,.msg-li-det{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg-li-det{font-size:12.5px;color:var(--ink-2)}
 .msg-li-when{flex:none;color:var(--ink-2);white-space:nowrap}
-@container (max-width:300px){.msg-li{flex-wrap:wrap;gap:2px 10px}.msg-li-type{width:100%}.msg-li-when{font-size:12.5px}}
+@container (max-width:300px){.msg-li{flex-wrap:wrap;gap:2px 10px}.msg-li-type{width:auto;flex:1}.msg-li-mid{order:3;flex:1 1 100%}.msg-li-when{font-size:12.5px}.msg-tools{padding:8px}.msg-tools-row{flex-wrap:wrap}.msg-fb{font-size:11.5px;padding:1px 7px}.msg-fb .msg-dot{width:7px;height:7px}.msg-sort{width:100%}}
 .msg-dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:var(--msg-p-line)}
 .msg-none{padding:20px;text-align:center;color:var(--ink-3);font-size:13.5px}
 .msg-reader{grid-column:2;grid-row:2;padding:18px;position:relative;container-type:inline-size}
@@ -518,6 +619,9 @@ function Outbox({ flash }) {
   const [error, setError] = useState('');
   const [who, setWho] = useState('');            // the picker: '' is Everyone, else a person's email
   const [picked, setPicked] = useState('');      // the open message's id
+  const [kind, setKind] = useState('');          // the list's filter: '' is every type, else one channel
+  const [onlyQ, setOnlyQ] = useState(false);     // only calls with a question nobody has answered
+  const [sort, setSort] = useState('new');
   const [full, setFull] = useState({});          // long messages read in full, by id
   const [open, setOpen] = useState(false);       // the drawer
   const [gear, setGear] = useState(false);
@@ -538,15 +642,22 @@ function Outbox({ flash }) {
       if (!root.current) return;
       const main = root.current.closest('.main');
       const pad = main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0;
-      setHeight(Math.max(420, Math.floor(window.innerHeight - root.current.getBoundingClientRect().top - pad)));
+      /* the portal's text size scales this page, so the window's room is measured in the page's own scale */
+      const box = root.current.getBoundingClientRect();
+      const scale = root.current.offsetWidth ? box.width / root.current.offsetWidth : 1;
+      setHeight(Math.max(300, Math.floor((window.innerHeight - box.top) / (scale || 1) - pad)));
       if (drawer.current) setCompact(drawer.current.clientWidth < 520);
     };
     fit();
     window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
+    /* anything above the page that arrives or changes height moves the page, so it is fitted again */
+    const watch = new ResizeObserver(fit);
+    watch.observe(document.body);
+    return () => { window.removeEventListener('resize', fit); watch.disconnect(); };
   }, [!!data]);
 
-  const entries = ((data && data.entries) || []).filter(e => !who || (e.keys || []).includes(who));
+  const groups = msgGroups(((data && data.entries) || []).filter(e => (!who || (e.keys || []).includes(who)) && (!kind || e.channel === kind) && (!onlyQ || msgOpen(e))), sort);
+  const entries = groups.reduce((all, g) => all.concat(g.items), []);
   const current = entries.find(e => e.id === picked) || entries[0] || null;
   const shown = current && full[current.id] ? full[current.id] : current;
   useEffect(() => {
@@ -594,21 +705,39 @@ function Outbox({ flash }) {
       <MsgStyles />
       <div className="msg-head">
         {title}
-        <select className="msg-field msg-picker" aria-label="Person" value={who} onChange={e => { setWho(e.target.value); setPicked(''); }}>
-          <option value="">Everyone</option>
-          {people.map(p => <option key={p.email} value={p.email}>{p.name}</option>)}
-        </select>
+        <MsgPerson people={people} value={who} onChange={(v) => { setWho(v); setPicked(''); }} />
       </div>
 
-      <div className="card msg-box msg-list" role="listbox" aria-label="Messages">
-        {entries.map(e => (
-          <button type="button" key={e.id} role="option" aria-selected={!!current && e.id === current.id} className={'msg-li' + (current && e.id === current.id ? ' on' : '')} onClick={() => setPicked(e.id)}>
-            <b className="msg-li-type">{MSG_LABEL[e.channel]}{msgOpen(e) && <i className="msg-dot" aria-label="Unanswered question" />}</b>
-            <span className="msg-li-who">{e.who}</span>
-            <span className="msg-li-when">{msgListWhen(e.at)}</span>
-          </button>
-        ))}
-        {!entries.length && <div className="msg-none">No messages</div>}
+      <div className="card msg-box msg-list">
+        <div className="msg-tools">
+          <div className="msg-chips" role="group" aria-label="Type">
+            {[['', 'All'], ...MSG_CHANNELS].map(([id, label]) => <button type="button" key={id || 'all'} className={'msg-fb' + (kind === id ? ' on' : '')} aria-pressed={kind === id} onClick={() => { setKind(id); setPicked(''); }}>{label}</button>)}
+          </div>
+          <div className="msg-tools-row">
+            <button type="button" className={'msg-fb' + (onlyQ ? ' on' : '')} aria-pressed={onlyQ} onClick={() => { setOnlyQ(v => !v); setPicked(''); }}><i className="msg-dot" aria-hidden="true" />Questions</button>
+            <select className="msg-field msg-sort" aria-label="Sort" value={sort} onChange={e => setSort(e.target.value)}>
+              {MSG_SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="msg-rows" role="listbox" aria-label="Messages">
+          {groups.map(g => (
+            <React.Fragment key={g.key}>
+              <div className="msg-group" role="presentation">{g.name}</div>
+              {g.items.map(e => (
+                <button type="button" key={e.id} role="option" aria-selected={!!current && e.id === current.id} className={'msg-li' + (current && e.id === current.id ? ' on' : '')} onClick={() => setPicked(e.id)}>
+                  <b className="msg-li-type">{MSG_LABEL[e.channel]}{msgOpen(e) && <i className="msg-dot" aria-label="Unanswered question" />}</b>
+                  <span className="msg-li-mid">
+                    <span className="msg-li-who">{sort === 'name' ? (msgDetail(e) || '\u00a0') : e.who}</span>
+                    {sort !== 'name' && <span className="msg-li-det">{msgDetail(e) || '\u00a0'}</span>}
+                  </span>
+                  <span className="msg-li-when">{sort === 'name' ? msgListWhen(e.at) : msgClock(new Date(e.at))}</span>
+                </button>
+              ))}
+            </React.Fragment>
+          ))}
+          {!entries.length && <div className="msg-none">No messages</div>}
+        </div>
       </div>
 
       <MsgReader entry={shown} myNumber={(data.me || {}).number} onChanged={changed} say={say} />
