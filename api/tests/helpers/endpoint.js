@@ -37,7 +37,7 @@ globalThis.fetch = async () => { throw new Error('tests do not reach the network
 /* settings that switch on real sending never come in from the shell */
 for (const k of Object.keys(process.env)) if (/_KEY$|_TOKEN$|_WEBHOOK$|_CONNECTION_STRING$|^TWILIO_|^GMAIL_|^REDIRECT_/.test(k)) delete process.env[k];
 /* Tests check what a real person would receive, so they run as the live site; the tests
-   of the checkpoint itself (outbound.test.js) switch to Redirect. */
+   of the checkpoint itself (outbound.test.js) switch to Test. */
 process.env.NOTIFY_MODE = 'live';
 /* the registration the portal asks the text service about (see `campaign` below) */
 process.env.TWILIO_MESSAGING_SERVICE_SID = 'MGtest';
@@ -104,6 +104,18 @@ function makeContext(bindings = {}) {
 
 function loadEndpoint(name, opts = {}) {
   const { calls, wire } = installStubs(opts);
+  /* the Chat app: a post or a delete is recorded in `net` like any other outside call */
+  const gchat = require(path.join(SHARED, 'gchat.js'));
+  let posted = 0;
+  gchat.appConfigured = () => true;
+  gchat.createMessage = async (space, message) => {
+    const sp = gchat.spaceName(space);
+    if (!sp) return { posted: false, error: 'chat · no space set' };
+    wire.net.push({ hostname: 'chat.googleapis.com', path: `/v1/${sp}/messages`, method: 'POST', body: JSON.stringify(message) });
+    return wire.netStatus >= 200 && wire.netStatus < 300 ? { posted: true, name: `${sp}/messages/m${++posted}` } : { posted: false, error: 'chat ' + wire.netStatus + ' failed' };
+  };
+  gchat.deleteMessage = async (name) => { wire.net.push({ hostname: 'chat.googleapis.com', path: '/v1/' + name, method: 'DELETE', body: '' }); return { deleted: true }; };
+  gchat.listSpaces = async () => opts.spaces || [];
   const fn = require(path.join(API, name, 'index.js'));
   return {
     calls, net: wire.net,

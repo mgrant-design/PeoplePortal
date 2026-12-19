@@ -4,8 +4,7 @@
    The app signs in as the service account the portal already uses for email
    (GOOGLE_SERVICE_ACCOUNT_KEY), with the Chat app scope. The Chat app has to be set up in
    that service account's Google Cloud project and added to each space it posts in; the
-   steps are in docs/chat-app-setup.md. A webhook can post but can't delete, which is why
-   the onboarding card goes through the app. */
+   steps are in docs/chat-app-setup.md. */
 
 const SCOPE = 'https://www.googleapis.com/auth/chat.bot';
 const API = 'https://chat.googleapis.com/v1/';
@@ -60,4 +59,17 @@ async function deleteMessage(name) {
   }
 }
 
-module.exports = { appConfigured, spaceName, createMessage, deleteMessage };
+/* The spaces the app has been added to → [{ name: "spaces/…", displayName }], A to Z.
+   Throws when Chat cannot be reached. */
+async function listSpaces() {
+  const out = [];
+  let pageToken = '';
+  do {
+    const r = await auth().request({ url: API + 'spaces', method: 'GET', params: { pageSize: 200, ...(pageToken ? { pageToken } : {}) } });
+    ((r.data && r.data.spaces) || []).forEach(s => { if (s.spaceType === 'SPACE' && s.displayName) out.push({ name: s.name, displayName: s.displayName }); });
+    pageToken = (r.data && r.data.nextPageToken) || '';
+  } while (pageToken);
+  return out.sort((a, b) => a.displayName.localeCompare(b.displayName, 'en', { sensitivity: 'base' }));
+}
+
+module.exports = { appConfigured, spaceName, createMessage, deleteMessage, listSpaces };

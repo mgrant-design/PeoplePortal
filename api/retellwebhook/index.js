@@ -8,6 +8,7 @@
                                confirmed (reply_email / new_email), or the one on file.
           callback_at        → Riley calls the new hire again at that time (a scheduled
                                Retell batch call), with the same details as this call.
+          every call       what was said is saved with the call, for the Messages page.
           the run          a call the onboarding run placed (metadata.runId) saves how it went
                            on the run's Welcome Call step: answered, voicemail or no answer.
         Every other event gets 204 and nothing else.
@@ -55,6 +56,7 @@ module.exports = async function (context, req) {
   const said = call.collected_dynamic_variables || {};
   const known = call.retell_llm_dynamic_variables || {};
   const done = {};
+  done.saved = await outbound.recordCall(call);
 
   if (said.question || said.message) {
     const to = (process.env.RILEY_HR_EMAIL || '').trim();

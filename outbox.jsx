@@ -1,74 +1,307 @@
-/* outbox.jsx — the Outbox page (administrators): the Test mode switch, the test destinations,
-   and every message that was redirected or recorded. Server: /api/outbox. */
+/* outbox.jsx — the Messages page (administrators): every email, text, call and Google Chat
+   post the portal has sent, a Test/Live switch for each of the four, Send test, and the test
+   destinations. Server: /api/outbox. */
 
-const OUTBOX_CHANNELS = { email: ['Email', 'mail'], text: ['Text', 'phone'], call: ['Call', 'phone'], chat: ['Chat', 'chat'], notice: ['Notice', 'bell'] };
-const OUTBOX_REASONS = { 'not configured': 'Service not connected' };
+const MSG_CHANNELS = [['email', 'Email'], ['text', 'Text'], ['call', 'Call'], ['chat', 'Google Chat']];
+const MSG_LABEL = { email: 'Email', text: 'Text', call: 'Call', chat: 'Google Chat' };
+const MSG_PHONE = 'M18.3 14.1v2.5a1.7 1.7 0 0 1-1.8 1.7 16.5 16.5 0 0 1-7.2-2.6 16.2 16.2 0 0 1-5-5A16.5 16.5 0 0 1 1.7 3.5 1.7 1.7 0 0 1 3.4 1.7h2.5a1.7 1.7 0 0 1 1.7 1.4c.1.8.3 1.6.6 2.3a1.7 1.7 0 0 1-.4 1.8L6.7 8.3a13.3 13.3 0 0 0 5 5l1.1-1.1a1.7 1.7 0 0 1 1.8-.4c.7.3 1.5.5 2.3.6a1.7 1.7 0 0 1 1.4 1.7z';
 
-/* an email's HTML as plain text, keeping each link's address so it can still be opened */
-function outboxPlain(html) {
-  return String(html || '')
-    .replace(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (m, href, label) => `${label} (${href})`)
-    .replace(/<\/(p|div|h\d|li)>|<br\s*\/?>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ')
-    .split('\n').map(l => l.trim()).filter((l, i, a) => l || (i > 0 && a[i - 1])).join('\n').trim();
+const msgSameDay = (d, e) => d.getFullYear() === e.getFullYear() && d.getMonth() === e.getMonth() && d.getDate() === e.getDate();
+const msgClock = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const msgDay = (d) => d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+/* the list shows the time for today and the date before that; the reader shows both unless it was today */
+const msgListWhen = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : msgSameDay(d, new Date()) ? msgClock(d) : msgDay(d); };
+const msgReadWhen = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : msgSameDay(d, new Date()) ? msgClock(d) : `${msgDay(d)}, ${msgClock(d)}`; };
+const msgFullWhen = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${msgDay(d)}, ${msgClock(d)}`; };
+function msgPhone(v) {
+  const d = String(v || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(v || '');
 }
-const outboxWhen = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+const msgLength = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} sec` : `${s} sec`);
+const msgOpen = (e) => !!(e && e.info && e.info.question && !e.info.answer);   // a question nobody has answered
 
-function OutboxEntry({ entry }) {
-  const [open, setOpen] = useState(false);
-  const ch = OUTBOX_CHANNELS[entry.channel] || [entry.channel, 'doc'];
-  const redirected = entry.outcome === 'redirected';
-  const text = entry.channel === 'email' ? outboxPlain(entry.body) : String(entry.body || '');
-  const reason = OUTBOX_REASONS[entry.reason] || entry.reason;
-  const meta = { fontSize: 12, color: 'var(--ink-3)', marginTop: 2 };
+/* The line under a message's title: where it went. */
+function msgSubline(e) {
+  const notSent = e.outcome === 'recorded' || e.outcome === 'failed' ? ['Not sent' + (e.reason ? ': ' + e.reason : '')] : [];
+  if (e.channel === 'call') return [msgPhone(e.number || (e.to[0] || '').replace(/^.*\(|\)$/g, '')), e.how, e.seconds ? msgLength(e.seconds) : '', ...notSent].filter(Boolean).join(' · ');
+  if (e.channel === 'chat') return [e.space ? e.space + ' space' : '', ...notSent].filter(Boolean).join(' · ');
+  if (e.channel === 'text') return [e.to.map(t => { const m = /\(([^)]+)\)$/.exec(t); return msgPhone(m ? m[1] : t); }).slice(0, 3).join(', ') + (e.to.length > 3 ? ', …' : ''), ...notSent].filter(Boolean).join(' · ');
+  return [e.to.filter(t => !/^cc /.test(t)).join(', '), e.subject, ...notSent].filter(Boolean).join(' · ');
+}
+
+/* What was recorded for HR on a call, as plain lines. */
+function msgSummaryLines(e) {
+  const i = e.info || {};
+  return [
+    `${e.direction === 'inbound' ? 'Call from' : 'Call to'} ${i.name || e.who}, ${msgFullWhen(e.at)}`,
+    i.answerBy === 'email' && i.email ? `Email: ${i.email}` : i.number ? `Call-back number: ${msgPhone(i.number)}` : '',
+    i.message ? `Message: ${i.message}` : '',
+  ].filter(Boolean);
+}
+
+function MsgPhoneMark({ side, tone }) {
   return (
-    <div className="card" style={{ padding: 12 }}>
-      <button onClick={() => setOpen(o => !o)} aria-expanded={open}
-        style={{ display: 'flex', alignItems: 'flex-start', gap: 10, width: '100%', textAlign: 'left', background: 'none', border: 0, padding: 0, color: 'inherit', cursor: 'pointer', font: 'inherit' }}>
-        <div style={{ width: 32, height: 32, borderRadius: 'var(--r-md)', flex: 'none', display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-strong)' }}><Icon name={ch[1]} style={{ width: 17, height: 17 }} /></div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 600, fontSize: 13.5 }}>{(entry.intended || []).join(', ')}</div>
-          <div style={meta}>{[ch[0], entry.why, outboxWhen(entry.at)].filter(Boolean).join(' · ')}</div>
-          {entry.subject && <div style={{ ...meta, color: 'var(--ink-2)' }}>{entry.subject}</div>}
-          {redirected ? <div style={meta}>Sent to: {(entry.sentTo || []).join(', ')}</div> : reason ? <div style={meta}>{reason}</div> : null}
-        </div>
-        <span className={'badge ' + (redirected ? 'badge-ok' : 'badge-warn')} style={{ flex: 'none' }}>{redirected ? 'Redirected' : 'Recorded'}</span>
-      </button>
-      {open && <pre style={{ margin: '10px 0 0', padding: 12, borderRadius: 'var(--r-md)', background: 'var(--surface-2, var(--surface))', border: '1px solid var(--line)', fontSize: 12.5, color: 'var(--ink)', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'var(--font-body)' }}>{text}</pre>}
+    <span className={'msg-ph msg-ph-' + side + ' msg-' + tone} aria-hidden="true">
+      <svg viewBox="0 0 20 20" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={MSG_PHONE} /></svg>
+    </span>
+  );
+}
+
+/* the email exactly as it was sent, in its own frame so its styles stay its own */
+function MsgEmail({ html }) {
+  const ref = useRef(null);
+  const [h, setH] = useState(480);
+  const watch = useRef(null);
+  const fit = () => { try { const d = ref.current.contentDocument; if (d && d.body) setH(Math.max(d.documentElement.scrollHeight, d.body.scrollHeight)); } catch (e) { /* keeps its height */ } };
+  /* the email is as tall as its content, and grows as its pictures arrive */
+  const loaded = () => {
+    fit();
+    try {
+      const d = ref.current.contentDocument;
+      if (watch.current) watch.current.disconnect();
+      watch.current = new ResizeObserver(fit);
+      watch.current.observe(d.body);
+      Array.from(d.images).forEach(img => img.addEventListener('load', fit));
+    } catch (e) { /* keeps its height */ }
+  };
+  useEffect(() => () => { if (watch.current) watch.current.disconnect(); }, []);
+  const doc = `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>html,body{margin:0}</style></head><body>${html}</body></html>`;
+  return <iframe ref={ref} title="Email" sandbox="allow-same-origin allow-popups" srcDoc={doc} onLoad={loaded} style={{ display: 'block', width: '100%', height: h, border: 0 }} />;
+}
+
+/* the purple question: a link to answering while it is open, plain words once answered */
+function MsgQuestion({ entry, onAnswer }) {
+  const q = entry.info.question;
+  if (entry.info.answer) return <span>{q}</span>;
+  return <button type="button" className="msg-q" onClick={onAnswer}>{q}</button>;
+}
+
+function MsgAnswerBox({ entry, onDone, onCancel, say, focusRef }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const send = () => {
+    setBusy(true);
+    pdApi('/api/outbox', { method: 'POST', body: { action: 'answer', id: entry.id, text } })
+      .then(r => onDone(r.entry)).catch(e => { say(e.message || 'Not sent'); setBusy(false); });
+  };
+  return (
+    <div className="msg-answer">
+      <textarea ref={focusRef} aria-label="Answer" placeholder="Answer" value={text} onChange={e => setText(e.target.value)} />
+      <div className="msg-answer-row">
+        <button type="button" className="msg-pb" disabled={busy || !text.trim()} onClick={send}>{busy ? 'Sending…' : 'Send'}</button>
+        <button type="button" className="msg-gb" disabled={busy} onClick={onCancel}>Cancel</button>
+        <span className="msg-answer-to">{entry.info.email}</span>
+      </div>
     </div>
   );
 }
 
-/* The Chat webhook is write-only: the server reports whether one is saved, never the link. */
-function OutboxTestAddresses({ status, onSaved, onCancel, say }) {
-  const [emails, setEmails] = useState((status.testEmails || []).join(', '));
-  const [phones, setPhones] = useState((status.testPhones || []).join(', '));
-  const [chat, setChat] = useState('');
-  const [saving, setSaving] = useState(false);
-  const fld = { width: '100%', padding: '9px 12px', borderRadius: 'var(--r-md)', fontSize: 13.5, border: '1.5px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', outline: 'none', fontFamily: 'var(--font-body)' };
-  const lbl = { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 5 };
+/* answering by phone: Riley rings the person answering, then joins them to the caller */
+function MsgCallBack({ entry, myNumber, onDone, onClose }) {
+  const [step, setStep] = useState('ask');
+  const [number, setNumber] = useState(msgPhone(myNumber));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const begin = () => {
+    setBusy(true); setError('');
+    pdApi('/api/outbox', { method: 'POST', body: { action: 'callback', id: entry.id, number } })
+      .then(() => { setStep('setup'); setTimeout(() => setStep('done'), 2500); })
+      .catch(e => setError(e.message || 'Not placed'))
+      .finally(() => setBusy(false));
+  };
+  const answered = (yes) => {
+    setBusy(true);
+    pdApi('/api/outbox', { method: 'POST', body: { action: 'answered', id: entry.id, answered: yes } })
+      .then(r => onDone(r.entry)).catch(e => { setError(e.message || 'Not saved'); setBusy(false); });
+  };
+  const q = <div className="msg-bub msg-info msg-pop-q">{entry.info.question}</div>;
+  return ReactDOM.createPortal((
+    <div className="msg-pop">
+      <div role="dialog" aria-modal="true" aria-labelledby="msg-cb-title" className="card msg-pop-card">
+        {step === 'ask' && <>
+          <b id="msg-cb-title" className="msg-pop-title">{entry.info.name || entry.who} requested a call back for this answer.</b>
+          {q}
+          <label className="msg-pop-label" htmlFor="msg-cb-number">What number should Riley ring you on?</label>
+          <input id="msg-cb-number" className="msg-field" value={number} onChange={e => setNumber(e.target.value)} inputMode="tel" autoComplete="tel" />
+          {error && <div role="alert" className="msg-pop-error">{error}</div>}
+          <div className="msg-pop-row">
+            <button type="button" className="msg-pb" disabled={busy} onClick={begin}>Begin</button>
+            <button type="button" className="msg-gb" disabled={busy} onClick={onClose}>Cancel</button>
+          </div>
+        </>}
+        {step === 'setup' && <div className="msg-pop-wait"><b id="msg-cb-title" className="msg-pop-title">Riley is setting up the call now.</b></div>}
+        {step === 'done' && <>
+          <b id="msg-cb-title" className="msg-pop-title">Was the question answered?</b>
+          {q}
+          {error && <div role="alert" className="msg-pop-error">{error}</div>}
+          <div className="msg-pop-row">
+            <button type="button" className="msg-pb" disabled={busy} onClick={() => answered(true)}>Yes</button>
+            <button type="button" className="msg-gb" disabled={busy} onClick={() => answered(false)}>No</button>
+          </div>
+        </>}
+      </div>
+    </div>
+  ), document.body);
+}
+
+/* box 2: one message */
+function MsgReader({ entry, myNumber, onChanged, say }) {
+  const [summary, setSummary] = useState(false);
+  const [answering, setAnswering] = useState(false);
+  const [calling, setCalling] = useState(false);
+  const box = useRef(null), answerAt = useRef(null), replyAt = useRef(null);
+  useEffect(() => { setSummary(false); setAnswering(false); setCalling(false); if (box.current) box.current.scrollTop = 0; }, [entry && entry.id]);
+  /* whatever an action shows has to be on screen: the answer box when it opens, the reply once sent */
+  useEffect(() => { if (answering && answerAt.current) { answerAt.current.scrollIntoView({ block: 'center', behavior: 'smooth' }); answerAt.current.focus({ preventScroll: true }); } }, [answering, summary]);
+  if (!entry) return <div className="card msg-box msg-reader" ref={box}><div className="msg-none">No messages</div></div>;
+
+  const info = entry.info;
+  const answer = info && info.answer;
+  const startAnswer = () => (info.answerBy === 'email' ? setAnswering(true) : setCalling(true));
+  const done = (next) => { setAnswering(false); setCalling(false); onChanged(next); setTimeout(() => { if (replyAt.current) replyAt.current.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60); };
+  const answerBox = answering ? <MsgAnswerBox entry={entry} say={say} focusRef={answerAt} onDone={done} onCancel={() => setAnswering(false)} /> : null;
+  const answeredLine = answer && answer.how === 'call' ? <div className="msg-answered" ref={replyAt}>Answered by {answer.byName} · {msgReadWhen(answer.at)}</div> : null;
+  const reply = answer && answer.how === 'email' ? <div className="msg-reply" ref={replyAt}>{answer.text}</div> : null;
+  const copy = () => {
+    const text = [...msgSummaryLines(entry), info.question ? 'Question: ' + info.question : ''].filter(Boolean).join('\n');
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => say('Copied'), () => say('Not copied'));
+  };
+
+  let body;
+  if (info && summary) {
+    body = (
+      <div className="msg-sum">
+        <div className="msg-sum-box">
+          <button type="button" className="msg-copy" onClick={copy}>Copy</button>
+          {msgSummaryLines(entry).map((l, i) => <div key={i}>{l}</div>)}
+          {info.question && <div>Question: <MsgQuestion entry={entry} onAnswer={startAnswer} /></div>}
+          {answeredLine}
+        </div>
+        {reply && <div className="msg-sum-under">{reply}</div>}
+        {answerBox && <div className="msg-sum-under">{answerBox}</div>}
+      </div>
+    );
+  } else if (entry.channel === 'call') {
+    const turns = entry.turns || [];
+    body = (
+      <div className="msg-bubs msg-bubs-call">
+        {turns.map((t, i) => {
+          const tone = t.who === 'riley' ? 'riley' : t.info ? 'info' : 'them';
+          const side = t.who === 'riley' ? 'r' : 'l';
+          const isQ = t.info === 'question' && info && info.question;
+          return (
+            <React.Fragment key={i}>
+              <div className={`msg-bub msg-${tone} msg-side-${side}`}>
+                {isQ ? <MsgQuestion entry={{ ...entry, info: { ...info, question: t.text } }} onAnswer={startAnswer} /> : t.text}
+                <MsgPhoneMark side={side} tone={tone} />
+              </div>
+              {isQ && answeredLine}
+              {isQ && reply}
+              {isQ && answerBox}
+            </React.Fragment>
+          );
+        })}
+        {!turns.length && <div className="msg-none">{entry.outcome === 'recorded' || entry.outcome === 'failed' ? '' : 'Nothing was said yet'}</div>}
+        {info && info.question && !turns.some(t => t.info === 'question') && <>
+          <div className="msg-bub msg-info msg-side-l"><MsgQuestion entry={entry} onAnswer={startAnswer} /><MsgPhoneMark side="l" tone="info" /></div>
+          {answeredLine}{reply}{answerBox}
+        </>}
+      </div>
+    );
+  } else if (entry.channel === 'email') {
+    body = entry.long ? <div className="msg-none">Loading…</div> : <div className="msg-mail"><div className="msg-mail-frame"><MsgEmail html={entry.body} /></div></div>;
+  } else {
+    body = <div className="msg-bubs"><div className={'msg-bub msg-side-r ' + (entry.channel === 'chat' ? 'msg-card' : 'msg-riley')}>{entry.body}</div></div>;
+  }
+
+  return (
+    <div className="card msg-box msg-reader" ref={box}>
+      {info && <button type="button" className={'msg-sumbtn' + (summary ? ' on' : '')} aria-pressed={summary} onClick={() => setSummary(s => !s)}>Summary</button>}
+      <div className="msg-title">{MSG_LABEL[entry.channel]} · {entry.who} · {msgReadWhen(entry.at)}</div>
+      <div className="msg-sub">{msgSubline(entry) || '\u00a0'}</div>
+      {body}
+      {calling && <MsgCallBack entry={entry} myNumber={myNumber} onDone={done} onClose={() => setCalling(false)} />}
+    </div>
+  );
+}
+
+/* The diagram: each channel runs through its switch to Test or to Live. Drawn once and
+   scaled as one picture, so it keeps its shape at any width. */
+function MsgDiagram({ live, busy, compact, onSwitch, onSend }) {
+  const key = (fn) => (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
+  /* where each part sits, left to right: Send test, the channel, its switch, then Test and Live */
+  const g = compact
+    ? { w: 330, send: [2, 58], ch: [66, 88], sw: [164, 96, 45], bend: 268, end: [282, 46] }
+    : { w: 700, send: [4, 78], ch: [100, 130], sw: [290, 140, 64], bend: 500, end: [560, 136] };
+  const swEnd = g.sw[0] + g.sw[1], mid = (p) => p[0] + p[1] / 2;
+  return (
+    <svg viewBox={`0 0 ${g.w} 216`} className={'msg-dia' + (compact ? ' msg-dia-c' : '')} role="group" aria-label="Test and Live">
+      <rect x={g.end[0]} y="40" width={g.end[1]} height="60" rx="12" className="msg-f-test" /><text x={mid(g.end)} y="78" className="msg-t-end">Test</text>
+      <rect x={g.end[0]} y="116" width={g.end[1]} height="60" rx="12" className="msg-f-live" /><text x={mid(g.end)} y="154" className="msg-t-end">Live</text>
+      {MSG_CHANNELS.map(([id, label], i) => {
+        const y = 30 + i * 52, on = !!live[id], tone = on ? 'live' : 'test', to = on ? 146 : 70;
+        return (
+          <g key={id}>
+            <g role="button" tabIndex={0} aria-label={`Send ${label} test`} aria-disabled={busy} className="msg-send" onClick={() => !busy && onSend(id)} onKeyDown={key(() => !busy && onSend(id))}>
+              <rect x={g.send[0]} y={y - 14} width={g.send[1]} height="28" rx="14" /><text x={mid(g.send)} y={y + 4.5}>Send test</text>
+            </g>
+            <rect x={g.ch[0]} y={y - 19} width={g.ch[1]} height="38" rx="10" className={'msg-f-' + tone} />
+            <text x={mid(g.ch)} y={y + 6} className="msg-t-ch">{label}</text>
+            <path d={`M${g.ch[0] + g.ch[1]} ${y} H${g.sw[0]}`} className={'msg-l-' + tone} />
+            <path d={`M${swEnd} ${y} C${g.bend} ${y} ${g.bend} ${to} ${g.end[0]} ${to}`} className={'msg-l-' + tone} />
+            <g role="switch" tabIndex={0} aria-checked={on} aria-label={`${label} is Live`} className="msg-sw" onClick={() => !busy && onSwitch(id, !on)} onKeyDown={key(() => !busy && onSwitch(id, !on))}>
+              <rect x={g.sw[0]} y={y - 18} width={g.sw[1]} height="36" rx="18" className="msg-sw-track" />
+              <rect x={on ? swEnd - 3 - g.sw[2] : g.sw[0] + 3} y={y - 15} width={g.sw[2]} height="30" rx="15" className={'msg-f-' + tone} />
+              <text x={g.sw[0] + 3 + g.sw[2] / 2} y={y + 5} className={on ? 'msg-t-off' : 'msg-t-on'}>Test</text>
+              <text x={swEnd - 3 - g.sw[2] / 2} y={y + 5} className={on ? 'msg-t-on' : 'msg-t-off'}>Live</text>
+            </g>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/* the settings behind the gear: where each channel's Test goes, and the text pop-up */
+function MsgSettings({ status, onSaved, onAsk, say }) {
+  const [editing, setEditing] = useState('');
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const rows = [
+    ['emails', 'Email', (status.testEmails || []).join(', ')],
+    ['phones', 'Text', (status.testPhones || []).map(msgPhone).join(', ')],
+    ['callPhones', 'Call', (status.testCallPhones || []).map(msgPhone).join(', ')],
+    ['chatSpace', 'Google Chat', status.testChatSpaceName || ''],
+  ];
+  const start = (k, shown) => { setEditing(k); setValue(k === 'chatSpace' ? (status.testChatSpace || '') : shown); };
   const save = () => {
-    setSaving(true);
-    const body = { action: 'saveTest', emails, phones };
-    if (chat.trim()) body.chat = chat.trim();
-    pdApi('/api/outbox', { method: 'POST', body })
-      .then(() => { say('Saved'); return onSaved(); })
+    setBusy(true);
+    pdApi('/api/outbox', { method: 'POST', body: { action: 'saveTest', [editing]: value } })
+      .then(r => { onSaved(r.status); setEditing(''); say('Saved'); })
       .catch(e => say(e.message || 'Not saved'))
-      .finally(() => setSaving(false));
+      .finally(() => setBusy(false));
   };
   return (
-    <div style={{ display: 'grid', gap: 12, marginTop: 14 }}>
-      <label><span style={lbl}>Test email addresses</span>
-        <input value={emails} onChange={e => setEmails(e.target.value)} placeholder="name@puredental.com, name@puredental.com" style={fld} /></label>
-      <label><span style={lbl}>Test mobile numbers</span>
-        <input value={phones} onChange={e => setPhones(e.target.value)} placeholder="631-555-0100, 631-555-0101" style={fld} /></label>
-      <label><span style={lbl}>Test Chat webhook {status.testChat && <span className="badge badge-ok">Saved</span>}</span>
-        <input value={chat} onChange={e => setChat(e.target.value)} placeholder="https://chat.googleapis.com/…" autoComplete="off" style={fld} /></label>
-      <div style={{ display: 'flex', gap: 8 }}>
-        <button className="btn btn-primary" disabled={saving} onClick={save}><Icon name="check" /> {saving ? 'Saving…' : 'Save'}</button>
-        <button className="btn btn-ghost" disabled={saving} onClick={onCancel}>Cancel</button>
-      </div>
+    <div className="msg-set">
+      <b className="msg-set-title">Test destinations</b>
+      {rows.map(([k, label, shown]) => (
+        <div className="msg-set-row" key={k}>
+          <b>{label}</b>
+          {editing === k ? (
+            <span className="msg-set-edit">
+              {k === 'chatSpace'
+                ? <select className="msg-field" aria-label={label} value={value} onChange={e => setValue(e.target.value)} autoFocus>
+                    <option value="">None</option>
+                    {(status.spaces || []).map(s => <option key={s.name} value={s.name}>{s.displayName}</option>)}
+                  </select>
+                : <input className="msg-field" aria-label={label} value={value} onChange={e => setValue(e.target.value)} autoFocus onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(''); }} />}
+              <button type="button" className="msg-pb" disabled={busy} onClick={save}>Save</button>
+              <button type="button" className="msg-gb" disabled={busy} onClick={() => setEditing('')}>Cancel</button>
+            </span>
+          ) : <button type="button" className="msg-set-val" onClick={() => start(k, shown)}>{shown || <span className="msg-set-empty">None</span>}</button>}
+        </div>
+      ))}
+      <div className="msg-set-row"><b>Text pop-up</b><button type="button" className="msg-gb" onClick={onAsk}>Send again</button></div>
     </div>
   );
 }
@@ -141,101 +374,266 @@ function OutboxAskAgain({ say, onClose }) {
   ), document.body);
 }
 
+/* The page's own styles. Purple marks what Riley recorded for HR, the same purple as on
+   her call flow. Test is the quiet shade of the accent and Live the full one. */
+function MsgStyles() {
+  return <style>{`
+:root{--msg-p-bg:#efe5ff;--msg-p-line:#7b4fd6;--msg-p-ink:#4b2a9a;--msg-p-soft:#faf7ff;
+  --msg-test:oklch(0.66 calc(var(--accent-chroma) * 0.32) var(--accent-hue));--msg-live:var(--accent)}
+[data-theme="dark"]{--msg-p-bg:oklch(0.33 0.09 298);--msg-p-line:oklch(0.68 0.16 298);--msg-p-ink:oklch(0.9 0.06 298);--msg-p-soft:oklch(0.28 0.05 298);
+  --msg-test:oklch(0.5 calc(var(--accent-chroma) * 0.3) var(--accent-hue))}
+.msg{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) 46px;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--gap);font-size:14px;color:var(--ink)}
+.msg-head{grid-column:1;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+.msg-box{min-height:0;min-width:0;overflow:auto}
+.msg-list{grid-column:1;grid-row:2 / 4;padding:8px;container-type:inline-size}
+.msg-field{font:inherit;font-size:13.5px;color:var(--ink);background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r-sm);padding:7px 10px;outline:none;min-width:0}
+.msg-field:focus-visible,.msg-answer textarea:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
+.msg-picker{max-width:60%;flex:none}
+.msg-li{display:flex;gap:12px;align-items:center;width:100%;padding:10px 12px;border:0;border-radius:var(--r-sm);background:none;color:inherit;font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.msg-li:hover{background:var(--surface-2)}
+.msg-li.on{background:var(--accent-soft)}
+.msg-li:focus-visible,.msg-strip:focus-visible,.msg-gear:focus-visible,.msg-sumbtn:focus-visible,.msg-pb:focus-visible,.msg-gb:focus-visible,.msg-q:focus-visible,.msg-copy:focus-visible,.msg-set-val:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.msg-li-type{flex:none;width:100px;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.msg-li-who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg-li-when{flex:none;color:var(--ink-2);white-space:nowrap}
+@container (max-width:300px){.msg-li{flex-wrap:wrap;gap:2px 10px}.msg-li-type{width:100%}.msg-li-when{font-size:12.5px}}
+.msg-dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:var(--msg-p-line)}
+.msg-none{padding:20px;text-align:center;color:var(--ink-3);font-size:13.5px}
+.msg-reader{grid-column:2;grid-row:2;padding:18px;position:relative;container-type:inline-size}
+.msg-title{font-family:var(--font-display);font-size:18px;font-weight:600;letter-spacing:-0.01em;padding-right:100px}
+.msg-sub{font-size:13px;color:var(--ink-2);padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.msg-sumbtn{position:absolute;top:16px;right:18px;font:inherit;font-size:13px;font-weight:700;padding:4px 12px;border-radius:var(--r-sm);border:1.5px solid var(--msg-p-line);background:none;color:var(--msg-p-ink);cursor:pointer}
+.msg-sumbtn.on{background:var(--msg-p-line);color:#fff}
+.msg-bubs{display:flex;flex-direction:column;gap:8px;font-size:14.5px;line-height:1.5}
+.msg-bubs-call{gap:12px;padding:0 9px 9px}
+.msg-bub{position:relative;max-width:70%;padding:9px 14px;border:2px solid;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg-side-r{align-self:flex-end;border-radius:16px 16px 4px 16px}
+.msg-side-l{align-self:flex-start;border-radius:16px 16px 16px 4px}
+.msg-riley{background:var(--accent);color:var(--on-accent);border-color:var(--accent-strong)}
+.msg-them{background:var(--surface-2);color:var(--ink);border-color:color-mix(in srgb,var(--ink-3) 55%,transparent)}
+.msg-info{background:var(--msg-p-bg);color:var(--msg-p-ink);border-color:var(--msg-p-line)}
+.msg-card{background:var(--accent-soft);color:var(--ink);border-color:var(--accent);max-width:80%;padding:14px 18px}
+.msg-ph{position:absolute;bottom:-9px;width:20px;height:20px;border-radius:50%;border-style:solid;border-width:2px;box-sizing:border-box;display:grid;place-items:center}
+.msg-ph-r{right:-9px;transform:scaleX(-1)}
+.msg-ph-l{left:-9px}
+.msg-q{font:inherit;color:var(--msg-p-ink);background:none;border:0;padding:0;text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:var(--msg-p-line);text-decoration-thickness:2px;text-underline-offset:3px}
+.msg-answered{font-size:12.5px;color:var(--ink-2);align-self:flex-start;margin-top:-6px}
+.msg-reply{align-self:flex-start;margin-left:14px;margin-top:-4px;max-width:70%;padding:9px 14px;border:2px solid var(--accent);border-radius:18px;background:var(--accent-soft);color:var(--ink);font-size:14.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg-answer{align-self:stretch;max-width:560px;width:100%}
+.msg-answer textarea{display:block;width:100%;box-sizing:border-box;min-height:70px;font:inherit;font-size:14.5px;color:var(--ink);background:var(--surface);border:1.5px solid var(--msg-p-line);border-radius:var(--r-sm);padding:8px 10px;outline:none;resize:vertical}
+.msg-answer-row,.msg-pop-row{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.msg-answer-to{font-size:12.5px;color:var(--ink-2);overflow-wrap:anywhere}
+.msg-pb,.msg-gb{font:inherit;font-size:13.5px;font-weight:700;padding:5px 16px;border-radius:var(--r-sm);border:1.5px solid var(--msg-p-line);cursor:pointer;white-space:nowrap}
+.msg-pb{background:var(--msg-p-line);color:#fff}
+.msg-gb{background:var(--surface);color:var(--msg-p-ink)}
+.msg-pb:disabled,.msg-gb:disabled{opacity:.5;cursor:default}
+.msg-sum{display:flex;flex-direction:column;align-items:center;padding-top:12px}
+.msg-sum-box{position:relative;width:100%;box-sizing:border-box;max-width:560px;padding:16px 84px 16px 18px;border:1.5px solid var(--msg-p-line);border-radius:var(--r-md);background:var(--msg-p-soft);font-size:14.5px;line-height:1.8;overflow-wrap:anywhere}
+.msg-sum-box .msg-answered{margin-top:0}
+.msg-sum-under{width:100%;max-width:560px;margin-top:10px;display:flex;flex-direction:column}
+.msg-sum-under .msg-reply{margin:0}
+.msg-copy{position:absolute;top:10px;right:10px;font:inherit;font-size:12.5px;font-weight:700;line-height:1.6;padding:1px 10px;border-radius:6px;border:1.5px solid var(--msg-p-line);background:var(--surface);color:var(--msg-p-ink);cursor:pointer}
+.msg-mail{display:flex;justify-content:center}
+.msg-mail-frame{width:100%;max-width:640px;border:2px solid var(--accent);border-radius:16px;overflow:hidden;background:#e8eef4}
+.msg-strip{grid-column:2;grid-row:3;display:flex;align-items:center;gap:26px;padding:0 16px;min-width:0;overflow:hidden;font:inherit;font-size:14px;color:var(--ink);cursor:pointer;text-align:left;border-radius:var(--r-md)}
+.msg-si{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.msg-chip{font-style:normal;font-weight:700;font-size:12.5px;color:var(--on-accent);border-radius:var(--r-pill);padding:2px 10px}
+.msg-chip-test{background:var(--msg-test)}
+.msg-chip-live{background:var(--msg-live)}
+.msg-chev{flex:none;margin-left:auto;display:grid;place-items:center;color:var(--ink-2);transform:rotate(-90deg);transition:transform .16s}
+.msg-chev.up{transform:rotate(90deg)}
+.msg-back{position:fixed;inset:0;z-index:7}
+.msg-drawer{position:absolute;left:calc((100% - var(--gap)) / 3 + var(--gap));right:0;bottom:calc(46px + var(--gap));z-index:8;padding:18px;box-shadow:var(--shadow-lg);opacity:0;transform:translateY(14px);pointer-events:none;visibility:hidden;transition:opacity .16s,transform .16s,visibility 0s .16s}
+.msg-drawer.open{opacity:1;transform:none;pointer-events:auto;visibility:visible;transition:opacity .16s,transform .16s}
+.msg-gear{position:absolute;right:8px;top:8px;z-index:2;width:26px;height:26px;padding:0;border-radius:50%;border:1.5px solid var(--line);background:var(--surface);color:var(--ink-2);display:grid;place-items:center;cursor:pointer}
+.msg-gear.on{background:var(--ink);border-color:var(--ink);color:var(--surface)}
+.msg-dia-wrap{min-height:158px;display:grid;align-items:center}
+.msg-dia{display:block;width:100%;font-family:var(--font-body)}
+.msg-dia text{text-anchor:middle;font-weight:700;pointer-events:none}
+.msg-f-test{fill:var(--msg-test)}
+.msg-f-live{fill:var(--msg-live)}
+.msg-l-test,.msg-l-live{fill:none;stroke-width:4}
+.msg-l-test{stroke:var(--msg-test)}
+.msg-l-live{stroke:var(--msg-live)}
+.msg-t-end{font-size:22px;fill:var(--on-accent)}
+.msg-t-ch{font-size:17.5px;fill:var(--on-accent)}
+.msg-t-on{font-size:14px;fill:var(--on-accent)}
+.msg-t-off{font-size:14px;fill:var(--ink-2)}
+.msg-send,.msg-sw{cursor:pointer;outline:none}
+.msg-send[aria-disabled="true"],.msg-sw[aria-disabled="true"]{cursor:default}
+.msg-send rect{fill:var(--surface);stroke:var(--line);stroke-width:1.5}
+.msg-send:hover rect{fill:var(--surface-2);stroke:var(--ink-3)}
+.msg-send text{font-size:12.5px;fill:var(--ink)}
+.msg-sw-track{fill:var(--surface);stroke:var(--line);stroke-width:2}
+.msg-send:focus-visible rect,.msg-sw:focus-visible .msg-sw-track{stroke:var(--accent);stroke-width:3}
+.msg-dia-c .msg-t-end{font-size:14px}
+.msg-dia-c .msg-t-ch{font-size:13px}
+.msg-dia-c .msg-t-on,.msg-dia-c .msg-t-off{font-size:11.5px}
+.msg-dia-c .msg-send text{font-size:10.5px}
+@container (max-width:420px){.msg-bub{max-width:88%}.msg-title{font-size:16px}}
+@media (max-width:900px){
+  .msg-head{grid-column:1 / 3}
+  .msg-list{grid-row:2}
+  .msg-strip{grid-column:1 / 3;gap:10px;padding:0 12px;font-size:13px}
+  .msg-chip{font-size:11.5px;padding:1px 7px}
+  .msg-si{gap:5px}
+  .msg-drawer{left:0}
+}
+@media (max-width:460px){
+  .msg-strip{gap:5px;padding:0 8px;font-size:11.5px}
+  .msg-chip{font-size:10.5px;padding:1px 6px}
+  .msg-si{gap:4px}
+}
+.msg-set{position:absolute;inset:18px;overflow:auto;font-size:14.5px}
+.msg-set-title{display:block;font-family:var(--font-display);font-size:16px;font-weight:600;line-height:22px}
+.msg-set-row{display:flex;gap:12px;align-items:center;min-height:27px;border-bottom:1px solid var(--line-soft);max-width:620px;font-size:14px}
+.msg-set-row:last-child{border-bottom:0}
+.msg-set-row>b{flex:none;width:100px}
+.msg-set-val{font:inherit;color:var(--ink);background:none;border:0;padding:2px 6px;margin-left:-6px;border-radius:6px;text-align:left;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.msg-set-val:hover{background:var(--surface-2)}
+.msg-set-empty{color:var(--ink-3)}
+.msg-set-edit{display:flex;gap:8px;align-items:center;flex:1;min-width:0}
+.msg-set-edit .msg-field{flex:1;padding:1px 8px}
+.msg-set .msg-pb,.msg-set .msg-gb{padding:1px 14px;font-size:13px}
+.msg-pop{position:fixed;inset:0;z-index:1000;background:rgba(20,25,35,.45);display:grid;place-items:center;padding:20px}
+.msg-pop-card{width:380px;max-width:100%;padding:20px;font-size:14.5px;color:var(--ink);box-shadow:var(--shadow-lg)}
+.msg-pop-title{display:block;font-family:var(--font-display);font-size:16px;font-weight:600}
+.msg-pop-q{max-width:none;margin:10px 0;border-radius:10px;padding:8px 12px}
+.msg-pop-label{display:block;font-size:14px;font-weight:700;margin-bottom:4px}
+.msg-pop-card .msg-field{display:block;width:100%;box-sizing:border-box}
+.msg-pop-line{margin-top:8px;color:var(--ink-2)}
+.msg-pop-row{margin-top:14px}
+.msg-pop-error{margin-top:8px;font-size:13.5px;color:var(--danger)}
+.msg-pop-wait{display:grid;place-items:center;text-align:center;min-height:150px}
+`}</style>;
+}
+
 function Outbox({ flash }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState('');
-  const [channel, setChannel] = useState('all');
-  const [editing, setEditing] = useState(false);
+  const [who, setWho] = useState('');            // the picker: '' is Everyone, else a person's email
+  const [picked, setPicked] = useState('');      // the open message's id
+  const [full, setFull] = useState({});          // long messages read in full, by id
+  const [open, setOpen] = useState(false);       // the drawer
+  const [gear, setGear] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(null);  // { channel } while "Are you sure?" is up
+  const root = useRef(null), drawer = useRef(null);
+  const [height, setHeight] = useState(560);
+  const [compact, setCompact] = useState(false);   // a narrow drawer draws the diagram at a size that stays readable
   const say = (m) => { if (typeof flash === 'function') flash(m); };
 
-  const load = () => pdApi('/api/outbox').then(d => { setData(d); setError(''); }).catch(e => setError(e.message || 'Could not load the Outbox'));
-  useEffect(() => { load(); }, []);
+  const load = () => pdApi('/api/outbox').then(d => { setData(d); setError(''); }).catch(e => setError(e.message || 'Could not load Messages'));
+  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, []);
 
-  const act = (action, done) => {
-    setBusy(action);
-    pdApi('/api/outbox', { method: 'POST', body: { action } })
-      .then(r => { say(done(r)); return load(); })
-      .catch(e => say(e.message || 'Failed'))
-      .finally(() => setBusy(''));
-  };
-  const sendSample = () => act('test', (r) => {
-    const by = (flag) => [['Email', r.email], ['Text', r.text], ['Chat', r.chat]].filter(x => x[1] && x[1][flag]).map(x => x[0]);
-    return [by('redirected').length && 'Redirected: ' + by('redirected').join(', '), by('recorded').length && 'Recorded: ' + by('recorded').join(', ')].filter(Boolean).join(' · ');
-  });
-  /* turn Test mode on (true) or off (false); off is the one that sends to real people, so it asks first */
-  const setTestMode = (testMode) => {
-    if (!testMode && !window.confirm('Turn off Test mode? Emails and texts will go to the real recipients.')) return;
-    setBusy('mode');
-    pdApi('/api/outbox', { method: 'POST', body: { action: 'setTestMode', testMode } })
-      .then(() => { say(testMode ? 'Test mode is on' : 'Test mode is off'); return load(); })
-      .catch(e => say(e.message || 'Failed'))
-      .finally(() => setBusy(''));
-  };
-  const clear = () => { if (window.confirm('Delete all Outbox messages?')) act('clear', (r) => `Deleted ${r.cleared}`); };
+  /* the page fills the window below the portal's bar and never scrolls as a whole */
+  useEffect(() => {
+    const fit = () => {
+      if (!root.current) return;
+      const main = root.current.closest('.main');
+      const pad = main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0;
+      setHeight(Math.max(420, Math.floor(window.innerHeight - root.current.getBoundingClientRect().top - pad)));
+      if (drawer.current) setCompact(drawer.current.clientWidth < 520);
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [!!data]);
 
-  const title = <h1 style={{ fontSize: 'clamp(22px,3vw,28px)' }}>Outbox</h1>;
+  const entries = ((data && data.entries) || []).filter(e => !who || (e.keys || []).includes(who));
+  const current = entries.find(e => e.id === picked) || entries[0] || null;
+  const shown = current && full[current.id] ? full[current.id] : current;
+  useEffect(() => {
+    if (!current || !current.long || full[current.id]) return;
+    pdApi('/api/outbox', { query: { id: current.id } }).then(r => setFull(f => ({ ...f, [r.entry.id]: r.entry }))).catch(e => say(e.message || 'Could not load the message'));
+  }, [current && current.id]);
+  const changed = (entry) => {
+    setFull(f => ({ ...f, [entry.id]: entry }));
+    setData(d => ({ ...d, entries: d.entries.map(e => (e.id === entry.id ? { ...e, info: entry.info } : e)) }));
+  };
+
+  const title = <h1 style={{ fontSize: 'clamp(22px,3vw,28px)' }}>Messages</h1>;
   if (error && !data) return <div className="fade-in">{title}<p style={{ color: 'var(--ink-2)', marginTop: 10 }}>{error}</p></div>;
   if (!data) return <div className="fade-in">{title}<p style={{ color: 'var(--ink-3)', marginTop: 10 }}>Loading…</p></div>;
 
   const st = data.status || {};
-  const sv = st.services || {};
-  const live = st.mode === 'live';
-  const entries = (data.entries || []).filter(e => channel === 'all' || e.channel === channel);
-  const th = { textAlign: 'left', fontSize: 11.5, fontWeight: 600, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '6px 10px 6px 0' };
-  const td = { fontSize: 13, padding: '8px 10px 8px 0', borderTop: '1px solid var(--line)', verticalAlign: 'top' };
-  const none = <span style={{ color: 'var(--ink-3)' }}>Not set</span>;
-  const service = (on) => <span className={'badge ' + (on ? 'badge-ok' : 'badge-warn')}>{on ? 'Connected' : 'Not connected'}</span>;
-  const dests = (list) => ((list || []).length ? list.join(', ') : none);
-  const chip = (on) => ({ padding: '5px 12px', fontSize: 12.5, borderRadius: 999, border: '1.5px solid ' + (on ? 'var(--accent)' : 'var(--line)'), background: on ? 'var(--accent-soft)' : 'var(--surface)', color: on ? 'var(--accent-strong)' : 'var(--ink-2)', cursor: 'pointer', fontFamily: 'var(--font-body)' });
+  const live = st.live || {};
+  const people = data.people || [];
+  const setSwitch = (channel, on) => {
+    setBusy(true);
+    pdApi('/api/outbox', { method: 'POST', body: { action: 'setMode', channel, live: on } })
+      .then(r => setData(d => ({ ...d, status: r.status })))
+      .catch(e => say(e.message || 'Not saved'))
+      .finally(() => setBusy(false));
+  };
+  const sentOk = (r) => r && ['test', 'sent', 'called', 'posted', 'scheduled'].includes(r.outcome);
+  const sendTest = async (channel, list) => {
+    setBusy(true); setConfirm(null);
+    let ok = 0, reason = '';
+    for (const email of list) {
+      try {
+        const r = await pdApi('/api/outbox', { method: 'POST', body: { action: 'sendTest', channel, email } });
+        if (sentOk(r.result)) ok++; else reason = reason || (r.result && r.result.reason) || 'not sent';
+      } catch (e) { reason = reason || e.message || 'not sent'; }
+    }
+    const name = MSG_LABEL[channel];
+    say(list.length === 1 ? (ok ? `${name} test sent` : `${name} test not sent: ${reason}`) : `${name} test: ${ok} sent${ok < list.length ? `, ${list.length - ok} not sent` : ''}`);
+    setBusy(false);
+    load();
+  };
+  const pressSend = (channel) => (who ? sendTest(channel, [who]) : setConfirm({ channel }));
 
   return (
-    <div className="fade-in">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
+    <div className="fade-in msg" ref={root} style={{ height }}>
+      <MsgStyles />
+      <div className="msg-head">
         {title}
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn btn-ghost" disabled={!!busy} onClick={load}><Icon name="refresh" /> Refresh</button>
-          <button className="btn btn-ghost" disabled={!!busy} onClick={() => setAsking(true)}><Icon name="chat" /> Send pop-up again</button>
-          {!live && <button className="btn btn-primary" disabled={!!busy} onClick={sendSample}><Icon name="mail" /> {busy === 'test' ? 'Sending…' : 'Send sample'}</button>}
-        </div>
+        <select className="msg-field msg-picker" aria-label="Person" value={who} onChange={e => { setWho(e.target.value); setPicked(''); }}>
+          <option value="">Everyone</option>
+          {people.map(p => <option key={p.email} value={p.email}>{p.name}</option>)}
+        </select>
       </div>
 
-      <div className="card" style={{ padding: 'var(--pad)', marginBottom: 'var(--gap)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span id="test-mode-label" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-2)' }}>Test mode</span>
-          <button role="switch" aria-checked={!live} aria-labelledby="test-mode-label" disabled={!!busy} onClick={() => setTestMode(live)}
-            style={{ position: 'relative', width: 40, height: 22, padding: 0, flex: 'none', border: 'none', borderRadius: 999, cursor: busy ? 'default' : 'pointer', background: live ? 'var(--line)' : 'var(--accent)', transition: 'background .15s' }}>
-            <span style={{ position: 'absolute', top: 2, left: live ? 2 : 20, width: 18, height: 18, borderRadius: '50%', background: 'var(--surface)', boxShadow: 'var(--shadow-sm, 0 1px 2px rgba(0,0,0,.25))', transition: 'left .15s' }} />
+      <div className="card msg-box msg-list" role="listbox" aria-label="Messages">
+        {entries.map(e => (
+          <button type="button" key={e.id} role="option" aria-selected={!!current && e.id === current.id} className={'msg-li' + (current && e.id === current.id ? ' on' : '')} onClick={() => setPicked(e.id)}>
+            <b className="msg-li-type">{MSG_LABEL[e.channel]}{msgOpen(e) && <i className="msg-dot" aria-label="Unanswered question" />}</b>
+            <span className="msg-li-who">{e.who}</span>
+            <span className="msg-li-when">{msgListWhen(e.at)}</span>
           </button>
+        ))}
+        {!entries.length && <div className="msg-none">No messages</div>}
+      </div>
+
+      <MsgReader entry={shown} myNumber={(data.me || {}).number} onChanged={changed} say={say} />
+      <button type="button" className="card msg-strip" aria-expanded={open} aria-controls="msg-drawer" onClick={() => setOpen(o => !o)}>
+        {MSG_CHANNELS.map(([id, label]) => <span className="msg-si" key={id}><b>{label}</b><i className={'msg-chip ' + (live[id] ? 'msg-chip-live' : 'msg-chip-test')}>{live[id] ? 'Live' : 'Test'}</i></span>)}
+        <span className={'msg-chev' + (open ? ' up' : '')} aria-hidden="true"><Icon name="chevron" style={{ width: 16, height: 16 }} /></span>
+      </button>
+      {open && <div className="msg-back" onClick={() => setOpen(false)} />}
+      <div id="msg-drawer" ref={drawer} className={'card msg-drawer' + (open ? ' open' : '')} aria-hidden={!open}>
+        <button type="button" className={'msg-gear' + (gear ? ' on' : '')} aria-pressed={gear} aria-label="Settings" tabIndex={open ? 0 : -1} onClick={() => setGear(g => !g)}>
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="2.6" /><path d="M10 2.2v2M10 15.8v2M2.2 10h2M15.8 10h2M4.5 4.5l1.4 1.4M14.1 14.1l1.4 1.4M4.5 15.5l1.4-1.4M14.1 5.9l1.4-1.4" /></svg>
+        </button>
+        <div className="msg-dia-wrap" style={{ visibility: gear ? 'hidden' : 'visible' }}>
+          <MsgDiagram compact={compact} live={live} busy={busy || !open || gear} onSwitch={setSwitch} onSend={pressSend} />
         </div>
-        {st.mode === 'redirect' && !editing && <>
-          <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 12 }}>
-            <thead><tr><th style={th}>Channel</th><th style={th}>Test destination</th><th style={th}>Service</th></tr></thead>
-            <tbody>
-              <tr><td style={td}>Email</td><td style={td}>{dests(st.testEmails)}</td><td style={td}>{service(sv.email)}</td></tr>
-              <tr><td style={td}>Notice</td><td style={td}>{dests(st.testEmails)}</td><td style={td}>{service(true)}</td></tr>
-              <tr><td style={td}>Text</td><td style={td}>{dests(st.testPhones)}</td><td style={td}>{service(sv.text)}</td></tr>
-              <tr><td style={td}>Chat</td><td style={td}>{st.testChat ? 'Test space' : none}</td><td style={td}>{service(st.testChat)}</td></tr>
-            </tbody>
-          </table>
-          <button className="btn btn-ghost" style={{ marginTop: 12 }} onClick={() => setEditing(true)}><Icon name="pen" /> Edit</button>
-        </>}
-        {st.mode === 'redirect' && editing && <OutboxTestAddresses status={st} say={say} onCancel={() => setEditing(false)} onSaved={() => load().then(() => setEditing(false))} />}
+        {gear && <MsgSettings status={st} say={say} onAsk={() => setAsking(true)} onSaved={(status) => setData(d => ({ ...d, status }))} />}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        <button style={chip(channel === 'all')} onClick={() => setChannel('all')}>All</button>
-        {Object.keys(OUTBOX_CHANNELS).map(k => <button key={k} style={chip(channel === k)} onClick={() => setChannel(k)}>{OUTBOX_CHANNELS[k][0]}</button>)}
-        <span style={{ flex: 1 }} />
-        <span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{data.total > (data.entries || []).length ? `${(data.entries || []).length} of ${data.total}` : `${data.total || 0}`} message{data.total === 1 ? '' : 's'}</span>
-        {(data.total || 0) > 0 && <button className="btn btn-quiet" disabled={!!busy} onClick={clear}><Icon name="trash" /> {busy === 'clear' ? 'Deleting…' : 'Delete all'}</button>}
-      </div>
-
-      <div style={{ display: 'grid', gap: 8 }}>
-        {entries.map(e => <OutboxEntry key={e.id} entry={e} />)}
-        {!entries.length && <div className="card" style={{ padding: 'var(--pad)', textAlign: 'center', color: 'var(--ink-3)', fontSize: 13.5 }}>No messages</div>}
-      </div>
+      {confirm && ReactDOM.createPortal((
+        <div className="msg-pop">
+          <div role="dialog" aria-modal="true" aria-labelledby="msg-sure" className="card msg-pop-card">
+            <b id="msg-sure" className="msg-pop-title">Are you sure?</b>
+            <div className="msg-pop-line">{MSG_LABEL[confirm.channel]} test · {people.length} {people.length === 1 ? 'person' : 'people'} · {live[confirm.channel] ? 'Live' : 'Test'}</div>
+            <div className="msg-pop-row">
+              <button type="button" className="msg-pb" onClick={() => sendTest(confirm.channel, people.map(p => p.email))}>Send test</button>
+              <button type="button" className="msg-gb" onClick={() => setConfirm(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      ), document.body)}
       {asking && <OutboxAskAgain say={say} onClose={() => setAsking(false)} />}
     </div>
   );
