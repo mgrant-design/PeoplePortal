@@ -87,4 +87,15 @@ async function registrationStatus() {
 /* approved? A failed check counts as not approved, which can only make the portal send less. */
 const approved = async () => (await registrationStatus()) === 'VERIFIED';
 
-module.exports = { sendSms, smsConfigured, approved, registrationStatus, normPhone };
+/* One text as the text service holds it, by its id ("SM…"), or null when it has none by
+   that id. → { from, to, body, inbound, at } */
+async function fetchMessage(messageSid) {
+  const { sid, login } = settings();
+  if (!(sid && login) || !/^(SM|MM)[0-9a-f]{32}$/i.test(String(messageSid || ''))) return null;
+  const m = await getJson(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages/${messageSid}.json`, { Authorization: 'Basic ' + Buffer.from(login).toString('base64') });
+  if (!m || !m.sid) return null;
+  const when = Date.parse(m.date_sent || m.date_created || '');
+  return { from: normPhone(m.from), to: normPhone(m.to), body: String(m.body || ''), inbound: m.direction === 'inbound', at: new Date(Number.isFinite(when) ? when : Date.now()).toISOString() };
+}
+
+module.exports = { sendSms, smsConfigured, approved, registrationStatus, normPhone, fetchMessage };

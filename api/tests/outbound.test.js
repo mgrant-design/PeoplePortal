@@ -422,3 +422,47 @@ test('after a call back, Yes saves who answered and when, and No leaves the ques
   r = await ep.call({ method: 'POST', body: { action: 'answered', id: asked.id, answered: true } });
   assert.equal(r.status, 200); assert.equal(r.body.entry.info.answer.how, 'call'); assert.equal(r.body.entry.info.answer.byName, 'Ada A.');
 });
+
+/* ---- a text someone sends back ---- */
+const SID = 'SM' + 'a'.repeat(32);
+const replyWorld = (docs, message) => {
+  const ep = loadEndpoint('textreply', { cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/notices') && c.partitionKey === '~outbox' ? { status: 200, body: { Documents: docs } } : undefined) });
+  require(path.join(SHARED, 'sms.js')).fetchMessage = async (sid) => (sid === SID ? message : null);
+  return ep;
+};
+const sentText = { id: 'ob-t1', kind: 'outbox', toEmail: '~outbox', at: '2026-12-18T15:14:00.000Z', channel: 'text', mode: 'live', outcome: 'sent', people: [{ name: 'Eli Emp', email: 'eli@puredental.com', phone: '+16315550199' }], intended: ['Eli Emp (+16315550199)'], sentTo: ['+16315550199'], body: 'Welcome, Eli!' };
+const incoming = { from: '+16315550199', to: '+15550000000', body: 'Thanks! See you then.', inbound: true, at: '2026-12-18T15:20:00.000Z' };
+test('a text sent back is read from the text service and saved on the text it answers', withSettings({ ...TWILIO }, async () => {
+  const older = { ...sentText, id: 'ob-t0', at: '2026-12-01T15:14:00.000Z' };
+  const ep = replyWorld([older, sentText], incoming);
+  const r = await ep.call({ method: 'POST', token: '', body: { MessageSid: SID, From: '+19999999999', Body: 'not what the service holds' } });
+  assert.equal(r.status, 200); assert.match(r.body, /<Response><\/Response>/);
+  const saved = outbox(ep);
+  assert.equal(saved.length, 1); assert.equal(saved[0].id, 'ob-t1');
+  assert.deepEqual(saved[0].replies, [{ sid: SID, at: incoming.at, text: 'Thanks! See you then.', from: '+16315550199' }]);
+}));
+test('the same text reported twice is saved once, and a text from a number never texted gets its own entry', withSettings({ ...TWILIO }, async () => {
+  const had = { ...sentText, replies: [{ sid: SID, at: incoming.at, text: incoming.body, from: incoming.from }] };
+  const again = replyWorld([had], incoming);
+  await again.call({ method: 'POST', token: '', body: { MessageSid: SID } });
+  assert.equal(outbox(again).length, 0);
+  const fresh = replyWorld([], incoming);
+  await fresh.call({ method: 'POST', token: '', body: { MessageSid: SID } });
+  const doc = outbox(fresh)[0];
+  assert.equal(doc.channel, 'text'); assert.equal(doc.direction, 'inbound'); assert.equal(doc.body, ''); assert.equal(doc.replies[0].text, 'Thanks! See you then.');
+  assert.deepEqual(doc.people, [{ name: '', email: '', phone: '+16315550199' }]);
+}));
+test('a made-up report saves nothing: no id, an id the service does not hold, a text that was not to the portal', withSettings({ ...TWILIO }, async () => {
+  for (const [body, message] of [[{}, incoming], [{ MessageSid: 'SM' + 'b'.repeat(32) }, incoming], [{ MessageSid: SID }, { ...incoming, to: '+15551112222' }], [{ MessageSid: SID }, { ...incoming, inbound: false }]]) {
+    const ep = replyWorld([sentText], message);
+    const r = await ep.call({ method: 'POST', token: '', body });
+    assert.equal(r.status, 200); assert.equal(outbox(ep).length, 0);
+  }
+}));
+test('Messages shows the replies under a text', async () => {
+  const docs = [{ ...sentText, replies: [{ sid: SID, at: incoming.at, text: incoming.body, from: incoming.from }] }];
+  const ep = loadEndpoint('outbox', { identity: { email: ada.workEmail }, employees: [eli, ada], support,
+    cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/notices') && c.partitionKey === '~outbox' ? { status: 200, body: { Documents: docs } } : undefined) });
+  const r = await ep.call({ method: 'GET' });
+  assert.deepEqual(r.body.entries[0].replies, [{ at: incoming.at, text: 'Thanks! See you then.' }]);
+});

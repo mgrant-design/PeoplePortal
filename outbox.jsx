@@ -211,7 +211,12 @@ function MsgReader({ entry, myNumber, onChanged, say }) {
   } else if (entry.channel === 'email') {
     body = entry.long ? <div className="msg-none">Loading…</div> : <div className="msg-mail"><div className="msg-mail-frame"><MsgEmail html={entry.body} /></div></div>;
   } else {
-    body = <div className="msg-bubs"><div className={'msg-bub msg-side-r ' + (entry.channel === 'chat' ? 'msg-card' : 'msg-riley')}>{entry.body}</div></div>;
+    body = (
+      <div className="msg-bubs">
+        {entry.body && <div className={'msg-bub msg-side-r ' + (entry.channel === 'chat' ? 'msg-card' : 'msg-riley')}>{entry.body}</div>}
+        {(entry.replies || []).map((r, i) => <div key={i} className="msg-bub msg-them msg-side-l">{r.text}</div>)}
+      </div>
+    );
   }
 
   return (
