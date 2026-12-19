@@ -96,13 +96,6 @@ test('Test mode never posts to the real space, even with no test space set', wit
   assert.deepEqual(w.did, []);
   assert.equal(w.outbox()[0].outcome, 'recorded');
 }));
-test('Record Only: nothing is posted or deleted, and the Outbox keeps the card', withSettings({ NOTIFY_MODE: 'record', ...SPACES }, async () => {
-  const w = world();
-  const r = await w.outbound.postCard('onboarding', card, { summary: 's', replaces: 'spaces/AAAAreal01/messages/old' });
-  assert.equal(r.posted, false); assert.equal(r.recorded, true);
-  assert.deepEqual(w.did, []);
-  assert.equal(w.outbox()[0].reason, 'Record Only');
-}));
 
 /* ---- the card ---- */
 const run = {

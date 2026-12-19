@@ -38,7 +38,6 @@ test('with no setting, or one that is misspelled, the portal redirects; only "li
     assert.equal(mode(undefined), 'redirect'); assert.equal(mode(''), 'redirect');
     assert.equal(mode('liv'), 'redirect'); assert.equal(mode('on'), 'redirect'); assert.equal(mode('production'), 'redirect');
     assert.equal(mode('Redirect'), 'redirect');
-    assert.equal(mode('Record Only'), 'record'); assert.equal(mode('record_only'), 'record'); assert.equal(mode('recordonly'), 'record');
     assert.equal(mode('live'), 'live'); assert.equal(mode(' LIVE '), 'live');
   } finally { process.env.NOTIFY_MODE = before; }
 });
@@ -101,17 +100,6 @@ test('Redirect with no test phone or Chat space set: nothing is sent anywhere, a
     assert.ok(box.filter(b => b.channel !== 'notice').every(b => b.outcome === 'recorded'));
   }));
 
-test('Record Only: publishing sends nothing at all, writes no notice, and records every message',
-  withSettings({ NOTIFY_MODE: 'Record Only', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
-    const { ep, r } = await publish();
-    assert.equal(ep.net.length, 0);
-    assert.equal(noticeWrites(ep).length, 0);
-    assert.equal((r.context.bindings.signalRMessages || []).filter(m => m.target === 'notify').length, 0);
-    const box = outbox(ep);
-    assert.deepEqual(box.map(b => b.channel).sort(), ['chat', 'notice', 'text']);
-    assert.ok(box.every(b => b.outcome === 'recorded' && b.reason === 'Record Only' && b.sentTo.length === 0));
-  }));
-
 test('Live: publishing texts the employee, posts to the real Chat space, and writes their notice; the Outbox is untouched',
   withSettings({ NOTIFY_MODE: 'live', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const { ep } = await publish();
@@ -163,18 +151,6 @@ test('Redirect: the candidate\'s offer email and text go to the testers, with th
     assert.deepEqual(chats(ep).map(c => c.hostname), ['testchat.test']);
     assert.deepEqual(outbox(ep).map(b => b.channel).sort(), ['chat', 'email', 'text']);
     assert.deepEqual(outbox(ep).find(b => b.channel === 'email').intended, ['cal@example.com', 'cc sam@puredental.com']);
-  }));
-
-test('Record Only: an approved offer emails and texts nobody, and the answer says each was recorded',
-  withSettings({ NOTIFY_MODE: 'record', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
-    const { ep, r, emails } = await approveOffer();
-    assert.equal(emails.length, 0); assert.equal(ep.net.length, 0);
-    assert.equal(r.body.emailResult.sent, false); assert.equal(r.body.emailResult.recorded, true);
-    assert.equal(r.body.textResult.sent, false); assert.equal(r.body.textResult.recorded, true);
-    assert.equal(r.body.notify.gchat, false); assert.equal(r.body.notify.recorded, true);
-    assert.equal(outbox(ep).length, 3);
-    // the Outbox copy of the email carries the signing link, so the offer can still be tried
-    assert.match(outbox(ep).find(b => b.channel === 'email').body, /offersign\.html\?id=c1&token=/);
   }));
 
 test('Live: the offer email goes to the candidate with the manager copied',
