@@ -75,14 +75,13 @@ test('Live: with no Onboarding space set, nothing is posted and the error label 
 }));
 
 /* ---- Test mode ---- */
-test('Test mode: the card goes to the test space with a TEST line on top, and the Outbox lists it', withSettings({ NOTIFY_MODE: 'redirect', ...SPACES }, async () => {
+test('Test mode: the card goes to the test space as written, and the Outbox lists it', withSettings({ NOTIFY_MODE: 'redirect', ...SPACES }, async () => {
   const w = world();
   const r = await w.outbound.postCard('onboarding', card, { why: 'onboarding', summary: 'Jordan Alvarez · 4 of 5 Done', replaces: 'spaces/AAAAtest01/messages/old' });
   assert.deepEqual(r, { posted: true, message: 'spaces/AAAAtest01/messages/m1', redirected: true });
   assert.equal(w.did[0].post, 'spaces/AAAAtest01');
   const sections = w.did[0].message.cardsV2[0].card.sections;
-  assert.equal(sections[0].widgets[0].textParagraph.text, '<b>TEST</b> · meant for the Onboarding space');
-  assert.equal(sections.length, 2);
+  assert.equal(sections.length, 1);
   assert.equal(card.cardsV2[0].card.sections.length, 1);   // the card it was given is left as it was
   assert.deepEqual(w.did[1], { delete: 'spaces/AAAAtest01/messages/old' });
   const box = w.outbox();

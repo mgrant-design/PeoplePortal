@@ -1,7 +1,7 @@
 /* api/_shared/notices.js — the one writer of portal notices: saves to the notices
    container (partitioned by recipient) and pushes it live to that one person.
    Where a notice lands is decided by the checkpoint in outbound.js: the real person when
-   the portal is Live; otherwise the testers' inboxes, labelled, or the Outbox alone. */
+   the portal is Live; otherwise the testers' inboxes, or the Outbox alone. */
 
 const { cosmos, collPath } = require('./cosmos');
 const outbound = require('./outbound');
