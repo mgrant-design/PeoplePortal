@@ -139,12 +139,12 @@ function parseScheduleExport(text) {
     const br = iMeal >= 0 ? breakToMins(r[iMeal]) : 0;
     const note = iNote >= 0 ? String(r[iNote] || '').trim().slice(0, 280) : '';
     const weekKey = weekKeyOf(date);
-    const push = (shift) => {
+    const mk = (shift) => {
       if (br > 0) shift.breakMins = br;
       if (note) shift.note = note;
-      weeks.add(weekKey); offices.add(office);
-      shifts.push({ office, weekKey, shift, area: iArea >= 0 ? String(r[iArea] || '').trim() : '', status: iStatus >= 0 ? String(r[iStatus] || '').trim() : '' });
+      return { office, weekKey, shift, area: iArea >= 0 ? String(r[iArea] || '').trim() : '', status: iStatus >= 0 ? String(r[iStatus] || '').trim() : '' };
     };
+    const push = (shift) => { const en = mk(shift); weeks.add(weekKey); offices.add(office); shifts.push(en); };
 
     /* 1. not a person — an unfilled shift. Import it as one instead of reporting it as a
           missing employee, which is what it was being called. */
@@ -165,7 +165,8 @@ function parseScheduleExport(text) {
     /* 3. genuinely not on the roster — one entry per person, with their shift count, so
           the panel is a worklist rather than a wall of repeats */
     const key = normName(person) || person;
-    const cur = missing.get(key) || { person: person.trim(), email, office, lines: [], shifts: 0 };
+    const cur = missing.get(key) || { key, person: person.trim(), email, office, lines: [], shifts: 0, items: [] };
+    cur.items.push(mk({ id: newShiftId(), empId: '', date, start, end }));
     cur.shifts++; if (cur.lines.length < 5) cur.lines.push(line);
     if (!cur.email && email) cur.email = email;
     missing.set(key, cur);
@@ -193,6 +194,26 @@ function downloadMissingCSV(missing, fileName) {
 }
 
 /* ---- the import screen: pick a file, review what resolved, then load ---- */
+/* "Maria Lopes" or "Lopes, Maria" -> first / last, for fixing a roster name from the file */
+function splitFileName(n) {
+  const t = String(n || '').trim();
+  if (t.includes(',')) { const [l, f] = t.split(','); return { first: f.trim(), last: l.trim() }; }
+  const p = t.split(/\s+/); return { first: p.slice(0, -1).join(' ') || t, last: p.length > 1 ? p[p.length - 1] : '' };
+}
+function siLev(a, b) {
+  const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+  return prev[n];
+}
+/* roster people ordered by how close their name is to the file's spelling */
+function closestPeople(person) {
+  const staff = (typeof EMPLOYEES !== 'undefined' ? EMPLOYEES : []).filter(e => e.status !== 'Terminated');
+  const k = normName(person);
+  return staff.map(e => ({ e, d: Math.min(...[normName(e.name), ...nameKeys(e)].filter(Boolean).map(x => siLev(k, x) / Math.max(k.length, x.length, 1))) }))
+    .sort((a, b) => a.d - b.d);
+}
+
 function ScheduleImportModal({ offices, flash, onDone, onClose }) {
   const [parsed, setParsed] = useState(null);
   const [fileName, setFileName] = useState('');
@@ -201,10 +222,14 @@ function ScheduleImportModal({ offices, flash, onDone, onClose }) {
   const [result, setResult] = useState(null);
   const [addFor, setAddFor] = useState(null);   // a missing person being added to the roster
   const [added, setAdded] = useState([]);      // names added during this visit
+  const [links, setLinks] = useState({});       // missing key -> { empId, fix: 'keep' | 'rename' } chosen by the user
+  const linkedItems = parsed && parsed.missing ? parsed.missing.filter(m => links[m.key] && links[m.key].empId) : [];
+  const total = parsed && parsed.shifts ? parsed.shifts.length + linkedItems.reduce((n, m) => n + m.items.length, 0) : 0;
+  const setLink = (key, patch) => setLinks(cur => ({ ...cur, [key]: { ...(cur[key] || {}), ...patch } }));
 
   const onFile = (file) => {
     if (!file) return;
-    setFileName(file.name); setParsed(null); setResult(null);
+    setFileName(file.name); setParsed(null); setResult(null); setLinks({});
     const fr = new FileReader();
     fr.onload = () => { const p = parseScheduleExport(String(fr.result || '')); setParsed(p); if (p.error) flash(p.error, false); };
     fr.onerror = () => flash('Couldn\'t read that file.', false);
@@ -212,10 +237,20 @@ function ScheduleImportModal({ offices, flash, onDone, onClose }) {
   };
 
   const run = async () => {
-    if (!parsed || !parsed.shifts || !parsed.shifts.length) return;
+    if (!parsed || !parsed.shifts || !total) return;
     setBusy(true);
     try {
-      const res = await schedImport({ mode, fileName, shifts: parsed.shifts.map(s => ({ office: s.office, weekKey: s.weekKey, shift: s.shift })), unresolved: parsed.unresolved });
+      /* matched people whose roster spelling should follow the file */
+      for (const m of linkedItems) {
+        const l = links[m.key];
+        if (l.fix === 'rename' && typeof saveEmpRecord === 'function') {
+          const nm = splitFileName(m.person);
+          try { await saveEmpRecord({ action: 'update', id: l.empId, patch: nm }); } catch (e) { flash('Couldn\'t rename ' + m.person + ': ' + e.message, false, 6000); }
+        }
+      }
+      const extra = linkedItems.flatMap(m => m.items.map(it => ({ ...it, shift: { ...it.shift, empId: links[m.key].empId } })));
+      const allShifts = [...parsed.shifts, ...extra];
+      const res = await schedImport({ mode, fileName, shifts: allShifts.map(s => ({ office: s.office, weekKey: s.weekKey, shift: s.shift })), unresolved: parsed.unresolved });
       setResult(res);
       flash(`Imported ${res.written || 0} shift${res.written === 1 ? '' : 's'} into ${(res.weeks || []).length} week document${(res.weeks || []).length === 1 ? '' : 's'}.`);
     } catch (e) { flash('Import failed: ' + e.message, false, 8000); }
@@ -266,7 +301,7 @@ function ScheduleImportModal({ offices, flash, onDone, onClose }) {
                     <Icon name="users" style={{ width: 14, height: 14 }} /> {parsed.missing.length} {parsed.missing.length === 1 ? 'person isn’t' : 'people aren’t'} on the roster
                   </b>
                   <div style={{ fontSize: 11.5, color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.5 }}>
-                    Their shifts are the only ones being left out — everything else imports. Add someone and their shifts come in next time you import.
+                    Unless you match them, their shifts are left out — everything else imports. Match someone to an existing employee (for a different or misspelled name), or add them to the roster and import again.
                   </div>
                   <div style={{ maxHeight: 190, overflowY: 'auto', marginTop: 9, display: 'flex', flexDirection: 'column', gap: 5 }}>
                     {parsed.missing.map((m, i) => (
@@ -279,7 +314,20 @@ function ScheduleImportModal({ offices, flash, onDone, onClose }) {
                         </span>
                         {added.includes(m.person)
                           ? <span className="badge badge-ok" style={{ fontSize: 10.5 }}><Icon name="check" /> added</span>
-                          : <button className="btn btn-quiet" style={{ padding: '4px 10px', fontSize: 11.5, fontWeight: 700 }} onClick={() => setAddFor(m)}>Add to roster</button>}
+                          : <>
+                              <select value={(links[m.key] || {}).empId || ''} onChange={e => setLink(m.key, { empId: e.target.value, fix: 'keep' })} style={{ maxWidth: 210, fontSize: 11.5, padding: '4px 6px', border: '1px solid var(--line)', borderRadius: 'var(--r-sm)', background: 'var(--surface)', color: 'var(--ink)' }}>
+                                <option value="">Match to someone on the roster…</option>
+                                {(() => { const c = closestPeople(m.person); const opt = x => <option key={x.e.id} value={x.e.id}>{x.e.name}{x.e.location ? ' — ' + x.e.location : ''}</option>;
+                                  return <><optgroup label="Closest names">{c.slice(0, 4).map(opt)}</optgroup><optgroup label="Everyone">{[...c].sort((a, b) => (a.e.name || '').localeCompare(b.e.name || '')).map(opt)}</optgroup></>; })()}
+                              </select>
+                              <button className="btn btn-quiet" style={{ padding: '4px 10px', fontSize: 11.5, fontWeight: 700 }} onClick={() => setAddFor(m)}>Add to roster</button>
+                            </>}
+                        {(links[m.key] || {}).empId && (() => { const emp = (typeof EMPLOYEES !== 'undefined' ? EMPLOYEES : []).find(x => x.id === links[m.key].empId); const same = emp && normName(emp.name) === normName(m.person); return emp && !same ? (
+                          <div style={{ flexBasis: '100%', fontSize: 11.5, background: 'var(--accent-softer)', borderRadius: 'var(--r-sm)', padding: '7px 9px' }}>
+                            The file says <b>{m.person}</b>; the roster has <b>{emp.name}</b>. Should the roster name change?
+                            <label style={{ display: 'block', marginTop: 4, cursor: 'pointer' }}><input type="radio" checked={links[m.key].fix !== 'rename'} onChange={() => setLink(m.key, { fix: 'keep' })} /> Keep “{emp.name}” (just match the shifts)</label>
+                            <label style={{ display: 'block', cursor: 'pointer' }}><input type="radio" checked={links[m.key].fix === 'rename'} onChange={() => setLink(m.key, { fix: 'rename' })} /> Change the roster to “{m.person}” (fixes a misspelling or new name)</label>
+                          </div>) : null; })()}
                       </div>
                     ))}
                   </div>
@@ -337,7 +385,7 @@ function ScheduleImportModal({ offices, flash, onDone, onClose }) {
           {result ? <button onClick={onDone} className="btn btn-primary"><Icon name="check" /> Done</button> : (
             <>
               <button onClick={onClose} className="btn btn-ghost">Cancel</button>
-              <button disabled={!ok || busy || !parsed.shifts.length} onClick={run} className="btn btn-primary"><Icon name="upload" /> {busy ? 'Importing…' : `Import ${ok ? parsed.shifts.length : ''} shifts`}</button>
+              <button disabled={!ok || busy || !total} onClick={run} className="btn btn-primary"><Icon name="upload" /> {busy ? 'Importing…' : `Import ${ok ? total : ''} shifts`}</button>
             </>
           )}
         </div>
