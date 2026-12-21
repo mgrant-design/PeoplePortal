@@ -1013,9 +1013,9 @@ function Scheduler({ me, access, onBack }) {
                 <React.Fragment key={gk}>
                   {group.dept && (
                     <div data-grp-dept={group.dept} onClick={() => setCollapsed(c => ({ ...c, [gk]: !closed }))} style={{ display: 'grid', gridTemplateColumns: colTemplate, background: `color-mix(in oklab, oklch(0.65 0.1 ${deptHue(group.dept)}) 10%, var(--surface))`, borderBottom: '1px solid var(--line)', cursor: 'pointer', userSelect: 'none' }} title={closed ? 'Expand' : 'Collapse'}>
-                      <div style={{ padding: '6px 14px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.06em', color: `color-mix(in oklab, oklch(0.5 0.13 ${deptHue(group.dept)}) 65%, var(--ink))`, display: 'flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap', minWidth: 0 }}>
-                        <Icon name="chevron" style={{ width: 11, height: 11, flex: 'none', transform: closed ? 'none' : 'rotate(90deg)', transition: 'transform .12s' }} />
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{group.dept} — {group.office}{closed ? ` (${group.people.length})` : ''}</span>
+                      <div style={{ padding: '6px 14px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.06em', color: `color-mix(in oklab, oklch(0.5 0.13 ${deptHue(group.dept)}) 65%, var(--ink))`, display: 'flex', alignItems: 'flex-start', gap: 7, minWidth: 0 }}>
+                        <Icon name="chevron" style={{ width: 11, height: 11, flex: 'none', marginTop: 2, transform: closed ? 'none' : 'rotate(90deg)', transition: 'transform .12s' }} />
+                        <span style={{ minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.3 }}>{group.dept}<span style={{ display: 'block', fontWeight: 600, letterSpacing: '.02em', opacity: 0.85 }}>{group.office}{closed ? ` (${group.people.length})` : ''}</span></span>
                       </div>
                       {viewDays.map(d => {
                         const ids = new Set(group.people.map(p => p.id));
