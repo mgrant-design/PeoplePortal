@@ -133,7 +133,8 @@ function DirectoryEditor({ me, access }) {
     setMsg(`Set ${DE_FIELDS.find(f => f.k === bulkField).label.toLowerCase()} to “${bulkValue || 'blank'}” on ${pickedIds.length} ${pickedIds.length === 1 ? 'person' : 'people'}. Not saved yet.`);
   };
 
-  const needsSig = dirtyIds.some(id => { const st = edits[id] && edits[id].status; const emp = all.find(e => e.id === id); return st && emp && st !== emp.status && (DE_SIGNED.includes(st) || DE_SIGNED.includes(emp.status)); });
+  const createSig = creates.some(c => DE_SIGNED.includes(c.employee.status));
+  const needsSig = createSig || dirtyIds.some(id => { const st = edits[id] && edits[id].status; const emp = all.find(e => e.id === id); return st && emp && st !== emp.status && (DE_SIGNED.includes(st) || DE_SIGNED.includes(emp.status)); });
   const myName = (me && `${me.first || ''} ${me.last || ''}`.trim()) || '';
   const sigOk = !!sigText.trim() && (!myName || deFold(sigText) === deFold(myName));
   const startSave = () => { if (saving || !dirtyCount) return; if (needsSig) { setSigAsk(true); return; } save(); };
@@ -144,7 +145,8 @@ function DirectoryEditor({ me, access }) {
     let ok = 0; const bad = {}, cbad = {};
     for (const c of creates) {
       try {
-        const saved = await saveEmpRecord({ action: 'create', employee: c.employee });
+        const cSigned = DE_SIGNED.includes(c.employee.status);
+        const saved = await saveEmpRecord({ action: 'create', employee: c.employee, ...(cSigned && signature ? { signature } : {}) });
         applyEmpToRoster(deriveEmp(saved));
         ok++;
         setCreates(cur => cur.filter(x => x.tmp !== c.tmp));
@@ -375,7 +377,11 @@ const DI_GUESS = {
   dept: h => /(department|dept)/.test(h),
   title: h => /(job ?title|title|position)/.test(h),
   office: h => /(office|location|site|clinic)/.test(h),
-  employment: h => /(employment|emp\.? ?type|ft ?\/? ?pt|full[- ]?time|part[- ]?time)/.test(h),
+  status: h => /^(employee ?)?(status|emp(loyee)? status)$/.test(h) || /(^|\s)status$/.test(h),
+  termDate: h => /(term(ination)?|separation|last day|end) ?(date|day)?/.test(h) && /(date|day)/.test(h),
+  termReason: h => /(term(ination)?|separation|leaving|exit) ?(reason|cause|type)/.test(h) || /reason (for )?(leaving|term)/.test(h),
+  leaveType: h => /(leave ?type|type of leave|leave reason)/.test(h),
+  employment: h => /(employment|emp\.? ?type|ft ?\/? ?pt|full[- ]?time|part[- ]?time)/.test(h) && !/status/.test(h),
 };
 /* the things an import can fill in: which column role, which roster field, what to call it */
 const IMPORT_FIELDS = [
@@ -386,6 +392,10 @@ const IMPORT_FIELDS = [
   { role: 'title', k: 'jobTitle', label: 'Job title', use: 'Job titles' },
   { role: 'office', k: 'location', label: 'Office', use: 'Offices' },
   { role: 'employment', k: 'employmentType', label: 'Employment', use: 'Employment (FT / PT)' },
+  { role: 'status', k: 'status', label: 'Status', use: 'Status' },
+  { role: 'leaveType', k: 'leaveType', label: 'Leave type', use: 'Leave types' },
+  { role: 'termDate', k: 'termDate', label: 'Term date', use: 'Term dates' },
+  { role: 'termReason', k: 'termReason', label: 'Term reason', use: 'Term reasons' },
 ];
 /* one value from the file → { value, note } to use, or { error } when it can't be read */
 function normImport(role, raw, lists) {
@@ -393,6 +403,24 @@ function normImport(role, raw, lists) {
   if (role === 'start') { const d = deDate(t); return d ? { value: d } : { error: 1 }; }
   if (role === 'phone') { const p = cleanPhone(t); return p ? { value: p } : { error: 1 }; }
   if (role === 'nickname') return { value: t.slice(0, 60) };
+  if (role === 'termDate') { const d = deDate(t); return d ? { value: d } : { error: 1 }; }
+  if (role === 'termReason') return { value: t.slice(0, 120) };
+  if (role === 'status') {
+    const f = t.toLowerCase().replace(/[^a-z]/g, '');
+    if (/^(act|current|employed)/.test(f)) return { value: 'Active' };
+    if (/^(term|resign|separat|fired|discharg|quit|former|inactive|left)/.test(f)) return { value: 'Terminated' };
+    if (/^susp/.test(f)) return { value: 'Suspended' };
+    if (/(leave|loa|matern|fmla|disab|workerscomp)/.test(f)) return { value: 'On Leave' };
+    return { error: 1 };
+  }
+  if (role === 'leaveType') {
+    const f = t.toLowerCase().replace(/[^a-z]/g, '');
+    if (/(matern|parental|pregnan)/.test(f)) return { value: 'Maternity' };
+    if (/fmla/.test(f)) return { value: 'FMLA' };
+    if (/(disab|std|ltd)/.test(f)) return { value: 'Disability' };
+    if (/(workers|wc|comp)/.test(f)) return { value: 'Workers Comp' };
+    return { error: 1 };
+  }
   if (role === 'employment') {
     const f = t.toLowerCase().replace(/[^a-z]/g, '');
     if (/^(perdiem|prn|pd|asneeded)/.test(f)) return { value: 'Per diem' };
@@ -471,9 +499,14 @@ function DirImport({ all, lists, onClose, onApply }) {
       const r = normImport(f.role, raw, lists);
       if (r.error) { skipped.push({ who: emp.name, what: f.label.toLowerCase(), raw }); return; }
       const cur = emp[f.k] || '';
-      if (r.value !== cur && (overwrite || !cur)) out.push({ id: emp.id, who: emp.name, k: f.k, label: f.label, from: cur, value: r.value, note: r.note });
+      /* everyone starts as Active, so in Merge a status change from Active still counts as filling a blank */
+      const fillable = overwrite || !cur || (f.k === 'status' && cur === 'Active');
+      if (r.value !== cur && fillable) out.push({ id: emp.id, who: emp.name, k: f.k, label: f.label, from: cur, value: r.value, note: r.note });
     });
-    return out;
+    /* a leave type only makes sense for someone who ends up On Leave */
+    const st = out.find(x => x.k === 'status');
+    const finalStatus = st ? st.value : emp.status;
+    return out.filter(x => x.k !== 'leaveType' || finalStatus === 'On Leave');
   };
 
   const result = useMemo(() => {
@@ -575,7 +608,7 @@ function DirImport({ all, lists, onClose, onApply }) {
           <div style={{ marginTop: 16 }}>
             <div style={{ fontSize: 13, color: 'var(--ink-3)', marginBottom: 8 }}>{file} — {result.rows} rows. Check that each column was matched to the right thing:</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10, marginBottom: 12 }}>
-              {pick('email', 'Email')}{pick('name', 'Full name')}{pick('first', 'First name')}{pick('last', 'Last name')}{pick('nickname', 'Nickname')}{pick('start', 'Start date')}{pick('phone', 'Cell phone')}{pick('dept', 'Department')}{pick('title', 'Job title')}{pick('office', 'Office')}{pick('employment', 'Employment (FT / PT)')}
+              {pick('email', 'Email')}{pick('name', 'Full name')}{pick('first', 'First name')}{pick('last', 'Last name')}{pick('nickname', 'Nickname')}{pick('start', 'Start date')}{pick('phone', 'Cell phone')}{pick('dept', 'Department')}{pick('title', 'Job title')}{pick('office', 'Office')}{pick('employment', 'Employment (FT / PT)')}{pick('status', 'Status')}{pick('leaveType', 'Leave type')}{pick('termDate', 'Term date')}{pick('termReason', 'Term reason')}
             </div>
             <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13, marginBottom: 12 }}>
               {IMPORT_FIELDS.map(f => <label key={f.role}><input type="checkbox" checked={!!use[f.role]} onChange={e => setUse(u => ({ ...u, [f.role]: e.target.checked }))} /> {f.use}</label>)}
