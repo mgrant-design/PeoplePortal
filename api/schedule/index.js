@@ -257,6 +257,22 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     return send(200, { ok: true, schedule: saved, notify, notified: scheduled.length, mode: onlyUpdates ? 'updates' : 'all' });
   }
 
+  /* ---- markPublished: weeks that have already started become published, with nobody told.
+          For schedules imported from before the portal, which would otherwise sit as drafts. ---- */
+  if (action === 'markPublished') {
+    if (access.isSupervisor && !access.isAdmin && !access.isManager) return send(403, { error: 'Managers and above only' });
+    const today = new Date().toISOString().slice(0, 10);
+    const docs = (await listAll(SCHEDULES)).filter(d => !d.template && /^\d{4}-\d{2}-\d{2}$/.test(d.weekKey || '') && d.weekKey <= today && lvl(d.office) === 'edit' && (!d.published || (d.shifts || []).some(s => !s.pub)));
+    let changed = 0, shiftsMarked = 0;
+    for (const d of docs) {
+      const raw = await getWeekRaw(d.office, d.weekKey);
+      if (!raw) continue;
+      const doc = strip(raw), ss = (doc.shifts || []).map(s => ({ ...s, pub: true }));
+      if (await putWeek({ ...doc, shifts: ss, published: true, pubEmpIds: [...new Set(ss.filter(s => s.empId).map(s => s.empId))], pubShifts: weeks.toldShifts(ss), publishedBy: doc.publishedBy || identity.email, publishedAt: doc.publishedAt || new Date().toISOString() }, raw._etag)) { changed++; shiftsMarked += ss.length; broadcast(context, 'schedule-changed', { office: d.office, weekKey: d.weekKey }); }
+    }
+    return send(200, { ok: true, weeks: changed, shifts: shiftsMarked });
+  }
+
   /* ---- retract: the owner takes back a shift they offered (an offer needs the manager's
           approval to start — api/approvals swapOffer — but taking it back doesn't) ---- */
   if (action === 'retract') {

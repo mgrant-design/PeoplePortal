@@ -890,6 +890,7 @@ function Scheduler({ me, access, onBack }) {
               ['Regular hours…', 'Set someone’s standing weekly hours and overtime threshold', () => { setMenu(null); setRegOpen(true); }],
               ...(canOrg ? [['Week starts on…', 'Which weekday a schedule week begins — currently ' + (WEEK_STARTS.find(([k]) => k === weekStart()) || [,'Monday'])[1], () => { setMenu(null); setWkAsk(true); }]] : []),
               ['Import a schedule CSV…', 'Load a roster CSV export into this week’s schedule', () => { setMenu(null); setImpOpen(true); }],
+              ['Mark past weeks as published…', 'Every week that has started becomes published (green). Nobody is notified', async () => { setMenu(null); if (!window.confirm('Mark every week that has already started as published? Nobody will be notified.')) return; try { const r = await pdApi('/api/schedule', { method: 'POST', body: { action: 'markPublished' } }); flash(`Marked ${r.weeks} week${r.weeks === 1 ? '' : 's'} (${r.shifts} shifts) as published.`); load(true); } catch (e) { flash('Could not mark them: ' + e.message, false, 6000); } }],
               ['Delete all shifts', 'Removes every displayed shift — irreversible', () => { if (window.confirm(deleteAllConfirmMsg)) bulk('delete'); }, true],
             ]} />}
           </div>

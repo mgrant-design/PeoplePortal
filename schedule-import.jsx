@@ -219,6 +219,7 @@ function ScheduleImportModal({ offices, flash, onDone, onClose }) {
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState('merge'); // merge | replace
+  const [markPub, setMarkPub] = useState(true);   // weeks already started count as published
   const [result, setResult] = useState(null);
   const [addFor, setAddFor] = useState(null);   // a missing person being added to the roster
   const [added, setAdded] = useState([]);      // names added during this visit
@@ -250,7 +251,7 @@ function ScheduleImportModal({ offices, flash, onDone, onClose }) {
       }
       const extra = linkedItems.flatMap(m => m.items.map(it => ({ ...it, shift: { ...it.shift, empId: links[m.key].empId } })));
       const allShifts = [...parsed.shifts, ...extra];
-      const res = await schedImport({ mode, fileName, shifts: allShifts.map(s => ({ office: s.office, weekKey: s.weekKey, shift: s.shift })), unresolved: parsed.unresolved });
+      const res = await schedImport({ mode, markPublished: markPub, fileName, shifts: allShifts.map(s => ({ office: s.office, weekKey: s.weekKey, shift: s.shift })), unresolved: parsed.unresolved });
       setResult(res);
       flash(`Imported ${res.written || 0} shift${res.written === 1 ? '' : 's'} into ${(res.weeks || []).length} week document${(res.weeks || []).length === 1 ? '' : 's'}.`);
     } catch (e) { flash('Import failed: ' + e.message, false, 8000); }
@@ -287,6 +288,10 @@ function ScheduleImportModal({ offices, flash, onDone, onClose }) {
                     <div style={{ fontSize: 11, color: 'var(--ink-3)', fontWeight: 600 }}>{l}</div>
                   </div>
                 ))}
+                <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', padding: '7px 10px' }}>
+                  <input type="checkbox" checked={markPub} onChange={e => setMarkPub(e.target.checked)} style={{ marginTop: 2 }} />
+                  <span><b style={{ fontSize: 13 }}>Mark weeks that have already started as published</b><span style={{ display: 'block', fontSize: 11.5, color: 'var(--ink-3)' }}>They show green and nobody is notified. Future weeks stay drafts until you publish them.</span></span>
+                </label>
               </div>
               <div style={{ fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.55 }}>
                 Offices: <b>{parsed.offices.join(', ') || '—'}</b><br />

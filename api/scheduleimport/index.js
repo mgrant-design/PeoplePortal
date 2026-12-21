@@ -88,11 +88,13 @@ module.exports = handler(['POST'], async ({ req, body }) => {
       const seen = new Set(prior.map(sig));
       const add = replace ? g.shifts : g.shifts.filter(s => !seen.has(sig(s)));
       const shifts = replace ? g.shifts : prior.concat(add);
-      const doc = {
+      const mark = input.markPublished === true && g.weekKey <= new Date().toISOString().slice(0, 10);   // a week that has started: published, nobody told
+      const doc0 = {
         ...(existing || { id, office: g.office, weekKey: g.weekKey, published: false, publishedBy: null, publishedAt: null }),
         id, office: g.office, weekKey: g.weekKey, shifts,
         importedFrom: 'csv', importedAt: new Date().toISOString(),
       };
+      const doc = !mark ? doc0 : (() => { const ss = shifts.map(s => ({ ...s, pub: true })); return { ...doc0, shifts: ss, published: true, pubEmpIds: [...new Set(ss.filter(s => s.empId).map(s => s.empId))], pubShifts: weekStore.toldShifts(ss), publishedBy: doc0.publishedBy || identity.email, publishedAt: doc0.publishedAt || new Date().toISOString() }; })();
       const saved = await weekStore.putWeek(doc, raw && raw._etag, identity.email);
       if (!saved) {
         const stopped = `The ${g.office} week of ${g.weekKey} changed while the import ran.`;
