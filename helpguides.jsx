@@ -6,7 +6,7 @@
 const HELP_GUIDES = [
   { id: 'scheduling', label: 'Scheduling', icon: 'calendar', pages: ['scheduler', 'schedule'],
     summary: 'Your own schedule, swaps and time off, and building, importing and publishing schedules as a manager.',
-    updated: '2026-12-22',
+    updated: '2026-12-21',
     video: { src: '/media/scheduling-training.mp4', title: 'Scheduling training video (about 3½ minutes)' },
     sections: [
       { title: 'Your own schedule (the Schedule tab)', blocks: [
@@ -28,7 +28,7 @@ const HELP_GUIDES = [
           ['Arrows and calendar', 'Move forward and back, or jump to a date.'],
           ['Office and role filters', 'Narrow the grid to one office or one role.'],
           ['Search', 'Find a person by name.'],
-          ['Group by', 'Group rows by department or by team member.'],
+          ['View', 'By area (the default) shows one block per department and office, with each shift tile carrying the person’s name. By department and By team member list the names down the left side instead.'],
           ['Sort', 'Sort the side list by hours worked to spot overtime.']]],
         ['warn', '**Editing and publishing apply to one week.** When two weeks or a month is on screen, the week you are editing is underlined in blue. Click a day in another week to switch to editing that week.'],
       ] },

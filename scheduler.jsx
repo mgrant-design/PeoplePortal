@@ -113,7 +113,8 @@ function Scheduler({ me, access, onBack }) {
   useEffect(() => { if (officesSeen.current !== OFFICES.join('|')) { officesSeen.current = OFFICES.join('|'); setOffices(OFFICES); } }, [OFFICES.join('|')]);
   const [weekKey, setWeekKey] = useState(() => { const v = PD_DRAFTS.getView(); return (v && v.weekKey) || thisWeekKey(); });
   useEffect(() => { PD_DRAFTS.setView({ weekKey, offices }); }, [weekKey, offices.join('|')]);
-  const [view, setView] = useState('dept');
+  const [view, setView] = useState('area');   // by area (department and office, names on the tiles) is the main view
+  const area = view === 'area';
   /* how much of the calendar the grid shows: a week, two weeks (the default) or a month.
      Editing and publishing still work one week at a time — the week highlighted in the header. */
   const [span, setSpanState] = useState(() => { try { const v = localStorage.getItem('pd_sched_span'); return v === 'w' || v === '2w' || v === 'm' ? v : '2w'; } catch (e) { return '2w'; } });
@@ -628,7 +629,7 @@ function Scheduler({ me, access, onBack }) {
   const boFor = (pid, date) => timeOff.some(t => t.empId === pid && t.dates.includes(date));
   const published = offices.every(o => docs[o] && docs[o].published);
   const anySaved = offices.some(o => docs[o] && (docs[o].shifts || []).length);
-  const colTemplate = `${nameW}px repeat(${viewDays.length}, minmax(${dayMin}px, 1fr))`;
+  const colTemplate = area ? `repeat(${viewDays.length}, minmax(${dayMin}px, 1fr))` : `${nameW}px repeat(${viewDays.length}, minmax(${dayMin}px, 1fr))`;
   const jump = (date, close) => {
     setWeekKey(weekKeyOf(date));
     flash('Opened the week of ' + weekLabel(weekKeyOf(date)) + ' for editing. Click again to add or change a shift.');
@@ -907,7 +908,7 @@ function Scheduler({ me, access, onBack }) {
         {!narrow && <SchedSpanSwitch span={span} setSpan={setSpan} />}
         <SchedViewSwitch view={view} setView={setView} />
         <SchedRoleSelect dept={dept} setDept={setDept} DEPTS={DEPTS} />
-        {view === 'dept' && groupKeys.length > 1 && (
+        {view !== 'person' && groupKeys.length > 1 && (
           <button onClick={allClosed ? expandAll : collapseAll} title={allClosed ? 'Open every role' : 'Fold every role — then open the one you are working on'}
             style={{ border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink-2)', borderRadius: 'var(--r-pill)', padding: '6px 12px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}>
             <Icon name="chevron" style={{ width: 12, height: 12, transform: allClosed ? 'rotate(90deg)' : 'rotate(-90deg)' }} /> {allClosed ? 'Expand all' : 'Collapse all'}
@@ -924,7 +925,7 @@ function Scheduler({ me, access, onBack }) {
           {/* Roles first: the week is built one role at a time, so this is the index into
               the grid rather than a filter — clicking opens that role everywhere and folds
               the rest. Sticky so it stays reachable while the grid scrolls past it. */}
-          {view === 'dept' && roleNav.length > 1 && (
+          {view !== 'person' && roleNav.length > 1 && (
             <div style={{ borderBottom: '1px solid var(--line)' }}>
               <div style={{ padding: '9px 12px 6px', fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.06em', color: 'var(--ink-3)' }}>Roles</div>
               {roleNav.map(r => {
@@ -966,11 +967,11 @@ function Scheduler({ me, access, onBack }) {
             so the overflowX:auto scroller below actually scrolls instead of pushing the page */}
         <div className="card" style={{ padding: 0, minWidth: 0 }}>
           <div style={{ overflowX: 'auto' }}>
-            <div style={{ minWidth: nameW + viewDays.length * dayMin }}>
+            <div style={{ minWidth: (area ? 0 : nameW) + viewDays.length * dayMin }}>
               <div style={{ display: 'grid', gridTemplateColumns: colTemplate, borderBottom: '1px solid var(--line)', background: 'var(--surface-2)' }}>
-                <div style={{ padding: '10px 14px', fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '.04em', display: 'flex', alignItems: 'center', gap: 7 }}>
+                {!area && <div style={{ padding: '10px 14px', fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '.04em', display: 'flex', alignItems: 'center', gap: 7 }}>
                   <Icon name="users" style={{ width: 15, height: 15 }} /> {multi ? offices.length + ' offices' : offices[0]}
-                </div>
+                </div>}
                 {viewDays.map(d => {
                   const mine = !isOutside(d.date), startsWeek = weekKeyOf(d.date) === d.date, isToday = d.date === isoDate(new Date());
                   return (
@@ -983,13 +984,13 @@ function Scheduler({ me, access, onBack }) {
 
               {openLane.length > 0 && (
                 <div style={{ display: 'grid', gridTemplateColumns: colTemplate, borderBottom: '1px solid var(--line)', background: 'color-mix(in oklab, var(--warn) 7%, var(--surface))' }}>
-                  <div style={{ padding: '8px 13px', display: 'flex', alignItems: 'center', gap: 8, borderRight: '1px solid var(--line)', minWidth: 0 }}>
+                  {!area && <div style={{ padding: '8px 13px', display: 'flex', alignItems: 'center', gap: 8, borderRight: '1px solid var(--line)', minWidth: 0 }}>
                     <div style={{ width: 26, height: 26, borderRadius: 'var(--r-sm)', flex: 'none', display: 'grid', placeItems: 'center', background: 'var(--warn-soft)', color: 'oklch(0.45 0.12 60)' }}><Icon name="bell" style={{ width: 14, height: 14 }} /></div>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontWeight: 700, fontSize: 12.5 }}>Unassigned</div>
                       <div style={{ fontSize: 10.5, color: 'var(--ink-3)' }}>{openLane.length} unassigned</div>
                     </div>
-                  </div>
+                  </div>}
                   {viewDays.map(d => (
                     <div key={d.date} className="sched-cell" onClick={() => { if (isOutside(d.date)) return jump(d.date); setModal({ office: offices[0], empId: null, date: d.date, shift: null, open: true }); }}
                       {...dropGuard('', d.date, offices[0])}
@@ -1009,6 +1010,49 @@ function Scheduler({ me, access, onBack }) {
               {rows.map(group => {
                 const gk = group.office + '|' + group.dept;
                 const closed = !!collapsed[gk];
+                if (area) {
+                  const ids = new Set(group.people.map(p => p.id));
+                  const nameOf = Object.fromEntries(group.people.map(p => [p.id, p.name]));
+                  const hue = deptHue(group.dept);
+                  const inGroup = viewShifts.filter(s => s.empId && ids.has(s.empId) && s._office === group.office);
+                  return (
+                  <React.Fragment key={gk}>
+                    <div data-grp-dept={group.dept} onClick={() => setCollapsed(c => ({ ...c, [gk]: !closed }))} title={closed ? 'Expand' : 'Collapse'}
+                      style={{ padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 9, cursor: 'pointer', userSelect: 'none', background: `color-mix(in oklab, oklch(0.65 0.1 ${hue}) 10%, var(--surface))`, borderBottom: '1px solid var(--line)' }}>
+                      <Icon name="chevron" style={{ width: 12, height: 12, flex: 'none', transform: closed ? 'none' : 'rotate(90deg)', transition: 'transform .12s' }} />
+                      <span style={{ width: 26, height: 9, borderRadius: 99, flex: 'none', background: `oklch(0.65 0.13 ${hue})` }} />
+                      <span style={{ fontWeight: 700, fontSize: 13 }}>{group.dept}</span>
+                      <span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{group.office}{closed ? ` (${inGroup.length} shifts)` : ''}</span>
+                    </div>
+                    {!closed && (<>
+                      <div style={{ display: 'grid', gridTemplateColumns: colTemplate, padding: '6px 0 0' }}>
+                        {viewDays.map(d => { const n = inGroup.filter(s => s.date === d.date).length; return (
+                          <div key={d.date} style={{ margin: '0 6px', textAlign: 'center', borderRadius: 'var(--r-sm)', background: 'var(--surface-2)', color: 'var(--ink-3)', fontSize: 11.5, fontWeight: 700, padding: '3px 0' }} className="mono" title={`${n} scheduled`}>{n}</div>
+                        ); })}
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: colTemplate, borderBottom: '1px solid var(--line)' }}>
+                        {viewDays.map(d => {
+                          const list = inGroup.filter(s => s.date === d.date).sort((a, b) => String(a.start).localeCompare(String(b.start)) || (nameOf[a.empId] || '').localeCompare(nameOf[b.empId] || ''));
+                          const who = drag ? drag.empId : '';
+                          const dropping = drag && isDropping(who, d.date, group.office);
+                          return (
+                            <div key={d.date} className="sched-cell" {...dropGuard(who, d.date, group.office)}
+                              style={{ borderLeft: '1px solid var(--line-soft)', padding: dens === 2 ? 2 : 6, minHeight: 60, display: 'flex', flexDirection: 'column', gap: 4,
+                                background: dropping ? 'var(--accent-soft)' : 'transparent', outline: dropping ? '2px solid var(--accent)' : 'none', outlineOffset: -2 }}>
+                              {list.map(s => <SchedShift editable dens={dens} key={s.id + s._office} s={s} who={nameOf[s.empId]} hue={hue} multi={false} dim={dim(s)} hi={statusHi === 'unpub' && !s.pub} ot={otIds.has(s.empId)}
+                                dragging={drag && drag.id === s.id}
+                                onDragStart={isOutside(s.date) ? undefined : () => setDrag(s)} onDragEnd={() => { setDrag(null); setDropAt(null); }}
+                                onClick={() => { if (isOutside(d.date)) return jump(d.date); setModal({ office: s._office, empId: s.empId, date: d.date, shift: s }); }} />)}
+                              <button title="Add a shift" onClick={() => { if (isOutside(d.date)) return jump(d.date); setModal({ office: group.office, empId: null, date: d.date, shift: null }); }}
+                                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--ink-3)', opacity: 0.5, padding: '4px 0', marginTop: 'auto', display: 'grid', placeItems: 'center' }}><Icon name="plus" style={{ width: 14, height: 14 }} /></button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>)}
+                  </React.Fragment>
+                  );
+                }
                 return (
                 <React.Fragment key={gk}>
                   {group.dept && (

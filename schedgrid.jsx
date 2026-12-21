@@ -3,7 +3,7 @@
    controls, in the phone layout and the desktop layout. The Builder passes `editable`
    to the shift block; the Schedule tab does not. */
 
-const SCHED_VIEWS = [['dept', 'By department'], ['person', 'By team member']];
+const SCHED_VIEWS = [['area', 'By area'], ['dept', 'By department'], ['person', 'By team member']];
 
 /* How the week grid should be sized, MEASURED rather than guessed from a media query.
    A viewport breakpoint is wrong here: [data-textsize] is a `zoom` on .main (styles.css),
@@ -108,7 +108,7 @@ const deptHue = (() => { const cache = {}; let i = 0; const hues = [220, 155, 28
    fades it while dragged, and an unpublished shift reads "new". On the read-only Schedule tab
    it is plain, and `mineActions`, when given, renders under it — the offer/withdraw/claim-
    pending controls for the viewer's own shift. */
-function SchedShift({ s, hue, multi, hi, editable, dim, ot, dens, onClick, onDragStart, onDragEnd, dragging, mineActions }) {
+function SchedShift({ who, s, hue, multi, hi, editable, dim, ot, dens, onClick, onDragStart, onDragEnd, dragging, mineActions }) {
   /* two different things share `s.open`: no empId = UNASSIGNED (sits in the Open shifts
      lane, nobody on it yet); empId + open = UP FOR GRABS (still this person's shift until
      a claim is approved). Same styling either way — only the label text differs. */
@@ -129,6 +129,7 @@ function SchedShift({ s, hue, multi, hi, editable, dim, ot, dens, onClick, onDra
   const body = (
     <>
       <span className="mono" style={{ fontSize: dens === 2 ? 9.5 : dens === 1 ? 10.5 : 11.5, fontWeight: 700, color: `color-mix(in oklab, ${label} 60%, var(--ink))` }}>{shiftRange(s)}{editable && ot ? <span title="Over their weekly hours" style={{ marginLeft: 4, color: 'oklch(0.55 0.19 25)' }}>⚠</span> : null}</span>
+      {who && <span style={{ display: 'block', fontSize: dens === 2 ? 10 : 12, fontWeight: 600, color: 'var(--ink)', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{who}</span>}
       <span style={{ display: dens === 2 && !multi ? 'none' : 'block', fontSize: dens ? 9 : 10, color: 'var(--ink-3)', marginTop: 1 }}>
         {open ? (unassigned ? 'Unassigned' : 'Up for grabs') : off ? 'Offered for swap' : `${shiftHrs(s)}h`}{multi ? ` · ${s._office}` : ''}{editable && !s.pub && !open ? ' · new' : ''}
       </span>
