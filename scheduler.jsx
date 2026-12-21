@@ -1017,20 +1017,21 @@ function Scheduler({ me, access, onBack }) {
               )}
               {rows.map(group => {
                 const gk = group.office + '|' + group.dept;
-                const closed = !!collapsed[gk];
+                let closed = !!collapsed[gk];
                 if (area) {
                   const ids = new Set(group.people.map(p => p.id));
                   const nameOf = Object.fromEntries(group.people.map(p => [p.id, p.name]));
                   const hue = deptHue(group.dept);
                   const inGroup = viewShifts.filter(s => s.empId && ids.has(s.empId) && s._office === group.office);
+                  if (!(gk in collapsed) && inGroup.length === 0) closed = true;   // nothing scheduled: folded away until opened
                   return (
                   <React.Fragment key={gk}>
                     <div data-grp-dept={group.dept} onClick={() => setCollapsed(c => ({ ...c, [gk]: !closed }))} title={closed ? 'Expand' : 'Collapse'}
-                      style={{ padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 9, cursor: 'pointer', userSelect: 'none', background: `color-mix(in oklab, oklch(0.65 0.1 ${hue}) 10%, var(--surface))`, borderBottom: '1px solid var(--line)' }}>
+                      style={{ padding: inGroup.length || !closed ? '7px 14px' : '4px 14px', opacity: inGroup.length || !closed ? 1 : 0.6, display: 'flex', alignItems: 'center', gap: 9, cursor: 'pointer', userSelect: 'none', background: `color-mix(in oklab, oklch(0.65 0.1 ${hue}) 10%, var(--surface))`, borderBottom: '1px solid var(--line)' }}>
                       <Icon name="chevron" style={{ width: 12, height: 12, flex: 'none', transform: closed ? 'none' : 'rotate(90deg)', transition: 'transform .12s' }} />
                       <span style={{ width: 26, height: 9, borderRadius: 99, flex: 'none', background: `oklch(0.65 0.13 ${hue})` }} />
                       <span style={{ fontWeight: 700, fontSize: 13 }}>{group.dept}</span>
-                      <span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{group.office}{closed ? ` (${inGroup.length} shifts)` : ''}</span>
+                      <span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{group.office}{closed ? (inGroup.length ? ` (${inGroup.length} shifts)` : ' · no shifts') : ''}</span>
                     </div>
                     {!closed && (<>
                       <div style={{ display: 'grid', gridTemplateColumns: colTemplate, padding: '6px 0 0' }}>
