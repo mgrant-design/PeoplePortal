@@ -296,6 +296,7 @@ function DirectoryEditor({ me, access }) {
               <b>{c.employee.first} {c.employee.last}</b>
               <span style={{ color: 'var(--ink-3)' }}>{[c.employee.workEmail, c.employee.location, c.employee.department, c.employee.jobTitle, c.employee.employmentType, c.employee.startDate, c.employee.mobile].filter(Boolean).join(' · ')}</span>
               {createErrors[c.tmp] && <span style={{ color: 'oklch(0.5 0.17 25)' }}>{createErrors[c.tmp]}</span>}
+              {createErrors[c.tmp] && <input value={c.employee.workEmail || ''} onChange={e => setCreates(cur => cur.map(x => x.tmp === c.tmp ? { ...x, employee: { ...x.employee, workEmail: e.target.value.trim() } } : x))} placeholder="Correct the work email, then Save" style={{ ...inp, width: 260, flex: 'none' }} />}
               <button className="btn btn-quiet" style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: 12 }} onClick={() => setCreates(cur => cur.filter(x => x.tmp !== c.tmp))}>Remove</button>
             </div>
           ))}
@@ -471,6 +472,7 @@ function DirImport({ all, lists, onClose, onApply }) {
   const [use, setUse] = useState({ nickname: true, start: true, phone: true, dept: true, title: true, office: true, employment: true });
   const [overwrite, setOverwrite] = useState(false);
   const [choices, setChoices] = useState({});        // line → empId | 'skip' | 'new'
+  const [ticked, setTicked] = useState({});          // line → true, rows ticked for a bulk choice
   const [newInfo, setNewInfo] = useState({});         // line → { email, office } for a row that becomes a new person
   const [err, setErr] = useState('');
 
@@ -618,32 +620,15 @@ function DirImport({ all, lists, onClose, onApply }) {
               </span>
             </div>
 
-            <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>{allChanges.length} change{allChanges.length === 1 ? '' : 's'}{newPeople.length ? ' and ' + newPeople.length + ' new ' + (newPeople.length === 1 ? 'person' : 'people') : ''} to add ({overwrite ? 'replace' : 'merge, blanks only'})</div>
-            <div style={{ maxHeight: 240, overflow: 'auto', border: '1px solid var(--line)', borderRadius: 'var(--r-md)' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
-                <tbody>
-                  {allChanges.map((c, i) => (
-                    <tr key={i} style={{ borderBottom: '1px solid var(--line-soft)' }}>
-                      <td style={{ padding: '5px 10px', fontWeight: 600 }}>{c.who}</td>
-                      <td style={{ padding: '5px 10px', color: 'var(--ink-3)' }}>{c.label}</td>
-                      <td style={{ padding: '5px 10px', color: 'var(--ink-3)' }}>{c.from || '(blank)'}</td>
-                      <td style={{ padding: '5px 10px' }}>→ <b>{c.value}</b>{c.note ? <span style={{ color: 'var(--warn)' }}>{c.note}</span> : null}</td>
-                    </tr>
-                  ))}
-                  {newPeople.map((c, i) => (
-                    <tr key={'n' + i} style={{ borderBottom: '1px solid var(--line-soft)', background: 'var(--accent-softer)' }}>
-                      <td style={{ padding: '5px 10px', fontWeight: 600 }}>{c.employee.first} {c.employee.last}</td>
-                      <td style={{ padding: '5px 10px', color: 'var(--ink-3)' }}>New person</td>
-                      <td style={{ padding: '5px 10px', color: 'var(--ink-3)' }} colSpan={2}>{[c.employee.workEmail, c.employee.location, c.employee.department, c.employee.jobTitle, c.employee.employmentType, c.employee.startDate, c.employee.mobile].filter(Boolean).join(' · ')}</td>
-                    </tr>
-                  ))}
-                  {!allChanges.length && !newPeople.length && <tr><td style={{ padding: 14, color: 'var(--ink-3)' }}>Nothing to change with these settings.</td></tr>}
-                </tbody>
-              </table>
-            </div>
             {result.review.length > 0 && (
-              <div style={{ marginTop: 14, padding: 12, border: '1.5px solid var(--warn)', borderRadius: 'var(--r-md)', background: 'var(--warn-soft)' }}>
+              <div style={{ marginBottom: 14, padding: 12, border: '1.5px solid var(--warn)', borderRadius: 'var(--r-md)', background: 'var(--warn-soft)' }}>
                 <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>Needs your decision — {result.review.length} row{result.review.length === 1 ? '' : 's'} could not be matched for certain{undecided ? ` (${undecided} not decided yet; they are left out unless you choose)` : ''}</div>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '6px 0 8px' }}>
+                  <label style={{ fontSize: 12.5 }}><input type="checkbox" checked={result.review.length > 0 && result.review.every(r => ticked[r.line])} onChange={e => setTicked(Object.fromEntries(e.target.checked ? result.review.map(r => [r.line, true]) : []))} /> Select all</label>
+                  <span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{result.review.filter(r => ticked[r.line]).length} selected</span>
+                  <button className="btn btn-quiet" style={{ fontSize: 12.5, padding: '4px 10px' }} disabled={!result.review.some(r => ticked[r.line])} onClick={() => setChoices(c => { const n = { ...c }; result.review.forEach(r => { if (ticked[r.line]) n[r.line] = 'new'; }); return n; })}>Add selected as new people</button>
+                  <button className="btn btn-quiet" style={{ fontSize: 12.5, padding: '4px 10px' }} disabled={!result.review.some(r => ticked[r.line])} onClick={() => setChoices(c => { const n = { ...c }; result.review.forEach(r => { if (ticked[r.line]) n[r.line] = 'skip'; }); return n; })}>Skip selected</button>
+                </div>
                 {result.review.map(r => {
                   const ch = choices[r.line] || '', n = newFor(r), prob = ch === 'new' ? newProblem(r) : '';
                   const rest = [...all].filter(e => e.status === 'Active' && !r.cands.some(c => c.id === e.id)).sort((x, y) => (x.name || '').localeCompare(y.name || ''));
@@ -651,6 +636,7 @@ function DirImport({ all, lists, onClose, onApply }) {
                   return (
                     <div key={r.line} style={{ padding: '7px 0', borderTop: '1px solid var(--line-soft)', fontSize: 13 }}>
                       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <input type="checkbox" checked={!!ticked[r.line]} onChange={e => setTicked(t => ({ ...t, [r.line]: e.target.checked }))} title="Select this row" />
                         <div style={{ flex: '1 1 200px' }}><b>{r.who}</b><div style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>Line {r.line} · {r.why}{IMPORT_FIELDS.filter(f => r.vals[f.role]).map(f => ' · ' + f.label.toLowerCase() + ' ' + r.vals[f.role]).join('')}</div></div>
                         <select value={ch} onChange={e => setChoices(c => ({ ...c, [r.line]: e.target.value }))} style={{ ...sel, flex: '1 1 320px' }}>
                           <option value="">— decide —</option>
@@ -676,6 +662,29 @@ function DirImport({ all, lists, onClose, onApply }) {
                 })}
               </div>
             )}
+            <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>{allChanges.length} change{allChanges.length === 1 ? '' : 's'}{newPeople.length ? ' and ' + newPeople.length + ' new ' + (newPeople.length === 1 ? 'person' : 'people') : ''} to add ({overwrite ? 'replace' : 'merge, blanks only'})</div>
+            <div style={{ maxHeight: 240, overflow: 'auto', border: '1px solid var(--line)', borderRadius: 'var(--r-md)' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+                <tbody>
+                  {allChanges.map((c, i) => (
+                    <tr key={i} style={{ borderBottom: '1px solid var(--line-soft)' }}>
+                      <td style={{ padding: '5px 10px', fontWeight: 600 }}>{c.who}</td>
+                      <td style={{ padding: '5px 10px', color: 'var(--ink-3)' }}>{c.label}</td>
+                      <td style={{ padding: '5px 10px', color: 'var(--ink-3)' }}>{c.from || '(blank)'}</td>
+                      <td style={{ padding: '5px 10px' }}>→ <b>{c.value}</b>{c.note ? <span style={{ color: 'var(--warn)' }}>{c.note}</span> : null}</td>
+                    </tr>
+                  ))}
+                  {newPeople.map((c, i) => (
+                    <tr key={'n' + i} style={{ borderBottom: '1px solid var(--line-soft)', background: 'var(--accent-softer)' }}>
+                      <td style={{ padding: '5px 10px', fontWeight: 600 }}>{c.employee.first} {c.employee.last}</td>
+                      <td style={{ padding: '5px 10px', color: 'var(--ink-3)' }}>New person</td>
+                      <td style={{ padding: '5px 10px', color: 'var(--ink-3)' }} colSpan={2}>{[c.employee.workEmail, c.employee.location, c.employee.department, c.employee.jobTitle, c.employee.employmentType, c.employee.startDate, c.employee.mobile].filter(Boolean).join(' · ')}</td>
+                    </tr>
+                  ))}
+                  {!allChanges.length && !newPeople.length && <tr><td style={{ padding: 14, color: 'var(--ink-3)' }}>Nothing to change with these settings.</td></tr>}
+                </tbody>
+              </table>
+            </div>
             {result.skipped.length > 0 && <details style={{ marginTop: 10, fontSize: 12.5 }}><summary>{result.skipped.length} value{result.skipped.length === 1 ? '' : 's'} skipped because they could not be read</summary>
               {result.skipped.map((x, i) => <div key={i} style={{ color: 'var(--ink-2)' }}>{x.who} — {x.what}: “{x.raw}”</div>)}</details>}
             {result.unmatched.length > 0 && <details style={{ marginTop: 8, fontSize: 12.5 }}><summary>{result.unmatched.length} row{result.unmatched.length === 1 ? '' : 's'} not matched to anyone</summary>
