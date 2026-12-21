@@ -536,9 +536,11 @@ function Scheduler({ me, access, onBack }) {
     return set;
   }, [allRoster, shifts, regIndex]);
   const sidebar = useMemo(() => {
-    const list = roster.map(p => ({ ...p, hours: Math.round(hoursOf(p.id) * 10) / 10, ot: otIds.has(p.id) }));
+    /* By area: only people with a shift in the days on screen, unless the box is used to look someone up */
+    const working = new Set(viewShifts.filter(s => s.empId).map(s => s.empId));
+    const list = roster.filter(p => !area || search.trim() || working.has(p.id)).map(p => ({ ...p, hours: Math.round(hoursOf(p.id) * 10) / 10, ot: otIds.has(p.id) }));
     return list.sort((a, b) => sortBy === 'hours' ? b.hours - a.hours : a.name.localeCompare(b.name));
-  }, [roster, shifts, sortBy, otIds]);
+  }, [roster, shifts, sortBy, otIds, area, search, viewShifts]);
 
   /* ---- row groups ----
      Dept view: one group per office+department ("Clinical Team — Islandia").
