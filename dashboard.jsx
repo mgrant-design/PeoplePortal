@@ -60,11 +60,13 @@ function Dashboard({ me, access, employees, onNav, onOpenEmp }) {
             </div>
           </div>
         )}
+        <DashBanners />
         <div className="card" style={{ padding: 'clamp(20px,3.5vw,32px)', marginBottom: 'var(--gap)' }}>
           <div className="eyebrow" style={{ marginBottom: 10 }}>Welcome back</div>
           <h1 style={{ fontSize: 'clamp(24px,3.4vw,34px)' }}>{greeting}, {me.first}.</h1>
           <p style={{ color: 'var(--ink-2)', fontSize: 15.5, marginTop: 10, maxWidth: 540, lineHeight: 1.5 }}>You’re a <b style={{ color: 'var(--ink)' }}>{me.jobTitle}</b> at Pure Dental {me.loc}. Here’s your space.</p>
         </div>
+        <DashAnnouncements access={access} />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(220px,1fr))', gap: 'var(--gap)' }}>
           {tiles.map(t => (
             <button key={t.id} className="card task-card" onClick={() => onNav(t.id)} style={{ textAlign: 'left', padding: 'var(--pad)', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 10 }}
@@ -77,6 +79,7 @@ function Dashboard({ me, access, employees, onNav, onOpenEmp }) {
         </div>
         {/* policies and reference docs matter most to the people who don't have a
             manager's screens — this is the view that needs them */}
+        <div style={{ marginTop: 'var(--gap)' }}><DashComingUp access={access} /></div>
         <div style={{ marginTop: 'var(--gap)' }}><RefLinks access={access} /></div>
       </div>
     );
@@ -114,6 +117,9 @@ function Dashboard({ me, access, employees, onNav, onOpenEmp }) {
         <h1 style={{ fontSize: 'clamp(23px,3vw,30px)' }}>{greeting}, {me.first}.</h1>
         <p style={{ color: 'var(--ink-2)', fontSize: 14.5, marginTop: 6 }}>{access.caps.viewAll ? 'Company-wide view' : 'Your team'} · {active.length} active people</p>
       </div>
+
+      <DashBanners />
+      <DashAnnouncements access={access} />
 
       <div className="statgrid" style={{ marginBottom: 'var(--gap)' }}>
         <StatCard icon="users" label="Active team members" value={active.length} sub={`${team.length - active.length} inactive`} />
@@ -217,6 +223,7 @@ function Dashboard({ me, access, employees, onNav, onOpenEmp }) {
             {access.caps.offboard && <button className="btn btn-ghost" style={{ fontSize: 13 }} onClick={() => onNav('offboarding')}><Icon name="bell" /> Offboarding</button>}
           </div>
         </div>
+        <DashComingUp access={access} />
         <RefLinks access={access} />
       </div>
     </div>

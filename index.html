@@ -105,7 +105,7 @@
   <script>
     // Tier 2: paint the dashboard fast. (appearance.jsx is now a critical module loaded above,
     // so the saved theme + nav preference apply at entry and also theme the login screen.)
-    window.__PD_DEFERRED_PRIMARY = ['dashboard.jsx'];
+    window.__PD_DEFERRED_PRIMARY = ['observances.jsx', 'dashboard.jsx'];
     // Tier 3: everything else, loaded after the dashboard is up.
     window.__PD_DEFERRED_REST = [
       'employee.jsx', 'weekmerge.js', 'scheddrafts.js', 'schedgrid.jsx', 'scheduler.jsx', 'scheduleread.jsx', 'directory.jsx', 'profile.jsx', 'offboarding.jsx',

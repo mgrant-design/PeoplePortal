@@ -15,7 +15,7 @@ const { describeApproval, KIND_LABEL } = require('../_shared/approvals-text');
 const { FEATURE_DEFAULTS, isActive, offboardingInTree, seesAllOn, skillCatalog, DEFAULT_SKILLS, timeoffTypeList, DEFAULT_TIMEOFF_TYPES, APP_IDS, APP_REGISTRY, ROLE_IDS } = require('../_shared/access-rules');
 
 // permission grants are saved through api/accesscontrol only
-const SECTIONS = ['offices', 'departments', 'titles', 'managers', 'offboarding', 'refLinks', 'skills', 'timeoffTypes'];
+const SECTIONS = ['offices', 'departments', 'titles', 'managers', 'offboarding', 'refLinks', 'skills', 'timeoffTypes', 'announcements', 'observances'];
 const WEEK_STARTS = [0, 1, 2];
 const APP = collPath('appState');
 const NO_APPROVERS = { timeoffFinal: '', offboarding: [], offer: [], uniform: '' };
@@ -80,6 +80,52 @@ function cleanSkills(v) {
   const out = v.map(x => ({ id: String((x && x.id) || '').trim(), name: String((x && x.name) || '').trim().slice(0, 80), note: String((x && x.note) || '').trim().slice(0, 200) }));
   if (out.some(x => !/^[\w-]{1,40}$/.test(x.id) || !x.name)) throw new HttpError(400, 'Each skill needs a name');
   if (new Set(out.map(x => x.id)).size !== out.length || new Set(out.map(x => x.name.toLowerCase())).size !== out.length) throw new HttpError(400, 'Two skills cannot share a name');
+  return out;
+}
+
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+/* announcements: [{ id, title, body, start, end, by, at }]. start/end are YYYY-MM-DD (end may be blank).
+   by and at are kept for an announcement already stored and stamped for a new one. */
+function cleanAnnouncements(v, stored, actor) {
+  if (!Array.isArray(v) || v.length > 100) throw new HttpError(400, 'announcements must be a list');
+  const was = new Map(((Array.isArray(stored) ? stored : [])).map(a => [a && a.id, a]));
+  const now = new Date().toISOString();
+  const out = v.map((x) => {
+    const id = String((x && x.id) || '').trim();
+    const title = String((x && x.title) || '').trim().slice(0, 120);
+    const body = String((x && x.body) || '').trim().slice(0, 2000);
+    const start = String((x && x.start) || '').trim();
+    const end = String((x && x.end) || '').trim();
+    if (!/^[\w-]{1,60}$/.test(id) || !title) throw new HttpError(400, 'Each announcement needs a title');
+    if (!YMD.test(start) || (end && !YMD.test(end))) throw new HttpError(400, 'Dates must be YYYY-MM-DD');
+    if (end && end < start) throw new HttpError(400, 'An announcement cannot end before it starts');
+    const prior = was.get(id);
+    return { id, title, body, start, end, by: (prior && prior.by) || actor, at: (prior && prior.at) || now };
+  });
+  if (new Set(out.map(x => x.id)).size !== out.length) throw new HttpError(400, 'Announcement ids must be different');
+  return out;
+}
+
+/* observances: the dental calendar choices. { id, on } approves or hides a built-in date;
+   { id, custom: true, name, month, day, endMonth?, endDay?, banner? } is a date the company added. */
+function cleanObservances(v) {
+  if (!Array.isArray(v) || v.length > 300) throw new HttpError(400, 'observances must be a list');
+  const out = v.map((x) => {
+    const id = String((x && x.id) || '').trim();
+    if (!/^[\w-]{1,60}$/.test(id)) throw new HttpError(400, 'Each date needs an id');
+    if (!(x && x.custom)) return { id, on: x && x.on === true };
+    const name = String(x.name || '').trim().slice(0, 100);
+    const month = Number(x.month), day = Number(x.day);
+    if (!name || !(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) throw new HttpError(400, 'A date needs a name, a month and a day');
+    const r = { id, custom: true, on: x.on !== false, name, month, day, banner: String(x.banner || '').trim().slice(0, 300) };
+    if (x.endMonth || x.endDay) {
+      const em = Number(x.endMonth), ed = Number(x.endDay);
+      if (!(em >= 1 && em <= 12) || !(ed >= 1 && ed <= 31)) throw new HttpError(400, 'The end date needs a month and a day');
+      r.endMonth = em; r.endDay = ed;
+    }
+    return r;
+  });
+  if (new Set(out.map(x => x.id)).size !== out.length) throw new HttpError(400, 'Date ids must be different');
   return out;
 }
 
@@ -156,6 +202,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       refLinks: s.refLinks || [],
       skills: skillCatalog(s),
       timeoffTypes: timeoffTypeList(s),
+      announcements: s.announcements || [], observances: s.observances || [],
       appAccess: s.appAccess || {},
       flags: s.flags || {},
       approvers: { ...NO_APPROVERS, ...(s.approvers || {}) },
@@ -174,6 +221,10 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     input.value = cleanAppAccess(input.value, c.employees, c.support && c.support.appAccess, c.identity.email);
   }
   if (input.section === 'timeoffTypes') input.value = cleanTimeoffTypes(input.value);
+  if (input.section === 'announcements' || input.section === 'observances') {
+    if (!flags.isAdmin && !flags.isHR) throw new HttpError(403, 'Only HR or an administrator can change announcements and the calendar');
+    input.value = input.section === 'announcements' ? cleanAnnouncements(input.value, c.support && c.support.announcements, c.identity.email) : cleanObservances(input.value);
+  }
   if (isSkills) {
     if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can change the skills list');
     input.value = cleanSkills(input.value);
