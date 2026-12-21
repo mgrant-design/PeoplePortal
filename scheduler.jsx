@@ -151,13 +151,17 @@ function Scheduler({ me, access, onBack }) {
 
   const days = useMemo(() => weekDaysFor(weekKey), [weekKey]);
   const effSpan = narrow ? 'w' : span;
+  /* Sundays are left out unless asked for; the choice is kept on this computer */
+  const [showSun, setShowSun] = useState(() => { try { return localStorage.getItem('pd_sched_sundays') === '1'; } catch (e) { return false; } });
+  const toggleSun = () => setShowSun(v => { const n = !v; try { localStorage.setItem('pd_sched_sundays', n ? '1' : '0'); } catch (e) {} return n; });
   const viewDays = useMemo(() => {
-    if (effSpan === 'w') return days;
-    if (effSpan === '2w') return spanDays(weekKey, 14);
+    const noSun = (list) => (showSun || narrow ? list : list.filter(d => d.dname !== 'Sun'));
+    if (effSpan === 'w') return noSun(days);
+    if (effSpan === '2w') return noSun(spanDays(weekKey, 14));
     const r = parseISO(monthRef || addDaysISO(weekKey, 3));
     const first = isoDate(new Date(r.getFullYear(), r.getMonth(), 1));
-    return spanDays(first, new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate());
-  }, [effSpan, weekKey, monthRef, days]);
+    return noSun(spanDays(first, new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate()));
+  }, [effSpan, weekKey, monthRef, days, showSun, narrow]);
   const dens = effSpan === 'w' ? 0 : effSpan === '2w' ? 1 : 2;
   const dayMin = dens === 0 ? fit.day : dens === 1 ? 62 : 40;
   const nameW = dens === 0 ? fit.name : 170;
@@ -910,6 +914,7 @@ function Scheduler({ me, access, onBack }) {
         <SchedSpanNav label={spanLabel} isHome={weekKey === thisWeekKey() && !monthRef} onPrev={() => stepBy(-1)} onNext={() => stepBy(1)} onToday={goToday} />
         {!narrow && <SchedSpanSwitch span={span} setSpan={setSpan} />}
         <SchedViewSwitch view={view} setView={setView} />
+        {!narrow && <button onClick={toggleSun} title={showSun ? 'Hide Sundays' : 'Show Sundays'} style={{ border: '1px solid var(--line)', background: showSun ? 'var(--accent-soft)' : 'var(--surface)', color: showSun ? 'var(--accent-strong)' : 'var(--ink-2)', borderRadius: 'var(--r-pill)', padding: '6px 12px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>{showSun ? 'Sundays shown' : 'Show Sundays'}</button>}
         <SchedRoleSelect dept={dept} setDept={setDept} DEPTS={DEPTS} />
         {view !== 'person' && groupKeys.length > 1 && (
           <button onClick={allClosed ? expandAll : collapseAll} title={allClosed ? 'Open every role' : 'Fold every role — then open the one you are working on'}
