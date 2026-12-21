@@ -19,15 +19,17 @@ const VIEW_TO_HELP = { emprecord: 'people', };
 
 function HelpPanel({ view, onClose }) {
   const [q, setQ] = useState('');
+  const [guide, setGuide] = useState(null);   // a full written guide being read
   const curId = VIEW_TO_HELP[view] || view;
   const cur = HELP_PAGES.find(p => p.id === curId);
+  const curGuide = (window.HELP_GUIDES || []).find(g => g.pages.includes(curId));
   const filtered = HELP_PAGES.filter(p => !q || (p.label + ' ' + p.desc).toLowerCase().includes(q.toLowerCase()));
 
   useEffect(() => { const h = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 85, background: 'oklch(0.3 0.03 250 / 0.4)', display: 'flex', justifyContent: 'flex-end' }}>
-      <div onClick={e => e.stopPropagation()} className="fade-in" style={{ width: 'min(440px, 94vw)', height: '100%', background: 'var(--surface)', boxShadow: 'var(--shadow-lg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <div onClick={e => e.stopPropagation()} className="fade-in" style={{ width: guide ? 'min(640px, 96vw)' : 'min(440px, 94vw)', height: '100%', background: 'var(--surface)', boxShadow: 'var(--shadow-lg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '16px 20px', borderBottom: '1px solid var(--line)' }}>
           <Icon name="help" style={{ width: 20, height: 20, color: 'var(--accent)' }} />
           <h2 style={{ fontSize: 18, flex: 1 }}>Help & navigation</h2>
@@ -35,8 +37,20 @@ function HelpPanel({ view, onClose }) {
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: 20 }}>
+          {guide ? <HelpGuide guide={guide} onBack={() => setGuide(null)} /> : <>
           {/* AI walkthrough video */}
           <div style={{ marginBottom: 14 }}><AIWalkthrough /></div>
+
+          {/* full written guides */}
+          <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 8 }}>Guides</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 18 }}>
+            {(window.HELP_GUIDES || []).map(g => (
+              <button key={g.id} onClick={() => setGuide(g)} style={{ display: 'flex', gap: 11, padding: '11px 12px', borderRadius: 'var(--r-md)', border: '1.5px solid var(--accent-soft)', background: 'var(--accent-softer)', cursor: 'pointer', textAlign: 'left', color: 'var(--ink)' }}>
+                <div style={{ width: 30, height: 30, borderRadius: 8, flex: 'none', display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-strong)' }}><Icon name={g.icon} style={{ width: 16, height: 16 }} /></div>
+                <div><div style={{ fontWeight: 600, fontSize: 13.5 }}>{g.label} guide</div><p style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2, lineHeight: 1.45 }}>{g.summary}</p></div>
+              </button>
+            ))}
+          </div>
 
           {/* current page */}
           {cur && (
@@ -46,6 +60,7 @@ function HelpPanel({ view, onClose }) {
                 <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--accent-strong)' }}>You’re here · {cur.label}</span>
               </div>
               <p style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.5 }}>{cur.desc}</p>
+              {curGuide && <button className="btn btn-ghost" onClick={() => setGuide(curGuide)} style={{ marginTop: 8 }}>Read the full {curGuide.label.toLowerCase()} guide</button>}
             </div>
           )}
 
@@ -60,6 +75,7 @@ function HelpPanel({ view, onClose }) {
               </div>
             ))}
           </div>
+          </>}
         </div>
 
         <div style={{ padding: '12px 20px', borderTop: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--ink-3)' }}>
