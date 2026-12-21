@@ -366,7 +366,7 @@ const domainForOffice = window.PD_ACCESS_RULES.domainForOffice;
    applied silently, and whoever is adding them fixes it if it's wrong. */
 function AddEmployeeModal({ offices, preset, onCreated, onClose }) {
   const [f, setF] = useState(() => {
-    const base = { first: '', last: '', local: '', domain: 'puredental.com', location: '', department: '', jobTitle: '', employmentType: 'Full-time', startDate: '', mobile: '', managerEmail: '' };
+    const base = { first: '', last: '', local: '', domain: 'puredental.com', location: '', department: '', jobTitle: '', employmentType: 'Full-time', startDate: '', mobile: '', managerEmail: '', status: 'Active', termDate: '', termReason: '', leaveType: '', signature: '' };
     if (!preset) return base;
     const parts = String(preset.person || '').trim().split(/\s+/);
     const first = parts.shift() || '';
@@ -387,7 +387,8 @@ function AddEmployeeModal({ offices, preset, onCreated, onClose }) {
   const pickOffice = (v) => setF(s => ({ ...s, location: v, domain: domainForOffice(v) }));
   const inp = { width: '100%', padding: '10px 12px', borderRadius: 'var(--r-md)', fontSize: 14, border: '1.5px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', outline: 'none', fontFamily: 'var(--font-body)' };
   const lbl = { fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 5 };
-  const ok = f.first.trim() && f.last.trim() && f.local.trim() && f.location;
+  const needSig = ['Terminated', 'Suspended'].includes(f.status);
+  const ok = f.first.trim() && f.last.trim() && f.local.trim() && f.location && (!needSig || f.signature.trim());
 
   const create = async () => {
     if (!ok || saving) return;
@@ -399,8 +400,12 @@ function AddEmployeeModal({ offices, preset, onCreated, onClose }) {
         location: f.location, department: f.department.trim(), jobTitle: f.jobTitle.trim(),
         employmentType: f.employmentType, startDate: f.startDate, mobile: f.mobile.trim(),
         managerEmail: f.managerEmail.trim().toLowerCase(),
+        status: f.status,
       };
-      const saved = await saveEmpRecord({ action: 'create', employee });
+      if (f.status === 'Terminated') { if (f.termDate) employee.termDate = f.termDate; if (f.termReason.trim()) employee.termReason = f.termReason.trim(); }
+      if (f.status === 'On Leave' && f.leaveType) employee.leaveType = f.leaveType;
+      const signed = ['Terminated', 'Suspended'].includes(f.status);
+      const saved = await saveEmpRecord({ action: 'create', employee, ...(signed ? { signature: f.signature.trim() } : {}) });
       onCreated && onCreated(applyEmpToRoster(deriveEmp(saved)));
       onClose();
     } catch (e) { setErr(e.message); setSaving(false); }
@@ -447,6 +452,24 @@ function AddEmployeeModal({ offices, preset, onCreated, onClose }) {
             </select>
           </label>
           <label><div style={lbl}>Start date</div><input type="date" value={f.startDate} onChange={e => set('startDate', e.target.value)} style={inp} /></label>
+          <label><div style={lbl}>Status</div>
+            <select value={f.status} onChange={e => set('status', e.target.value)} style={{ ...inp, appearance: 'auto' }}>
+              {['Active', 'On Leave', 'Suspended', 'Terminated'].map(t => <option key={t}>{t}</option>)}
+            </select>
+          </label>
+          {f.status === 'On Leave' && <label><div style={lbl}>Leave type</div>
+            <select value={f.leaveType} onChange={e => set('leaveType', e.target.value)} style={{ ...inp, appearance: 'auto' }}>
+              {['', 'Maternity', 'FMLA', 'Disability', 'Workers Comp'].map(t => <option key={t} value={t}>{t || '— pick —'}</option>)}
+            </select>
+          </label>}
+          {f.status === 'Terminated' && <>
+            <label><div style={lbl}>Term date</div><input type="date" value={f.termDate} onChange={e => set('termDate', e.target.value)} style={inp} /></label>
+            <label><div style={lbl}>Term reason</div><input value={f.termReason} onChange={e => set('termReason', e.target.value)} style={inp} /></label>
+          </>}
+          {needSig && <label style={{ gridColumn: '1 / -1' }}><div style={lbl}>Your signature * (type your full name)</div>
+            <input value={f.signature} onChange={e => set('signature', e.target.value)} style={inp} />
+            <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 5 }}>Adding someone as {f.status.toLowerCase()} needs your signature. No one is notified.</div>
+          </label>}
           <label style={{ gridColumn: '1 / -1' }}><div style={lbl}>Mobile</div><PhoneInput value={f.mobile} style={inp} onChange={v => set('mobile', v)} /></label>
           <label style={{ gridColumn: '1 / -1' }}><div style={lbl}>Manager's work email</div><input value={f.managerEmail} onChange={e => set('managerEmail', e.target.value)} placeholder="optional — sets who they report to" style={inp} /></label>
         </div>
