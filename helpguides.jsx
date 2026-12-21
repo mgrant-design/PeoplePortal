@@ -6,7 +6,7 @@
 const HELP_GUIDES = [
   { id: 'scheduling', label: 'Scheduling', icon: 'calendar', pages: ['scheduler', 'schedule'],
     summary: 'Your own schedule, swaps and time off, and building, importing and publishing schedules as a manager.',
-    updated: '2026-12-21',
+    updated: '2026-12-22',
     video: { src: '/media/scheduling-training.mp4', title: 'Scheduling training video (about 3½ minutes)' },
     sections: [
       { title: 'Your own schedule (the Schedule tab)', blocks: [
@@ -62,7 +62,7 @@ const HELP_GUIDES = [
         ['ul', ['Publishing applies to the week underlined in blue.', 'Changing a shift in an already-published week turns it gray until you publish again.', '**Supervisors** editing a published week send each change to their manager for approval instead of publishing it themselves.']],
       ] },
       { title: 'Opening someone’s record', blocks: [
-        ['ul', ['Click a person’s name in the builder grid to open their employee record (if you’re allowed to see it). Use **Return to Scheduler** at the top of the record to come back.', 'People with a nickname show as “Robert Creaven (Bob)”.', 'People on leave or who have left don’t appear in the builder. HR sets their status in the Directory editor.']],
+        ['ul', ['Click a person’s name in the builder grid to open their employee record (if you’re allowed to see it). Use **Return to Scheduler** at the top of the record to come back.', 'People with a nickname show as “Daniel Brooks (Dan)”.', 'People on leave or who have left don’t appear in the builder. HR sets their status in the Directory editor.']],
       ] },
       { title: 'Troubleshooting', blocks: [
         ['table', [['Question', 'Answer'],
