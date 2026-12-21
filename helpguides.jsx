@@ -7,6 +7,7 @@ const HELP_GUIDES = [
   { id: 'scheduling', label: 'Scheduling', icon: 'calendar', pages: ['scheduler', 'schedule'],
     summary: 'Your own schedule, swaps and time off, and building, importing and publishing schedules as a manager.',
     updated: '2026-12-21',
+    video: { src: '/media/scheduling-training.mp4', title: 'Scheduling training video (about 3½ minutes)' },
     sections: [
       { title: 'Your own schedule (the Schedule tab)', blocks: [
         ['p', 'The **Schedule** tab is **your** schedule. It shows only your own shifts, never anyone else’s.'],
@@ -101,6 +102,12 @@ function HelpGuide({ guide, onBack }) {
       <button className="btn btn-quiet" onClick={onBack} style={{ marginBottom: 8, padding: '5px 10px' }}><Icon name="arrowLeft" /> All help</button>
       <h3 style={{ fontSize: 17, marginBottom: 2 }}>{guide.label} guide</h3>
       <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginBottom: 10 }}>Last updated {guide.updated}</div>
+      {guide.video && (
+        <div style={{ marginBottom: 12 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 6 }}>{guide.video.title}</div>
+          <video controls preload="metadata" src={guide.video.src} style={{ width: '100%', borderRadius: 'var(--r-md)', background: '#000' }} />
+        </div>
+      )}
       {guide.sections.map((s, i) => (
         <div key={i} style={{ border: '1px solid var(--line)', borderRadius: 'var(--r-md)', marginBottom: 7, overflow: 'hidden' }}>
           <button onClick={() => setOpen(open === i ? -1 : i)} style={{ width: '100%', textAlign: 'left', padding: '10px 12px', background: open === i ? 'var(--surface-2)' : 'var(--surface)', border: 0, cursor: 'pointer', fontWeight: 600, fontSize: 13.5, color: 'var(--ink)', display: 'flex', justifyContent: 'space-between', gap: 8 }}>

@@ -6,11 +6,12 @@
     ".jsx": "text/javascript",
     ".js": "text/javascript",
     ".json": "application/json",
-    ".woff2": "font/woff2"
+    ".woff2": "font/woff2",
+    ".mp4": "video/mp4"
   },
   "navigationFallback": {
     "rewrite": "/index.html",
-    "exclude": ["/*.{jsx,js,css,json,png,jpg,jpeg,svg,gif,woff,woff2,ico}"]
+    "exclude": ["/*.{jsx,js,css,json,png,jpg,jpeg,svg,gif,woff,woff2,ico}", "/media/*"]
   },
   "routes": [
     { "route": "/*.md", "statusCode": 404 },

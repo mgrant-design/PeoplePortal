@@ -47,7 +47,7 @@ function HelpPanel({ view, onClose }) {
             {(window.HELP_GUIDES || []).map(g => (
               <button key={g.id} onClick={() => setGuide(g)} style={{ display: 'flex', gap: 11, padding: '11px 12px', borderRadius: 'var(--r-md)', border: '1.5px solid var(--accent-soft)', background: 'var(--accent-softer)', cursor: 'pointer', textAlign: 'left', color: 'var(--ink)' }}>
                 <div style={{ width: 30, height: 30, borderRadius: 8, flex: 'none', display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-strong)' }}><Icon name={g.icon} style={{ width: 16, height: 16 }} /></div>
-                <div><div style={{ fontWeight: 600, fontSize: 13.5 }}>{g.label} guide</div><p style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2, lineHeight: 1.45 }}>{g.summary}</p></div>
+                <div><div style={{ fontWeight: 600, fontSize: 13.5 }}>{g.label} guide</div><p style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2, lineHeight: 1.45 }}>{g.summary}{g.video ? ' Includes a video.' : ''}</p></div>
               </button>
             ))}
           </div>
