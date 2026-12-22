@@ -35,7 +35,8 @@ async function employeeFromApplicant(rec, by) {
   const known = (personal && people.find(e => lower(e.personalEmail) === personal)) || (phone.length === 10 && people.find(e => digits(e.mobile) === phone && sameName(e))) || null;
   const offer = rec.offer || {};
   const role = offer.role || rec.role || '';
-  const manager = people.find(e => lower(e.workEmail) && lower(e.workEmail) === lower(rec.requestedByEmail));
+  const managerEmail = offer.managerEmail || rec.requestedByEmail;
+  const manager = people.find(e => lower(e.workEmail) && lower(e.workEmail) === lower(managerEmail));
   const employmentType = EMPLOYMENT_TYPES.includes(offer.employmentType) ? offer.employmentType : '';
   if (known && known.status !== 'Terminated') return { employee: known, created: false };
   if (known) {

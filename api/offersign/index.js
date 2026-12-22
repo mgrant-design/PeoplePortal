@@ -17,6 +17,7 @@
 
 const { cosmos, listAll, strip, collPath, cosmosConfigured } = require('../_shared/cosmos');
 const { hireSigned } = require('../_shared/hire');
+const blobs = require('../_shared/blobs');
 const { logAudit } = require('../_shared/audit');
 
 const OFFER_DECLINE_REASONS = [
@@ -30,7 +31,7 @@ const outbound = require('../_shared/outbound');
 async function notifyOfferEvent(rec, kind) {
   const text = kind === 'declined'
     ? `❌ *Offer declined (by candidate)* — ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) declined via the emailed offer link${rec.offer && rec.offer.declineReason ? `: ${rec.offer.declineReason}` : ''}.`
-    : `✅ *Offer signed (by candidate)* — ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) accepted &amp; e-signed via the emailed offer link. Ready for onboarding (orientation, Paychex, schedule).`;
+    : `✅ *Offer signed (by candidate)* — ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) accepted and e-signed via the emailed offer link. Ready for onboarding (orientation, Paychex, schedule).`;
   await outbound.postChat('hiring', text, { why: kind === 'declined' ? 'Candidate declined the offer' : 'Candidate signed the offer' });   // best-effort, never throws
 }
 
@@ -54,14 +55,21 @@ module.exports = async function (context, req) {
   catch (e) { context.log.error('offer link read failed', e); context.res = { status: 500, headers, body: JSON.stringify({ error: 'We couldn’t open your offer. Please try again.' }) }; return; }
   const rec = docs.find(d => d.id === id);
   const o = rec && rec.offer;
-  const valid = rec && o && o.status === 'sent' && o.signToken && o.signToken === token
+  // a rejected applicant, or one moved back from Offer Sent, cannot answer until it is sent again
+  const valid = rec && o && !rec.rejected && (!rec.at || rec.at === 'sent') && o.status === 'sent' && o.signToken && o.signToken === token
     && (!o.signTokenExpires || Date.now() < o.signTokenExpires);
   if (!valid) { context.res = { status: 404, headers, body: JSON.stringify({ error: 'This offer link is invalid, expired, or already used.' }) }; return; }
 
   if (req.method === 'GET') {
+    const attachments = [];
+    for (const f of o.attachments || []) {
+      const url = await blobs.readLink(blobs.OFFER_FILES, rec.id, f.blobPath, 120);
+      if (url) attachments.push({ name: f.name, url });
+    }
     context.res = { status: 200, headers, body: JSON.stringify({
       offer: {
         name: rec.name, role: o.role, startDate: o.startDate, pay: o.pay, payType: o.payType,
+        arrival: o.arrival, employmentType: o.employmentType, attachments,
         jobDescription: o.jobDescription, extra: o.extra, office: rec.office, provider: !!rec.provider,
       },
       declineReasons: OFFER_DECLINE_REASONS,

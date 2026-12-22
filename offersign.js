@@ -8,7 +8,8 @@
   const card = document.getElementById('card');
 
   function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
-  function money(o) { return o.pay ? esc(o.pay) + (o.payType === 'Salary' ? ' / yr' : ' / hr') : ''; }
+  /* the unit is added only when the amount was typed without one */
+  function money(o) { return o.pay ? esc(o.pay) + (/\/|hour|\bhr\b|year|\byr\b|annual|salary/i.test(o.pay) ? '' : o.payType === 'Salary' ? ' / yr' : ' / hr') : ''; }
   function fmtDate(d) { if (!d) return ''; try { return new Date(d + 'T00:00:00').toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }); } catch (e) { return d; } }
 
   async function api(method, body) {
@@ -69,9 +70,12 @@
       '<div class="row"><span class="label">Role</span><b>' + esc(o.role) + '</b></div>' +
       (o.office ? '<div class="row"><span class="label">Location</span><span>' + esc(o.office) + '</span></div>' : '') +
       (o.startDate ? '<div class="row"><span class="label">Start date</span><span>' + esc(fmtDate(o.startDate)) + '</span></div>' : '') +
+      (o.arrival ? '<div class="row"><span class="label">Arrival time</span><span>' + esc(o.arrival) + '</span></div>' : '') +
+      (o.employmentType ? '<div class="row"><span class="label">Employment type</span><span>' + esc(o.employmentType) + '</span></div>' : '') +
       (o.pay ? '<div class="row"><span class="label">Pay</span><span>' + money(o) + '</span></div>' : '') +
       (o.jobDescription ? '<p class="desc">' + esc(o.jobDescription) + '</p>' : '') +
       (o.extra ? '<p class="desc">' + esc(o.extra) + '</p>' : '') +
+      (o.attachments || []).map(f => '<div class="row"><span class="label">Attachment</span><a href="' + esc(f.url).replace(/"/g, '&quot;') + '" target="_blank" rel="noopener">' + esc(f.name) + '</a></div>').join('') +
       '<div class="actions">' +
       '<button class="btn-accept" id="goAccept">Accept &amp; sign</button>' +
       '<button class="btn-decline" id="goDecline">Decline</button>' +

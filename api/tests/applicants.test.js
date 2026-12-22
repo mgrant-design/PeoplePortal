@@ -10,7 +10,7 @@ const support = { users: [{ email: 'ada@puredental.com', admin: true }], manager
 const CHAT = 'https://chat.googleapis.com/v1/spaces/AAAAhiring1/messages?key=k&token=t';
 test.beforeEach(() => { process.env.APPLICANTS_GCHAT_WEBHOOK = CHAT; });
 const stored = () => [
-  { id: 'c1', office: 'Manorville', name: 'Cal Cand', role: 'Hygienist', stage: 'offer', offer: { status: 'draft', role: 'Hygienist', payType: 'Hourly', pay: '$41.50' }, workingInterview: { status: 'scheduled', hours: '4', rate: '$38.00' } },
+  { id: 'c1', office: 'Manorville', name: 'Cal Cand', role: 'Hygienist', stage: 'offer', offer: { status: 'draft', role: 'Hygienist', payType: 'Hourly', pay: '$41.50', startDate: '2027-01-04' }, workingInterview: { status: 'scheduled', hours: '4', rate: '$38.00' } },
   { id: 'c2', office: 'Totowa', name: 'Tia Cand', role: 'Assistant', stage: 'applied' },
 ];
 const as = (email, docs = stored()) => loadEndpoint('applicants', { identity: { email }, employees, support, optIns: ['+16315550123'],
@@ -67,7 +67,7 @@ test('HR sets the pay', async () => {
 });
 test('the Chat notice about an offer carries no pay', async () => {
   const ep = as(hal.workEmail);
-  await ep.call({ method: 'POST', body: c1({ _offerAction: 'submit', offer: { status: 'pending_approval', pay: '$41.50' } }) });
+  await ep.call({ method: 'POST', body: c1({ _offerAction: 'submit', offer: { status: 'pending_approval', pay: '$41.50', startDate: '2027-01-04' } }) });
   assert.equal(ep.net.length, 1); assert.equal(ep.net[0].body.includes('41.50'), false);
 });
 test('when the stored record cannot be read, the save is refused, so stored pay and the link are never wiped', async () => {
@@ -132,7 +132,7 @@ test('with no Chat address set, a save posts nothing and says so', async () => {
 });
 test('a manager submits an offer, and the approver is told in the portal without the pay', async () => {
   const ep = as(mia.workEmail);
-  const r = await submit(ep, { offer: { status: 'pending_approval', role: 'Hygienist' } });
+  const r = await submit(ep, { offer: { status: 'pending_approval', role: 'Hygienist', startDate: '2027-01-04' } });
   assert.equal(r.status, 200);
   const n = noticesTo(r);
   assert.deepEqual(n.map(m => m.userId), ['hal@puredental.com']);
@@ -436,14 +436,14 @@ test('someone who is not on the approver list still cannot approve, and the refu
 });
 test('submitting tells every approver in the portal, and the Chat notice waits on both', async () => {
   const ep = asTwo(mia.workEmail);
-  const r = await submit(ep, { offer: { status: 'pending_approval', role: 'Hygienist' } });
+  const r = await submit(ep, { offer: { status: 'pending_approval', role: 'Hygienist', startDate: '2027-01-04' } });
   assert.equal(r.status, 200);
   assert.deepEqual(noticesTo(r).map(m => m.userId).sort(), ['ada@puredental.com', 'hal@puredental.com']);
   assert.ok(ep.net[0].body.includes('is awaiting review from Hal HR or Ada Admin'));
 });
 test('an approver who submits is not sent their own notice', async () => {
   const ep = asTwo(ada.workEmail);
-  const r = await submit(ep, { offer: { status: 'pending_approval', role: 'Hygienist' } });
+  const r = await submit(ep, { offer: { status: 'pending_approval', role: 'Hygienist', startDate: '2027-01-04' } });
   assert.equal(r.status, 200);
   assert.deepEqual(noticesTo(r).map(m => m.userId), ['hal@puredental.com']);
 });
@@ -466,4 +466,37 @@ test('a screening call that cannot be placed says why', async () => {
   const ep = as(mia.workEmail);
   const r = await ep.call({ method: 'POST', body: { action: 'screeningCall', id: stored()[0].id, number: '6315550100' } });
   assert.equal(r.status, 409); assert.ok(r.body.error);
+});
+
+/* ---- the offer and its link ---- */
+const lastDoc = (ep) => saved(ep).body;
+test('sending the same letter again keeps the link the candidate has; a changed or resent one is new and goes to them', async () => {
+  const first = as(hal.workEmail);
+  await approve(first);
+  const sent = lastDoc(first);
+  const again = as(hal.workEmail, [sent]);
+  await approve(again, { ...sent, _offerAction: 'approve' });
+  assert.equal(lastDoc(again).offer.signToken, sent.offer.signToken);
+  assert.equal(lastDoc(again).offer.testOnly, true);
+  for (const patch of [{ _resend: true }, { offer: { ...sent.offer, role: 'Lead Hygienist' } }]) {
+    const ep = as(hal.workEmail, [sent]);
+    await approve(ep, { ...sent, _offerAction: 'approve', ...patch });
+    assert.notEqual(lastDoc(ep).offer.signToken, sent.offer.signToken);
+    assert.equal(lastDoc(ep).offer.testOnly, false);
+    assert.equal('_resend' in lastDoc(ep), false);
+  }
+});
+test('an offer cannot go out without a start date', async () => {
+  const ep = as(hal.workEmail);
+  const r = await approve(ep, { offer: { status: 'sent', role: 'Hygienist', pay: '$41.50' } });
+  assert.equal(r.status, 400); assert.equal(saved(ep), undefined);
+});
+test('the signing link does not work for a rejected applicant or one moved back from Offer Sent', async () => {
+  const offer = { status: 'sent', role: 'Hygienist', pay: '$41.50', signToken: 'tok', signTokenExpires: Date.now() + 60000 };
+  for (const [patch, status] of [[{}, 200], [{ at: 'sent' }, 200], [{ rejected: true }, 404], [{ at: 'approve' }, 404]]) {
+    const ep = loadEndpoint('offersign', { identity: null, employees, support,
+      cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/applicants') ? { status: 200, body: { Documents: [{ ...stored()[0], offer, ...patch }] } } : undefined) });
+    const r = await ep.call({ method: 'GET', query: { id: 'c1', token: 'tok' } });
+    assert.equal(r.status, status, JSON.stringify(patch));
+  }
 });

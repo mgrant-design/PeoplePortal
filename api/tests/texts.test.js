@@ -198,7 +198,7 @@ test('a step that is not the last one sends no text', live(async () => {
 }));
 
 /* ---- offer ready ---- */
-const candidate = (extra = {}) => ({ id: 'c1', office: 'Manorville', name: 'Cal Cand', role: 'Hygienist', stage: 'offer', email: 'cal@example.com', phone: '(631) 555-0123', offer: { status: 'draft', role: 'Hygienist', payType: 'Hourly', pay: '$41.50' }, ...extra });
+const candidate = (extra = {}) => ({ id: 'c1', office: 'Manorville', name: 'Cal Cand', role: 'Hygienist', stage: 'offer', email: 'cal@example.com', phone: '(631) 555-0123', offer: { status: 'draft', role: 'Hygienist', payType: 'Hourly', pay: '$41.50', startDate: '2027-01-04' }, ...extra });
 const hal = P('h1', 'Hal', { department: 'Human Resources', jobTitle: 'HR Generalist' });
 const approveOffer = async ({ cand = candidate(), optIns = ['+16315550123'], emailSent = true } = {}) => {
   const ep = loadEndpoint('applicants', { identity: { email: hal.workEmail }, employees: [hal, mia], support: { users: [], managers: [], approvers: { offer: hal.workEmail } }, optIns,

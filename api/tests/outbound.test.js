@@ -163,7 +163,7 @@ test('switches that cannot be read count as Test, even with NOTIFY_MODE set to l
 
 /* ---- sending an offer to a candidate ---- */
 const candidate = () => ({ id: 'c1', office: 'Manorville', name: 'Cal Cand', role: 'Hygienist', stage: 'offer', email: 'cal@example.com', phone: '(631) 555-0123', requestedByEmail: 'sam@puredental.com',
-  offer: { status: 'draft', role: 'Hygienist', payType: 'Hourly', pay: '$41.50' } });
+  offer: { status: 'draft', role: 'Hygienist', payType: 'Hourly', pay: '$41.50', startDate: '2027-01-04' } });
 const approveOffer = async () => {
   const ep = loadEndpoint('applicants', { identity: { email: hal.workEmail }, employees: [hal, sam, ada], support, optIns: ['+16315550123'],
     cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/applicants') ? { status: 200, body: { Documents: [candidate()] } } : undefined) });

@@ -58,12 +58,12 @@ function titleFromFile(fn) {
 }
 /* Send a raw résumé PDF to Blob Storage via /api/resumeupload; returns a pointer
    { name, blobPath, url, uploadedAt } to store in the applicant record. */
-async function uploadResume(file, applicantId) {
+async function uploadResume(file, applicantId, kind) {
   const buf = await file.arrayBuffer();
   const bytes = new Uint8Array(buf);
   let bin = ''; const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-  return pdApi('/api/resumeupload', { method: 'POST', body: { applicantId, filename: file.name, contentBase64: btoa(bin) } });
+  return pdApi('/api/resumeupload', { method: 'POST', body: { applicantId, filename: file.name, contentBase64: btoa(bin), ...(kind ? { kind } : {}) } });
 }
 function atsFmt(d) {
   const p = (typeof pdParseDate === 'function') ? pdParseDate(d) : null;
@@ -122,8 +122,15 @@ const OFFER_DECLINE_REASONS = [
 
 /* Attach a document to an offer. Local upload only — there is no Drive integration
    behind this, so there are no Drive tabs pretending otherwise. */
-function AttachPicker({ onPick, onClose }) {
-  const onFile = (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; onPick({ name: f.name, kind: 'file', source: 'Upload' }); };
+function AttachPicker({ ownerId, onPick, onClose }) {
+  const [state, setState] = useState('');
+  const onFile = (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    setState('Uploading');
+    uploadResume(f, ownerId, 'offer').then(r => onPick({ name: f.name, blobPath: r.blobPath }))
+      .catch(err => setState((err && err.message) || 'Not uploaded'));
+  };
 
   return (
     <ModalShell onClose={onClose} width={520}>
@@ -137,7 +144,7 @@ function AttachPicker({ onPick, onClose }) {
           <div style={{ border: '1.5px dashed var(--line)', borderRadius: 'var(--r-md)', padding: '26px 18px', textAlign: 'center', background: 'var(--surface-2)' }}>
             <Icon name="upload" style={{ width: 24, height: 24, color: 'var(--accent)', margin: '0 auto 8px', display: 'block' }} />
             <div style={{ fontWeight: 600, fontSize: 14 }}>Drop a file or choose from this device</div>
-            <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 3 }}>PDF, Word, or image</div>
+            <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 3 }}>{state || 'PDF, Word, or image'}</div>
           </div>
         </label>
       </div>
@@ -581,7 +588,21 @@ function OfferLetter({ a, canPay, isApprover, onSave, onSubmit, onApprove, onSen
     const next = { ...x, [k]: v };
     return (k === 'startDate' || k === 'pay') && ['sent', 'signed'].includes(x.status) ? { ...offerAsDraft(next) } : next;
   });
-  const go = (fn) => () => { if (noPay) return setErr('Add pay to send'); fn(o); };
+  const staff = (window.EMPLOYEES || []).filter(e => e.workEmail && String(e.status || '').toLowerCase() !== 'terminated');
+  const email = (v) => String(v || '').toLowerCase();
+  const leads = new Set((window.EMPLOYEES || []).map(e => email(e.managerEmail)).filter(Boolean));
+  const managers = staff.filter(e => leads.has(email(e.workEmail)) || /manager/i.test(e.jobTitle || '') || email(e.workEmail) === email(o.managerEmail)).sort((x, y) => String(x.name).localeCompare(String(y.name)));
+  // whoever added them is the manager only when they manage people at that office
+  const adder = managers.find(e => email(e.workEmail) === email(a.requestedByEmail) && (atsRemote(a) || normLoc(e.loc) === normLoc(a.office)));
+  const managerEmail = o.managerEmail || (adder ? email(adder.workEmail) : '');
+  const go = (fn) => () => {
+    if (noPay) return setErr('Add pay to send');
+    if (!o.startDate) return setErr('Add a start date to send');
+    if (!managerEmail) return setErr('Choose a manager to send');
+    const lost = (o.attachments || []).find(f => !f.blobPath);
+    if (lost) return setErr('Attach ' + lost.name + ' again');
+    fn({ ...o, managerEmail });
+  };
   const close = () => { if (editable && JSON.stringify(o) !== JSON.stringify(stored)) onSave(o); onClose(); };
   const approver = offerApprover();
   let footer = null;
@@ -595,7 +616,7 @@ function OfferLetter({ a, canPay, isApprover, onSave, onSubmit, onApprove, onSen
     <AtsBtn main onClick={() => { if (!dReason || (dReason === 'Other' && !dNote.trim())) return setErr('Choose a reason'); onDecline(dReason, dNote.trim()); }}>Save</AtsBtn>
   </> : <>
     <AtsBtn onClick={() => setDeclining(true)}>Declined</AtsBtn>
-    <AtsBtn onClick={go(onApprove)}>Resend</AtsBtn>
+    <AtsBtn onClick={go(x => onApprove(x, true))}>Resend</AtsBtn>
     <span className="ats-sp" />
     <input className="ats-fld" aria-label="Candidate’s full legal name" placeholder="Full legal name" value={sig} onChange={e => setSig(e.target.value)} />
     <AtsBtn main onClick={() => { if (!sig.trim()) return setErr('Type their name'); onSign(sig.trim()); }}>Sign</AtsBtn>
@@ -607,6 +628,7 @@ function OfferLetter({ a, canPay, isApprover, onSave, onSubmit, onApprove, onSen
         <div className="ats-fm">
           <AtsField label="Job Title"><input className="ats-fld" value={o.role || ''} onChange={e => set('role', e.target.value)} /></AtsField>
           <AtsField label="Employment Type"><select className="ats-fld" value={o.employmentType || ''} onChange={e => set('employmentType', e.target.value)}><option value="">—</option><option>Full-time</option><option>Part-time</option><option>Per diem</option></select></AtsField>
+          <AtsField label="Manager"><select className="ats-fld" value={managerEmail} onChange={e => set('managerEmail', e.target.value)}><option value="">—</option>{managers.map(m => <option key={m.id} value={email(m.workEmail)}>{m.name}</option>)}</select></AtsField>
           <AtsField label="Start"><input type="date" className="ats-fld" value={o.startDate || ''} onChange={e => set('startDate', e.target.value)} /></AtsField>
           <AtsField label="Arrival"><input className="ats-fld" value={o.arrival || ''} onChange={e => set('arrival', e.target.value)} placeholder="8:00 AM" /></AtsField>
           <AtsField label="Pay Type"><select className="ats-fld" value={o.payType || 'Hourly'} onChange={e => set('payType', e.target.value)}><option>Hourly</option><option>Salary</option></select></AtsField>
@@ -635,7 +657,7 @@ function OfferLetter({ a, canPay, isApprover, onSave, onSubmit, onApprove, onSen
         <AtsField label="Notes" wide><textarea className="ats-fld" value={dNote} onChange={e => setDNote(e.target.value.slice(0, 600))} /></AtsField>
       </div>}
       {err && <div role="alert" className="ats-err">{err}</div>}
-      {picker && <AttachPicker onPick={(att) => { set('attachments', [...(o.attachments || []), att]); setPicker(false); }} onClose={() => setPicker(false)} />}
+      {picker && <AttachPicker ownerId={a.id} onPick={(att) => { set('attachments', [...(o.attachments || []), att]); setPicker(false); }} onClose={() => setPicker(false)} />}
     </AtsPop>
   );
 }
@@ -816,12 +838,12 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
     } catch (e) { put(r); if (flash) flash('Couldn’t send it for approval (' + ((e && e.message) || 'error') + ')'); }
   };
   // Also "resend": approving an offer that is already out mints a fresh link and sends it again.
-  const approveOffer = async (r, offer) => {
+  const approveOffer = async (r, offer, resend) => {
     setPop(null);
     const next = { ...r, at: 'sent', stage: 'offer', offer: { ...offer, status: 'sent', approvedAt: Date.now(), approvedBy: me.name, sentAt: Date.now(), sentBy: me.name } };
     put(next);
     try {
-      const data = await post({ ...next, _offerAction: 'approve' });
+      const data = await post({ ...next, _offerAction: 'approve', ...(resend ? { _resend: true } : {}) });
       const em = data.emailResult, tx = data.textResult;
       const emailNote = em && em.redirected ? ' Email: redirected.' : em && em.recorded ? ' Email: recorded.' : em && em.sent ? ' Emailed to the candidate.'
         : em && em.reason === 'not configured' ? ' Candidate email not sent — email sending isn’t set up yet.'
@@ -955,8 +977,8 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
       {person && pop === 'letter' && <OfferLetter a={person} canPay={canPay} isApprover={isOfferApprover(me)} onClose={close}
         onSave={(offer) => update(person.id, { offer })}
         onSubmit={(offer) => submitOffer(person, offer)}
-        onApprove={(offer) => approveOffer(person, offer)}
-        onSendBack={(offer) => { close(); move(person, 'offer', { offer: { ...offer, status: 'draft' } }); }}
+        onApprove={(offer, resend) => approveOffer(person, offer, resend)}
+        onSendBack={(offer) => { close(); move(person, 'offer', { offer: { ...offer, status: 'draft' }, _offerAction: 'sendBack' }); }}
         onSign={(signature) => signOffer(person, signature)}
         onDecline={(reason, note) => { close(); commitOne({ ...person, offer: { ...person.offer, status: 'declined', declineReason: reason, declineNote: note, declinedAt: Date.now(), declinedBy: me.name }, _offerAction: 'declined' }); }}
         onRevise={() => { close(); move(person, 'offer', { offer: { ...offerAsDraft(person.offer) } }); }} />}

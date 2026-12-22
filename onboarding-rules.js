@@ -29,6 +29,10 @@
       { key: 'google', label: 'Google Workspace', detail: 'OU /Clinical/Hygiene · clinical@, hygiene@ · Business Starter', auto: true, ou: '/Clinical/Hygiene', groups: ['clinical', 'hygiene'], sku: 'Business Starter' },
       { key: 'denticon', label: 'Denticon', detail: 'Clinical — Hygienist · Linked to NPI' },
     ],
+    assistant: [
+      { key: 'google', label: 'Google Workspace', detail: 'OU /Clinical · clinical@ · Business Starter', auto: true, ou: '/Clinical', groups: ['clinical'], sku: 'Business Starter' },
+      { key: 'denticon', label: 'Denticon', detail: 'Clinical' },
+    ],
     frontdesk: [
       { key: 'google', label: 'Google Workspace', detail: 'OU /FrontOffice · frontdesk@ · Business Starter', auto: true, ou: '/FrontOffice', groups: ['frontdesk'], sku: 'Business Starter' },
       { key: 'denticon', label: 'Denticon', detail: 'Front Office' },
@@ -42,12 +46,13 @@
   };
 
   /* A provider whose title says dentist, DDS, DMD or doctor is a dentist; any other provider
-     is a hygienist. Insurance or billing in the department or title means insurance.
+     is a hygienist. Dental assistants and sterilization are clinical. Insurance or billing in the department or title means insurance.
      Everyone else is front desk. */
   function roleKind({ provider, providerType, role, department }) {
     const title = String(role || '');
     if (provider) return /dentist|\bdds\b|\bdmd\b|doctor|^dr\.?\s/i.test(title) || providerType === 'Dentist' ? 'dentist' : 'hygienist';
     if (/insurance|billing/i.test(String(department || '') + ' ' + title)) return 'insurance';
+    if (/dental\s*assist|steriliz/i.test(title) || (/assist/i.test(title) && /clinical/i.test(String(department || '')))) return 'assistant';
     return 'frontdesk';
   }
   const accountsFor = (kind) => (ACCOUNTS[kind] || ACCOUNTS.frontdesk).map(a => ({ ...a }));

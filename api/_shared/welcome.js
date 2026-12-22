@@ -40,7 +40,9 @@ const pill = (href, text) => `<td style="padding:0 3px"><a href="${esc(href)}" s
 function build(h, { base = 'https://peopleportal.puredental.com' } = {}) {
   const root = String(base).replace(/\/+$/, '');
   const o = h.office || {};
-  const officeName = o.name || h.officeName || '';
+  const named = o.name || h.officeName || '';
+  const remote = /remote/i.test(named);
+  const officeName = remote ? '' : named;
   const d = dateParts(h.start);
   const where = [o.address, [o.city, [o.state, o.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ');
   const mapsUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(where || ('Pure Dental ' + officeName));
@@ -50,7 +52,7 @@ function build(h, { base = 'https://peopleportal.puredental.com' } = {}) {
   const tel = 'tel:' + phone.replace(/[^\d+]/g, '');
   const [park1, park2] = twoLines(o.parking);
 
-  const tiles = [
+  const tiles = remote ? tile('person', root, 'Who Meets You', esc(h.manager || 'Your manager'), esc(h.managerTitle || '')) : [
     tile('pin', root, 'Where', nb(o.city || officeName), nb([o.state, o.zip].filter(Boolean).join(' '))),
     o.parking ? tile('car', root, 'Parking', esc(park1), esc(park2))
       : tile('phone', root, 'First Day Help', 'Call the Office', `<span style="white-space:nowrap">${esc(phone)}</span>`),
@@ -60,7 +62,7 @@ function build(h, { base = 'https://peopleportal.puredental.com' } = {}) {
 
   const subject = d ? `Your first day at Pure Dental: ${d.long}` : 'Welcome to Pure Dental';
   const preheader = [officeName && officeName + ' office', h.arrival, h.manager && h.manager + ' will meet you'].filter(Boolean).join(' · ');
-  const headline = h.arrival ? `Arrive by ${nb(h.arrival)}` : nb(officeName + ' Office');
+  const headline = remote ? nb(h.arrival || (d && d.weekday) || '') : h.arrival ? `Arrive by ${nb(h.arrival)}` : nb(officeName + ' Office');
 
   const html = `<!doctype html><html><body style="margin:0;padding:0;background:#e8eef4">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${esc(preheader)}</div>
@@ -91,7 +93,7 @@ ${d ? `<td style="vertical-align:middle;padding-right:22px">
 <div style="font-size:12px;line-height:15px;font-weight:500;letter-spacing:0.02em;color:#7a848f">Your First Day</div>
 <div style="font-size:26px;line-height:32px;font-weight:650;letter-spacing:-0.02em;color:#141a22;margin-top:3px">${headline}</div>
 <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:12px auto 0;border-collapse:collapse"><tr>
-${calUrl ? pill(calUrl, 'Add to Calendar') : ''}${pill(mapsUrl, 'Open in Maps')}
+${calUrl ? pill(calUrl, 'Add to Calendar') : ''}${remote ? '' : pill(mapsUrl, 'Open in Maps')}
 </tr></table>
 </td>
 </tr></table>

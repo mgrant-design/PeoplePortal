@@ -32,7 +32,7 @@
      RETELL_API_KEY       checks Retell's signature and schedules the callback
      RETELL_FROM_NUMBER   the number Riley calls from
      RETELL_AGENT_ID      Riley's agent, for the callback
-     RILEY_HR_EMAIL       where questions and messages go; until it's set, no email is sent */
+     RILEY_HR_EMAIL       where questions and messages go; unset, the HR mailbox */
 
 const outbound = require('../_shared/outbound');
 const retell = require('../_shared/retell');
@@ -44,6 +44,8 @@ const AGAIN = ['voicemail', 'no answer', 'no response', 'not available'];
 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/* where questions go: RILEY_HR_EMAIL, else the HR mailbox the portal writes from */
+const hrAddress = () => (process.env.RILEY_HR_EMAIL || onboarding.HR_MAILBOX).trim();
 function hrEmail(call, said, known) {
   const rows = [
     ['Called', `${known.first_name || ''} ${known.last_name || ''}`.trim()],
@@ -144,7 +146,7 @@ module.exports = async function (context, req) {
   done.saved = await outbound.recordCall(call);
 
   if (said.question || said.question_or_message || said.message) {
-    const to = (process.env.RILEY_HR_EMAIL || '').trim();
+    const to = hrAddress();
     const { subject, html } = hrEmail(call, said, known);
     done.email = await outbound.sendEmail({ to, subject, html, why: "A question or message from Riley's welcome call", fromName: 'Riley', replyTo: said.new_email || said.reply_email || (String(said.reply_to || '').includes('@') ? said.reply_to : '') || known.email });
   }
@@ -170,7 +172,7 @@ module.exports = async function (context, req) {
     if (done.callback.error) {
       const who = `${known.first_name || ''} ${known.last_name || ''}`.trim() || call.to_number;
       done.callbackEmail = await outbound.sendEmail({ why: "A callback Riley couldn't schedule",
-        to: (process.env.RILEY_HR_EMAIL || '').trim(), fromName: 'Riley',
+        to: hrAddress(), fromName: 'Riley',
         subject: `Call ${who} back: Riley couldn't schedule it`,
         html: `<p>${esc(who)} asked Riley to call back ${esc([said.callback_time, said.callback_date].filter(Boolean).join(' on ') || said.callback_at)}, at ${esc(call.to_number)}. Riley couldn't schedule it, so someone needs to.</p>`,
       });

@@ -19,6 +19,7 @@ const texts = require('../_shared/texts');
 const { siteOrigin } = texts;
 const { writeNotice } = require('../_shared/notices');
 const { hireSigned } = require('../_shared/hire');
+const blobs = require('../_shared/blobs');
 
 /* The offer approvers are the approvers.offer setting (Organization page, Approvers tab),
    checked here on the server. It is a list — any one person on it may approve and send an
@@ -106,9 +107,10 @@ async function emailOfferToCandidate(rec, req, approver, test) {
   const firstName = (rec.name || '').split(' ')[0] || 'there';
   // The letter itself carries pay (that's its job); this notice email does not, matching
   // the "pay stays in the offer letter, nowhere else" rule.
+  const atOffice = rec.office && !/remote/i.test(rec.office) ? ` at our ${rec.office} office` : '';
   const html = `
     <p>Hi ${firstName},</p>
-    <p>Congratulations — Pure Dental would like to offer you the <b>${rec.offer.role || rec.role || 'position'}</b> role${rec.office ? ` at our ${rec.office} office` : ''}.</p>
+    <p>Congratulations — Pure Dental would like to offer you the <b>${rec.offer.role || rec.role || 'position'}</b> role${atOffice}.</p>
     <p>Please review the full offer and let us know your decision here:</p>
     <p><a href="${link}" style="display:inline-block;padding:10px 18px;background:#3f82b4;color:#fff;border-radius:6px;text-decoration:none;font-weight:600;">Review &amp; respond to your offer</a></p>
     <p>This link is unique to you — please don't forward it. If you have questions, just reply to this email.</p>
@@ -162,17 +164,42 @@ async function screeningCall({ rec, coll, me, identity, number }) {
   if (up.status !== 200 && up.status !== 201) throw new Error('applicant save failed: ' + up.status);
   return { status: 200, body: { ok: true, redirected: !!placed.redirected, screening: next.screening } };
 }
+/* A connected screening call is kept on the applicant and moves them to the note, whether or
+   not anyone was still watching the call. */
+async function markScreened(rec, coll) {
+  const next = { ...rec, screening: { ...rec.screening, connectedAt: Date.now() }, ...(rec.at === 'call' ? { at: 'note', atSince: Date.now() } : {}) };
+  await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: next, partitionKey: next.office, upsert: true });
+  return next;
+}
+async function settleCalls(docs, coll) {
+  const DAY = 86400000;
+  return Promise.all(docs.map(async (d) => {
+    const s = d.screening;
+    if (!s || !s.entryId || s.connectedAt || Date.now() - (s.placedAt || 0) > 7 * DAY) return d;
+    try {
+      const e = await outbound.getEntry(s.entryId);
+      return e && e.info && e.info.live && e.info.live.step === 'connected' ? await markScreened(d, coll) : d;
+    } catch (err) { return d; }
+  }));
+}
+/* stored files open through links that last an hour; the record keeps the plain address */
+async function withFileLinks(rec) {
+  if (!(rec.resumes || []).some(f => f.blobPath)) return rec;
+  return { ...rec, resumes: await Promise.all(rec.resumes.map(async (f) => ({ ...f, url: (await blobs.readLink(blobs.RESUMES, rec.id, f.blobPath)) || f.url }))) };
+}
+/* what the letter says. Two offers with the same print are the same offer. */
+function offerPrint(o) {
+  if (!o) return '';
+  const said = [o.role, o.employmentType, o.startDate, o.arrival, o.payType, o.pay, o.jobDescription, o.extra, o.managerEmail, (o.attachments || []).map(f => f.blobPath || f.name)];
+  return crypto.createHash('sha1').update(JSON.stringify(said.map(v => v || ''))).digest('hex');
+}
 /* how far that call has got, and whether the two were connected */
 async function screeningState(rec, coll) {
   const s = rec.screening || {};
   const entry = s.entryId ? await outbound.getEntry(s.entryId) : null;
   const info = (entry && entry.info) || {};
   const step = info.live ? info.live.step : '';
-  if (step === 'connected' && !s.connectedAt) {
-    const next = { ...rec, screening: { ...s, connectedAt: Date.now() } };
-    await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: next, partitionKey: next.office, upsert: true });
-    rec = next;
-  }
+  if (step === 'connected' && !s.connectedAt) rec = await markScreened(rec, coll);
   return { step, note: info.callBack || null, screening: rec.screening || null };
 }
 
@@ -271,6 +298,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       try { docs = (await listAll(coll)).map(strip); }
       catch (e) { throw new Error('applicants read failed: ' + e.message); }
       if (!viewAll) docs = docs.filter(mine);
+      docs = await settleCalls(docs, coll);
       // Never hand the candidate's self-service sign token to anyone browsing the pipeline —
       // it's effectively a bearer credential for accepting/declining that one offer.
       docs = docs.map(d => d.offer && d.offer.signToken ? { ...d, offer: { ...d.offer, signToken: undefined, signTokenExpires: undefined } } : d);
@@ -286,7 +314,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       // One audit entry per view request (not per record) — enough to answer "who looked
       // at the pool and when" without a write per row on every page load.
       logAudit({ subjectType: 'applicant', subjectId: 'pool', action: 'viewed', actorEmail: identity.email, detail: `Viewed ${docs.length} applicant record(s)` });
-      return { status: 200, body: { applicants: docs } };
+      return { status: 200, body: { applicants: await Promise.all(docs.map(withFileLinks)) } };
     }
 
     /* ---------- WRITE: upsert one applicant ---------- */
@@ -360,6 +388,9 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (isApproveAction && !(doc.offer && String(doc.offer.pay || '').trim())) {
       return { status: 400, body: { error: 'Add the pay before the offer goes out' } };
     }
+    if ((isApproveAction || isSubmitAction) && !(doc.offer && /^\d{4}-\d{2}-\d{2}$/.test(String(doc.offer.startDate || '')))) {
+      return { status: 400, body: { error: 'Add the start date before the offer goes out' } };
+    }
     // Once an offer is sent, signed or declined, only the approver changes it. Anyone else's
     // save of the applicant (feedback, notes, stage) goes through with the stored offer kept.
     const storedOffer = (prevRec && prevRec.offer) || null;
@@ -387,7 +418,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (hoursSentNow && !(wi.date && Number(wi.hours) > 0)) {
       return { status: 400, body: { error: 'Enter the day and the hours worked first' } };
     }
-    const { _offerAction, hirePending: _hp, employeeId: _eid, ...clean } = withoutPayMarker(doc);
+    const { _offerAction, _resend, hirePending: _hp, employeeId: _eid, ...clean } = withoutPayMarker(doc);
     // once the signature made an employee, the applicant stays hired: a save from a browser that hasn't seen the hire can't move it back
     if (prevRec && prevRec.stage === 'hired' && (prevRec.employeeId || prevRec.hirePending)) {
       clean.stage = 'hired';
@@ -398,11 +429,13 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const hireMarks = { ...((prevRec && prevRec.employeeId) ? { employeeId: prevRec.employeeId } : {}),
       ...((signedNow || (prevRec && prevRec.hirePending)) ? { hirePending: true } : {}) };
     const rec = { ...clean, ...hireMarks, updatedBy: identity.email, updatedAt: new Date().toISOString() };
+    if (Array.isArray(rec.resumes)) rec.resumes = rec.resumes.map(f => (f && f.blobPath && f.url ? { ...f, url: String(f.url).split('?')[0] } : f));
     /* told: which one-time messages have gone out for this person. It is the server's. A message
        already sent once goes to the test destinations the next time (someone moved back and
        forward again), never to the real recipient. */
     const told = { ...((prevRec && prevRec.told) || {}) };
     delete rec.told;
+    if (reopening) Object.keys(told).forEach(k => delete told[k]);
     /* screening is the server's too (the call action above) */
     if (prevRec && prevRec.screening) rec.screening = { ...prevRec.screening, ...(rec.screening && rec.screening.note !== undefined ? { note: rec.screening.note, notedBy: rec.screening.notedBy, notedAt: rec.screening.notedAt } : {}) };
     if (isApproveAction) rec.at = 'sent';
@@ -411,9 +444,15 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     // Approve-and-send mints the candidate's one-time self-service token here, server-side
     // only — never accepted from the client — so the link mailed out always matches what's
     // actually stored. Valid 14 days; offersign.js clears it the moment it's used.
+    const print = offerPrint(rec.offer);
+    // the same letter sent again by moving back and forward: the candidate has it and its link still works
+    const sameOffer = isApproveAction && !doc._resend && !!(storedOffer && storedOffer.status === 'sent' && storedOffer.signToken
+      && storedOffer.sentPrint === print && storedOffer.signTokenExpires > Date.now());
     if (isApproveAction && rec.offer) {
-      rec.offer = { ...rec.offer, signToken: crypto.randomBytes(24).toString('hex'), signTokenExpires: Date.now() + 14 * 24 * 60 * 60 * 1000 };
-    }
+      const link = sameOffer ? { signToken: storedOffer.signToken, signTokenExpires: storedOffer.signTokenExpires }
+        : { signToken: crypto.randomBytes(24).toString('hex'), signTokenExpires: Date.now() + 14 * 24 * 60 * 60 * 1000 };
+      rec.offer = { ...rec.offer, ...link, sentPrint: print, testOnly: sameOffer };   // testOnly shows as Sent · Test
+    } else if (rec.offer && storedOffer && storedOffer.sentPrint) rec.offer = { ...rec.offer, sentPrint: storedOffer.sentPrint };
     // A new applicant is asked once, by email, whether they want texts. One who cannot be
     // asked yet (no email on file, or the text service has not approved the registration)
     // is marked pending and asked on a later save.
@@ -426,18 +465,20 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     /* which messages this save sets off, marked before it is stored */
     const wasStatus = storedOffer ? storedOffer.status : null;
     const nowStatus = rec.offer ? rec.offer.status : null;
-    const submitted = isSubmitAction && nowStatus === 'pending_approval' && wasStatus !== 'pending_approval';
+    const submitted = isSubmitAction && nowStatus === 'pending_approval' && (wasStatus !== 'pending_approval' || told.submit !== print);
     const declined = isDeclineAction && nowStatus === 'declined' && wasStatus !== 'declined';
+    // sent back to whoever drafted it: the next submission is news to the approver again
+    if (_offerAction === 'sendBack' && isTheApprover) delete told.submit;
     const stageKey = 'stage:' + (rec.rejected ? 'rejected' : rec.stage);
     const key = isApproveAction ? 'offer' : submitted ? 'submit' : declined ? 'decline'
       : (!prevRec || (rec.rejected && !prevRec.rejected) || prevRec.stage !== rec.stage) ? stageKey : '';
-    const repeat = !!(key && told[key]);
+    /* an offer message repeats only when it is about the very same letter */
+    const repeat = isApproveAction ? sameOffer : key === 'submit' || key === 'decline' ? told[key] === print : !!(key && told[key]);
     const hoursRepeat = !!told.hours;
-    if (key) told[key] = told[key] || Date.now();
+    if (key) told[key] = key === 'submit' || key === 'decline' || key === 'offer' ? print : told[key] || Date.now();
     if (hoursSentNow) told.hours = told.hours || Date.now();
     for (const r of ['ip', 'vi']) if (rec.interviews && rec.interviews[r] && rec.interviews[r].sentAt) told['schedule:' + r] = told['schedule:' + r] || Date.now();
     rec.told = told;
-    if (isApproveAction && rec.offer) rec.offer = { ...rec.offer, testOnly: repeat };   // shown as Sent · Test
 
     const up = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: rec, partitionKey: rec.office, upsert: true });
     if (up.status !== 200 && up.status !== 201) throw new Error('applicant save failed: ' + up.status);
@@ -512,5 +553,5 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (stored.hirePending && !stored.employeeId) stored = await hireSigned(context, stored, identity.email);
     const outApplicant = withoutTextKey(withoutSignatureImage(seesPay ? stored : withoutPay(stored)));
     if (outApplicant.offer && outApplicant.offer.signToken) outApplicant.offer = { ...outApplicant.offer, signToken: undefined, signTokenExpires: undefined };
-    return { status: 200, body: { ok: true, applicant: outApplicant, notify, emailResult, textResult, hoursNotice } };
+    return { status: 200, body: { ok: true, applicant: await withFileLinks(outApplicant), notify, emailResult, textResult, hoursNotice } };
 });

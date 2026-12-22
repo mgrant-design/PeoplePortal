@@ -106,6 +106,8 @@ function callDetails(run, office) {
 
 async function placeWelcomeCall(run, office, { forRun = true } = {}) {
   const at = new Date().toISOString();
+  // Riley's welcome call is about arriving at an office
+  if (/remote/i.test(run.office || '')) return { outcome: 'skipped', reason: 'remote hire', at };
   const r = await outbound.placeCall({ to: run.mobile, name: run.name, email: run.personalEmail, vars: callDetails(run, office || { name: run.office }),
     why: 'Welcome call for ' + run.name, metadata: forRun ? { runId: run.id } : {}, firstDay: retell.firstDayAt(run.start, run.arrival) });
   if (r.placed && r.redirected) return { outcome: 'test', to: run.mobile, phones: (r.sentTo || []).length, callIds: r.callIds, at };
@@ -266,4 +268,4 @@ async function sendTest(channel, employee, { employees, support }) {
   throw new Error('unknown channel ' + channel);
 }
 
-module.exports = { TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, cardFor, setupAuto, callDetails, callResult, sendTest };
+module.exports = { HR_MAILBOX, TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, cardFor, setupAuto, callDetails, callResult, sendTest };

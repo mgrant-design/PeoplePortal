@@ -26,7 +26,7 @@ function newHireApplicant(f, me, at, id) {
   return {
     id, name, first: cut > 0 ? name.slice(0, cut) : name, last: cut > 0 ? name.slice(cut + 1) : '',
     role, dept: f.dept || '', office: f.office || '', source: 'Submitted by ' + who,
-    email: String(f.email || '').trim(), phone: String(f.phone || '').trim(), provider: false,
+    email: String(f.email || '').trim(), phone: String(f.phone || '').trim(), provider: !!f.provider,
     stage: 'offer', rating: 0, applied: new Date(at).toISOString().slice(0, 10), feedback: [], notes: [],
     requestedByEmail: String(me.workEmail || '').toLowerCase(), requestedByName: who,
     offer: { status: 'pending_approval', role, employmentType: f.type === 'PT' ? 'Part-time' : 'Full-time', startDate: f.startDate || '',
@@ -498,6 +498,7 @@ function NewHireForm({ me, access, offices, onBack, onOpenApplicant }) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 }}>
           <PF label="Full name" req><input value={f.name} onChange={e => set('name', e.target.value)} style={_pf} /></PF>
           <PF label="Position" req><input value={f.jobTitle} onChange={e => set('jobTitle', e.target.value)} style={_pf} /></PF>
+          <PF label="Clinical provider"><input type="checkbox" checked={!!f.provider} onChange={e => set('provider', e.target.checked)} style={{ width: 20, height: 20 }} /></PF>
           <PF label="Department"><select value={f.dept} onChange={e => set('dept', e.target.value)} style={{ ..._pf, appearance: 'auto' }}>{depts.map(d => <option key={d}>{d}</option>)}</select></PF>
           <PF label="Employment type" req><select value={f.type} onChange={e => set('type', e.target.value)} style={{ ..._pf, appearance: 'auto' }}><option value="FT">Full-time</option><option value="PT">Part-time</option></select></PF>
           <PF label="Home office" req><select value={f.office} onChange={e => set('office', e.target.value)} style={{ ..._pf, appearance: 'auto' }}>{offices.map(o => <option key={o}>{o}</option>)}</select></PF>
