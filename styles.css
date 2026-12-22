@@ -1056,6 +1056,7 @@ div:has(> .sched-aside.nar){flex-wrap:wrap}
 .ats-err{margin-top:10px;font-size:13px;color:var(--danger)}
 .ats-status{min-height:40px;display:grid;place-items:center;font-size:17px;font-weight:600}
 .ats-fm textarea.ats-fld{height:84px;resize:none}
+.ats-fm.ats-mail textarea.ats-fld{height:min(260px,39vh)}
 .ats-fm .ats-ck{display:flex}.ats-fm .ats-ck input{margin:0}
 .ats-fm label.ats-ck span{display:inline;margin:0}
 .ats-cm b i{font-style:normal;font-weight:400;color:var(--ink-3)}

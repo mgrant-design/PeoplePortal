@@ -21,6 +21,7 @@ const { writeNotice } = require('../_shared/notices');
 const { hireSigned } = require('../_shared/hire');
 const blobs = require('../_shared/blobs');
 const testPerson = require('../_shared/testperson');
+const screener = require('../_shared/screening-email');
 
 /* The offer approvers are the approvers.offer setting (Organization page, Approvers tab),
    checked here on the server. It is a list — any one person on it may approve and send an
@@ -327,6 +328,30 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       if (!rec) return { status: 404, body: { error: 'Applicant not found' } };
       return screeningCall({ rec, coll, me, identity, number: body.number });
     }
+    /* ---------- the screening email: its draft, and Send from the pop-up ---------- */
+    if (body && (body.action === 'screeningDraft' || body.action === 'screeningEmail')) {
+      const rec = (await listAll(coll)).map(strip).find(d => d.id === body.id && (viewAll || mine(d)));
+      if (!rec) return { status: 404, body: { error: 'Applicant not found' } };
+      if (!screener.isRemote(rec) || rec.rejected) return { status: 409, body: { error: 'The screening email is for remote applicants still in play' } };
+      const sender = { name: nameOf(me) || identity.email, email: String(identity.email || '').toLowerCase() };
+      if (body.action === 'screeningDraft') return { status: 200, body: { ok: true, ...screener.draft(rec, sender) } };
+      const told = { ...(rec.told || {}) };
+      const next = { ...rec };
+      const screeningResult = await screener.send({ rec: next, told, sender, subject: body.subject, message: body.message });
+      let stored = rec;
+      if (screeningResult.sent) {
+        next.told = told;
+        if (next.at !== rec.at) next.atSince = Date.now();
+        next.updatedBy = identity.email; next.updatedAt = new Date().toISOString();
+        const up = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: next, partitionKey: next.office, upsert: true });
+        if (up.status !== 200 && up.status !== 201) throw new Error('applicant save failed: ' + up.status);
+        stored = strip(up.body);
+        await logAudit({ subjectType: 'applicant', subjectId: rec.id, action: 'edited', actorEmail: identity.email, detail: 'Screening email sent' });
+      }
+      const out = withoutTextKey(withoutSignatureImage(seesPay ? stored : withoutPay(stored)));
+      if (out.offer && out.offer.signToken) out.offer = { ...out.offer, signToken: undefined, signTokenExpires: undefined };
+      return { status: 200, body: { ok: true, applicant: await withFileLinks(out), screeningResult } };
+    }
     /* ---------- the Test mark, and what only a marked person may do: administrators ---------- */
     if (body && ['setTest', 'testBack', 'resetTest'].includes(body.action)) {
       if (!c.access.flags.isAdmin) return { status: 403, body: { error: 'Only an administrator can do that' } };
@@ -459,6 +484,12 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     /* screening is the server's too (the call action above) */
     if (prevRec && prevRec.screening) rec.screening = { ...prevRec.screening, ...(rec.screening && rec.screening.note !== undefined ? { note: rec.screening.note, notedBy: rec.screening.notedBy, notedAt: rec.screening.notedAt } : {}) };
     if (isApproveAction) rec.at = 'sent';
+    // marking the résumé reviewed sends a remote applicant the screening email, unless the portal is set to wait for Send
+    let screeningResult;
+    const wasNew = !!prevRec && (prevRec.at ? prevRec.at === 'review' : (prevRec.stage || 'applied') === 'applied');
+    if (wasNew && rec.at === 'call' && !rec.rejected && screener.isRemote(rec) && screener.sendMode(c) === 'auto') {
+      screeningResult = await screener.send({ rec, told, sender: { name: nameOf(me) || identity.email, email: String(identity.email || '').toLowerCase() } });
+    }
     if (!prevRec || (rec.at || rec.stage) !== (prevRec.at || prevRec.stage)) rec.atSince = Date.now();
     else if (prevRec.atSince) rec.atSince = prevRec.atSince;
     // Approve-and-send mints the candidate's one-time self-service token here, server-side
@@ -574,5 +605,5 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (stored.hirePending && !stored.employeeId) stored = await hireSigned(context, stored, identity.email);
     const outApplicant = withoutTextKey(withoutSignatureImage(seesPay ? stored : withoutPay(stored)));
     if (outApplicant.offer && outApplicant.offer.signToken) outApplicant.offer = { ...outApplicant.offer, signToken: undefined, signTokenExpires: undefined };
-    return { status: 200, body: { ok: true, applicant: await withFileLinks(outApplicant), notify, emailResult, textResult, hoursNotice } };
+    return { status: 200, body: { ok: true, applicant: await withFileLinks(outApplicant), notify, emailResult, textResult, hoursNotice, screeningResult } };
 });

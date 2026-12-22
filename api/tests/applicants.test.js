@@ -523,3 +523,35 @@ test('only an administrator sets the Test mark, and an ordinary save never chang
   await other.call({ method: 'POST', body: { ...stored()[0], test: true } });
   assert.equal('test' in saved(other).body, false);
 });
+
+/* ---- the screening email for a remote applicant ---- */
+const fresh = (extra) => [{ id: 's1', first: 'Rae', last: 'Ng', name: 'Rae Ng', role: 'Insurance Coordinator', office: 'Remote', email: 'rae@example.com', stage: 'applied', at: 'review', ...extra }];
+const mailSends = () => { const sent = []; require(require('path').join(__dirname, '..', '_shared', 'email.js')).sendEmail = async (m) => { sent.push(m); return { sent: true }; }; return sent; };
+const reviewed = (ep, docs) => ep.call({ method: 'POST', body: { ...docs[0], stage: 'screening', at: 'call' } });
+test('marking a remote applicant reviewed sends the screening email and marks the step sent', async () => {
+  const docs = fresh(); const ep = asWith(hal.workEmail, docs); const sent = mailSends();
+  const r = await reviewed(ep, docs);
+  assert.equal(r.status, 200); assert.equal(sent.length, 1);
+  assert.match(sent[0].subject, /Insurance Coordinator/); assert.match(sent[0].html, /Hi Rae/);
+  const rec = saved(ep).body;
+  assert.equal(rec.at, 'note'); assert.ok(rec.screening.emailedAt); assert.ok(rec.told.screening);
+});
+test('an office applicant, and a remote one with no email, get no screening email', async () => {
+  for (const extra of [{ office: 'Manorville' }, { email: '' }]) {
+    const docs = fresh(extra); const ep = asWith(hal.workEmail, docs); const sent = mailSends();
+    await reviewed(ep, docs);
+    assert.equal(sent.filter(m => /Your application/.test(m.subject)).length, 0);
+    assert.equal(saved(ep).body.at, 'call');
+  }
+});
+test('set to wait, review sends nothing and Send from the pop-up sends what was typed', async () => {
+  const docs = fresh(); let sent = mailSends();
+  const load = () => loadEndpoint('applicants', { identity: { email: hal.workEmail }, employees: [...employees, acc], support: { ...support, applicants: { screeningSend: 'draft' } },
+    cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/applicants') ? { status: 200, body: { Documents: docs } } : undefined) });
+  const ep = load(); sent = mailSends(); await reviewed(ep, docs);
+  assert.equal(sent.length, 0); assert.equal(saved(ep).body.at, 'call');
+  const ep2 = load(); sent = mailSends();
+  const r = await ep2.call({ method: 'POST', body: { action: 'screeningEmail', id: 's1', subject: 'Hello', message: 'Typed <b> text' } });
+  assert.equal(r.body.screeningResult.sent, true); assert.equal(sent.length, 1);
+  assert.equal(sent[0].subject, 'Hello'); assert.match(sent[0].html, /Typed &lt;b&gt; text/);
+});

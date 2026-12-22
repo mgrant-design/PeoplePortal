@@ -670,6 +670,34 @@ function OfferLetter({ a, canPay, isApprover, onSave, onSubmit, onApprove, onSen
   );
 }
 
+/* the screening email, filled in from the server's draft; the portal sends it */
+function AtsMail({ a, post, onSent, onClose }) {
+  const [f, setF] = useState({ subject: '', message: '' });
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }));
+  useEffect(() => {
+    post({ action: 'screeningDraft', id: a.id }).then(d => setF({ subject: d.subject || '', message: d.message || '' }))
+      .catch(e => setErr((e && e.message) || 'No draft'));
+  }, []);
+  const send = () => {
+    if (busy) return;
+    if (!a.email) return setErr('No email on file');
+    setBusy(true); setErr('');
+    post({ action: 'screeningEmail', id: a.id, subject: f.subject, message: f.message })
+      .then(d => { if (d.screeningResult && d.screeningResult.sent) return onSent(d.applicant); setBusy(false); setErr('Not sent: ' + ((d.screeningResult || {}).reason || 'unknown')); })
+      .catch(e => { setBusy(false); setErr((e && e.message) || 'Not sent'); });
+  };
+  return (
+    <AtsPop title={'Screening Email · ' + a.name} onClose={onClose} footer={<>{err && <span role="alert">{err}</span>}<AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={send}>Send</AtsBtn></>}>
+      <div className="ats-fm ats-mail">
+        <AtsField label="To" wide><input className="ats-fld" value={a.email || ''} readOnly /></AtsField>
+        <AtsField label="Subject" wide><input className="ats-fld" value={f.subject} onChange={set('subject')} /></AtsField>
+        <AtsField label="Message" wide><textarea className="ats-fld" rows={9} value={f.message} onChange={set('message')} /></AtsField>
+      </div>
+    </AtsPop>
+  );
+}
+
 /* ------- the person: one row per stage ------- */
 function atsRows(a) {
   const at = atsAt(a), q = atsSeq(a), ix = q.indexOf(at), by = a.requestedByName || '—';
@@ -680,19 +708,20 @@ function atsRows(a) {
     rows.push({ key: name, name, state, ...(on ? cur() : state === 'done' ? done() : {}) });
   };
   add('New Applicant', ['review'],
-    () => ({ chip: ['Waiting'], text: [by, a.source, atsFmt(a.applied)].filter(Boolean).join(' · '), pop: 'resume', button: ['Review', 'resume'] }),
+    () => ({ text: [by, a.source, atsFmt(a.applied)].filter(Boolean).join(' · '), pop: 'resume', button: ['Review', 'resume'] }),
     () => ({ chip: ['Reviewed', 'ok'], text: [by, atsFmt(a.applied)].filter(Boolean).join(' · '), pop: 'resume' }));
-  const called = [s.by || by, s.placedAt ? atsStamp(s.placedAt) : ''].filter(Boolean).join(' · ');
+  const reached = remote ? s.emailedAt : s.placedAt;
+  const called = [s.by || by, reached ? atsStamp(reached) : ''].filter(Boolean).join(' · ');
   add(remote ? 'Screening Email' : 'Screening Call', ['call', 'note'],
     () => at === 'call'
-      ? { chip: ['Waiting'], text: [by, remote ? a.email : a.phone].filter(Boolean).join(' · '), button: [remote ? 'Email' : 'Call', remote ? 'email' : 'call'] }
-      : { chip: [s.note ? 'Noted' : remote ? 'Sent' : s.connectedAt ? 'Called' : 'No Note', s.note || s.connectedAt ? 'ok' : ''], text: called, pop: 'note', button: ['Note', 'note'] },
+      ? { text: [by, remote ? a.email : a.phone].filter(Boolean).join(' · '), button: [remote ? 'Email' : 'Call', remote ? 'email' : 'call'] }
+      : { chip: [s.note ? 'Noted' : remote ? (s.emailedAt ? (s.test ? 'Sent · Test' : 'Sent') : 'Not Sent') : s.connectedAt ? 'Called' : 'No Note', s.note || s.connectedAt || s.emailedAt ? 'ok' : ''], text: called, pop: 'note', button: ['Note', 'note'] },
     () => ({ chip: [remote ? 'Answered' : 'Called', 'ok'], text: called || by, pop: 'note' }));
   const kind = atsKind(a), iv = (a.interviews || {})[kind] || {}, got = atsFeedbackFor(a, kind), n = atsInterviewers(a, kind).length;
   const when = [ATS_KINDS[kind], iv.day ? atsFmt(iv.day) : '', iv.time].filter(Boolean).join(' · ');
   const avg = got.filter(f => f.rating);
   add(ATS_ROUNDS[kind], ATS_ROUND_KEYS[kind],
-    () => /_s$/.test(at) ? { chip: ['Not Scheduled'], text: by, button: ['Schedule', 'sched_' + kind] }
+    () => /_s$/.test(at) ? { text: by, button: ['Schedule', 'sched_' + kind] }
       : { chip: [n ? `${got.length} of ${n} In` : `${got.length} In`, n && got.length >= n ? 'ok' : ''], text: when, pop: 'fb_' + kind, button: ['Feedback', 'fb_' + kind] },
     () => iv.sentAt || got.length
       ? { chip: [n ? `${got.length} of ${n} In` : 'Done', 'ok'], text: [when, avg.length ? (avg.reduce((t, f) => t + f.rating, 0) / avg.length).toFixed(1) + ' average' : ''].filter(Boolean).join(' · '), pop: 'fb_' + kind }
@@ -701,15 +730,15 @@ function atsRows(a) {
   else {
     const met = wi.date || wi.day;
     add(ATS_ROUNDS.wi, ATS_ROUND_KEYS.wi,
-      () => at === 'wi_s' ? { chip: ['Not Scheduled'], text: by, button: ['Schedule', 'sched_wi'] }
-        : { chip: wi.status === 'sent' ? ['Hours Sent', 'ok'] : ['Waiting'], text: [...(wi.interviewers || []).map(atsPersonName), atsFmt(met), wi.status === 'sent' ? wi.hours + ' hours' : ''].filter(v => v && v !== '—').join(' · '), button: ['Hours', 'hours'] },
+      () => at === 'wi_s' ? { text: by, button: ['Schedule', 'sched_wi'] }
+        : { chip: wi.status === 'sent' ? ['Hours Sent', 'ok'] : null, text: [...(wi.interviewers || []).map(atsPersonName), atsFmt(met), wi.status === 'sent' ? wi.hours + ' hours' : ''].filter(v => v && v !== '—').join(' · '), button: ['Hours', 'hours'] },
       () => ({ chip: wi.status === 'sent' ? ['Hours Sent', 'ok'] : met ? ['Done'] : ['None'], text: wi.date && wi.hours ? atsFmt(wi.date) + ' · ' + wi.hours + ' hours' : '' }));
     rows[rows.length - 1].second = true;
   }
   const money = o.pay || (o.payOnFile ? 'Pay on file' : '');
   add('Offer Pending Approval', ['offer', 'approve'],
-    () => at === 'offer' ? { chip: ['Waiting'], text: by, pop: 'letter', button: ['Offer', 'letter'] }
-      : { chip: ['Waiting'], text: [offerApprover().name, o.submittedAt ? atsStamp(o.submittedAt) : ''].filter(Boolean).join(' · '), pop: 'letter', button: ['Offer', 'letter'] },
+    () => at === 'offer' ? { text: by, pop: 'letter', button: ['Offer', 'letter'] }
+      : { text: [offerApprover().name, o.submittedAt ? atsStamp(o.submittedAt) : ''].filter(Boolean).join(' · '), pop: 'letter', button: ['Offer', 'letter'] },
     () => ({ chip: ['Approved', 'ok'], text: [o.approvedBy, atsStamp(o.approvedAt), money].filter(v => v && v !== '—').join(' · '), pop: 'letter' }));
   const signed = () => ({ chip: ['Signed', 'ok'], text: [a.name, atsStamp(o.signedAt)].join(' · '), pop: 'letter', green: true });
   add('Offer Sent', ['sent', 'signed'],
@@ -816,7 +845,11 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
   /* save one record; the server's copy replaces the screen's when it answers */
   const commitOne = async (next) => {
     put(next);
-    try { const d = await post(next); if (d.applicant) put({ ...d.applicant }); return d; }
+    try {
+      const d = await post(next); if (d.applicant) put({ ...d.applicant });
+      if (d.screeningResult && !d.screeningResult.sent && flash) flash('Screening email not sent: ' + (d.screeningResult.reason || 'unknown'));
+      return d;
+    }
     catch (e) { if (flash) flash('Couldn’t save to the server (' + ((e && e.message) || 'error') + ')'); return null; }
   };
   const find = (id) => latest.current.find(a => a.id === id);
@@ -943,7 +976,6 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
   const round = pop && /^(sched|fb)_/.test(pop) ? pop.split('_')[1] : '';
   const close = () => setPop(null);
   const openPop = (k) => {
-    if (k === 'email') { window.location.href = 'mailto:' + (person.email || ''); move(person, 'note'); return; }
     setPop(k);
   };
   const canPay = access.caps.payroll;
@@ -989,6 +1021,7 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
       {person && pop === 'surereset' && <AtsSure title="Are you sure?" yes="Reset" onClose={close} onYes={() => { close(); testAction({ action: 'resetTest', id: person.id }); }} />}
       {person && pop === 'edit' && <AtsDetails a={person} offices={offices} onClose={close} onSave={(f) => { close(); update(person.id, f); }} />}
       {person && pop === 'resume' && <AtsResume a={person} onClose={close} />}
+      {person && pop === 'email' && <AtsMail a={person} post={post} onClose={close} onSent={(next) => { close(); if (next) put(next); }} />}
       {person && pop === 'call' && <AtsCall a={person} me={me} onClose={close} onConnected={(screening, connected) => {
         const r = find(person.id); if (!r) return;
         if (connected) move({ ...r, screening }, 'note'); else put({ ...r, screening });
