@@ -162,9 +162,13 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
     const doc = await numbers();
     doc.numbers = { ...doc.numbers, [myEmail]: number };
     await db.cosmos({ verb: 'POST', resId: APP, path: `/${APP}/docs`, body: doc, partitionKey: NUMBERS_DOC, upsert: true });
-    /* Riley's call flow has no call back in it yet, so there is nothing for her to say to
-       either person. The number is kept; the call is placed here once her flow has it. */
-    throw new HttpError(409, "Riley's call flow has no call back yet");
+    const first = (c.me && c.me.first) || myEmail.split('@')[0];
+    const placed = await outbound.placeJoinCall({ kind: 'callback',
+      employee: { number, first, name: nameOf(c.me || {}) || first, email: myEmail },
+      other: { number: entry.info.number, name: entry.info.name || 'the caller', email: entry.info.email },
+      question: entry.info.question, why: 'Call back: ' + (entry.info.name || 'a caller'), metadata: { entryId: entry.id } });
+    if (!placed.placed) throw new HttpError(409, placed.reason || 'Not placed');
+    return { status: 200, body: { ok: true } };
   }
   if (input.action === 'answered') {
     const entry = await outbound.getEntry(String(input.id || ''));

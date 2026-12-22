@@ -54,6 +54,33 @@ function hrEmail(call, said, known) {
   return { subject: `${said.question || said.question_or_message ? 'Question' : 'Message'} from Riley's call with ${who}`, html };
 }
 
+/* The employee may have asked to be rung again, or the other person may not have picked up.
+   Either is saved on the question it was about (metadata.entryId), for the Outbox. */
+async function joinEnded(call, said, known, kind, done) {
+  const meta = call.metadata || {};
+  const how = outbound.callHow(call);
+  let again = null;
+  if (said.again_at) {
+    const at = Date.parse(said.again_at);
+    if (Number.isFinite(at) && at > Date.now() - 10 * 60 * 1000) {
+      again = await outbound.placeJoinCall({ kind, at, why: 'Call again, as asked', metadata: { entryId: meta.entryId },
+        employee: { number: call.to_number, first: known.manager_first, name: known.manager_first },
+        other: { number: known.other_number, name: known.other_name }, role: known.role, question: known.question });
+    } else again = { placed: false, reason: `couldn't read a time from "${said.again_at}"` };
+    done.again = again;
+  }
+  if (!meta.entryId) return;
+  const note = {
+    at: new Date(call.end_timestamp || Date.now()).toISOString(),
+    notPickedUp: said.outcome === 'not_picked_up', who: known.other_name || '',
+    again: again && again.scheduled ? again.scheduled : '',
+    failed: again && !again.scheduled && !again.placed ? again.reason : '',
+    how,
+  };
+  try { done.note = !!(await outbound.threadCall(meta.entryId, call, 'Call back · ' + (known.manager_first || ''), note)); }
+  catch (e) { done.note = { error: e.message }; }
+}
+
 module.exports = async function (context, req) {
   const raw = req.rawBody || JSON.stringify(req.body || {});
   if (!retell.signed(raw, req.headers['x-retell-signature'])) {
@@ -66,6 +93,15 @@ module.exports = async function (context, req) {
   const said = call.collected_dynamic_variables || {};
   const known = call.retell_llm_dynamic_variables || {};
   const done = {};
+  /* a call that connects an employee to someone: none of the new-hire follow-ups apply */
+  const join = call.metadata && call.metadata.join;
+  if (join) {
+    if (!call.metadata.entryId) done.saved = await outbound.recordCall(call);
+    await joinEnded(call, said, known, join, done);
+    context.log('retellwebhook', call.call_id, JSON.stringify(done));
+    context.res = { status: 200, headers: { 'Content-Type': 'application/json' }, body: done };
+    return;
+  }
   done.saved = await outbound.recordCall(call);
 
   if (said.question || said.question_or_message || said.message) {

@@ -242,7 +242,11 @@ function MsgReader({ entry, myNumber, onChanged, say }) {
   const startAnswer = () => (info.answerBy === 'email' ? setAnswering(true) : setCalling(true));
   const done = (next) => { setAnswering(false); setCalling(false); onChanged(next); setTimeout(() => { if (replyAt.current) replyAt.current.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60); };
   const answerBox = answering ? <MsgAnswerBox entry={entry} say={say} focusRef={answerAt} onDone={done} onCancel={() => setAnswering(false)} /> : null;
-  const answeredLine = answer && answer.how === 'call' ? <div className="msg-answered" ref={replyAt}>Answered by {answer.byName} · {msgReadWhen(answer.at)}</div> : null;
+  const back = info && info.callBack;
+  const backText = !back || answer ? '' : back.notPickedUp ? `${back.who || 'They'} didn’t pick up · ${msgReadWhen(back.at)}`
+    : back.again ? `Riley calls again · ${msgReadWhen(back.again)}` : back.failed ? `Call again not set up · ${back.failed}` : '';
+  const answeredLine = answer && answer.how === 'call' ? <div className="msg-answered" ref={replyAt}>Answered by {answer.byName} · {msgReadWhen(answer.at)}</div>
+    : backText ? <div className="msg-answered">{backText}</div> : null;
   const reply = answer && answer.how === 'email' ? <div className="msg-reply" ref={replyAt}>{answer.text}</div> : null;
   const copy = () => {
     const text = [...msgSummaryLines(entry), info.question ? 'Question: ' + info.question : ''].filter(Boolean).join('\n');
@@ -268,6 +272,7 @@ function MsgReader({ entry, myNumber, onChanged, say }) {
     body = (
       <div className="msg-bubs msg-bubs-call">
         {turns.map((t, i) => {
+          if (t.who === 'mark') return <div key={i} className="msg-answered">{t.text} · {msgReadWhen(t.at)}</div>;
           const tone = t.who === 'riley' ? 'riley' : t.info ? 'info' : 'them';
           const side = t.who === 'riley' ? 'r' : 'l';
           const isQ = t.info === 'question' && info && info.question;

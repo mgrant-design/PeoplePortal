@@ -331,6 +331,53 @@ async function placeCall({ to, name, email: personEmail, vars, why, metadata, fi
   return reached.length ? { placed: true, redirected: true, sentTo: reached, callIds } : { placed: false, recorded: true, reason: errors[0] || 'not placed' };
 }
 
+/* ---- connecting an employee to someone ----
+   Riley rings the employee, asks if they're ready, dials the other person, joins the two and
+   leaves. The other person sees Riley's number.
+     kind      'callback' (answering a caller's question) or 'screening'
+     employee  { number, first, name, email }: rung on the number they gave
+     other     { number, name, email }: dialled once the employee says yes
+     at        a later time to place it, when the employee asked to be rung again
+   While Call is on Test, the other person is a test call number that is not the employee's own.
+   Voicemail on the employee's phone is hung up on: the welcome-call message is not for them.
+   → { placed, redirected?, callId? } | { scheduled } | { placed: false, reason }. Never throws. */
+const JOIN_OVERRIDE = { agent: { voicemail_option: { action: { type: 'hangup' } } } };
+async function placeJoinCall({ kind, employee, other, role, question, why, metadata, at }) {
+  if (!retell.configured()) return { placed: false, reason: "Riley's calls are not set up" };
+  const num = sms.normPhone(employee && employee.number);
+  if (!num) return { placed: false, reason: 'That is not a US phone number' };
+  const live = (await currentMode('call')) === 'live';
+  let theirs = sms.normPhone(other && other.number);
+  if (live) {
+    if (!theirs) return { placed: false, reason: 'No phone number for ' + ((other && other.name) || 'them') };
+    const stop = await blocked(theirs);
+    if (stop) return { placed: false, reason: 'Riley must not call their number (' + (stop.reason || 'on the list') + ')' };
+  } else {
+    theirs = ((await testTargets()).callPhones || []).find(n => n !== num);
+    if (!theirs) return { placed: false, reason: 'Call is on Test: add a test call number that is not yours' };
+  }
+  const vars = {
+    call_kind: kind, first_name: employee.first || '', manager_first: employee.first || '',
+    other_name: (other && other.name) || 'the caller', other_number: theirs, role: role || '',
+    question: String(question || '').trim().replace(/[.?!\s]+$/, ''),
+    note_place: kind === 'screening' ? 'their applicant page in the People Portal' : 'the Outbox page of the People Portal',
+  };
+  const call = { to_number: num, override_agent_id: process.env.RETELL_AGENT_ID.trim(), agent_override: JOIN_OVERRIDE, retell_llm_dynamic_variables: vars, metadata: { ...(metadata || {}), join: kind } };
+  const from = process.env.RETELL_FROM_NUMBER.trim();
+  const who = `${employee.name || employee.first || 'Employee'} (${num})`;
+  try {
+    if (at && at > Date.now() + 60000) {
+      await retell.api('POST', '/create-batch-call', { name: 'Riley call again: ' + (employee.name || num), from_number: from, trigger_timestamp: at, tasks: [call] });
+      return { placed: false, scheduled: new Date(at).toISOString() };
+    }
+    const c = await retell.api('POST', '/v2/create-phone-call', { from_number: from, ...call });
+    /* a call back about a saved question has no entry of its own: its words join that thread (threadCall) */
+    if (!(metadata && metadata.entryId)) await record({ live, channel: 'call', why: why || '', people: [{ name: employee.name || '', email: String(employee.email || '').toLowerCase(), phone: num }],
+      intended: [who], subject: '', body: '', direction: 'outbound', id: callEntryId(c.call_id), callId: c.call_id, outcome: live ? 'sent' : 'redirected', reason: '', sentTo: [num] });
+    return { placed: true, callId: c.call_id, ...(live ? {} : { redirected: true }) };
+  } catch (e) { return { placed: false, reason: e.message }; }
+}
+
 /* ---- numbers Riley must not call again (a wrong number, or someone who asked her to stop) ---- */
 const BLOCK_DOC = 'do-not-call';
 async function blockedNumbers() {
@@ -357,7 +404,7 @@ async function blockNumber(number, reason, name) {
 
 /* How a finished call ended, in the words the Messages page shows. Riley saves `outcome`
    at the record boxes of her call flow; the rest comes from how Retell says the call ended. */
-const ENDED = { wrong_number: 'Wrong number', not_starting: 'Not starting', no_response: 'No response', try_again: 'Not available', voicemail: 'Voicemail' };
+const ENDED = { wrong_number: 'Wrong number', not_starting: 'Not starting', not_picked_up: 'Not picked up', no_response: 'No response', try_again: 'Not available', voicemail: 'Voicemail' };
 function callHow(call) {
   const said = (call && call.collected_dynamic_variables) || {}, why = String((call && call.disconnection_reason) || '');
   if (ENDED[said.outcome]) return ENDED[said.outcome];
@@ -419,6 +466,17 @@ async function recordCall(call) {
     const r = await db.cosmos({ verb: 'POST', resId: NOTICES, path: `/${NOTICES}/docs`, body: doc, partitionKey: OUTBOX_KEY, upsert: true });
     return r.status === 200 || r.status === 201;
   } catch (e) { return false; }
+}
+
+/* Add a call back's words to the entry it was about, under a line saying who Riley rang.
+   `note` is saved as info.callBack. Told twice about one call, it adds it once. */
+async function threadCall(entryId, call, label, note) {
+  const turns = (call.transcript_object || []).filter(t => t && (t.role === 'agent' || t.role === 'user') && String(t.content || '').trim())
+    .map(t => ({ who: t.role === 'agent' ? 'riley' : 'them', text: String(t.content).trim(), callId: call.call_id }));
+  const at = new Date(call.start_timestamp || Date.now()).toISOString();
+  return updateEntry(entryId, (e) => ((e.turns || []).some(t => t.callId === call.call_id) ? e : {
+    ...e, turns: [...(e.turns || []), { who: 'mark', text: label, at, callId: call.call_id }, ...turns], info: { ...e.info, callBack: note },
+  }));
 }
 
 /* ---- Google Chat (all through the Chat app, api/_shared/gchat.js) ---- */
@@ -524,4 +582,4 @@ async function status() {
   };
 }
 
-module.exports = { mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, recordCall, callHow, blocked, blockNumber, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };
+module.exports = { mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, placeJoinCall, threadCall, recordCall, callHow, blocked, blockNumber, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };
