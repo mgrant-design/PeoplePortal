@@ -971,30 +971,6 @@ function App() {
   useEffect(() => { window.PD_ON_SIGNED_OUT = (message) => { logout(); setRosterError(message); }; }, []);
   const previewAs = async (emp) => { if (window.__PD_MODULES_READY) await window.__PD_MODULES_READY; saveSession(emp); setMe(emp); window.scrollTo({ top: 0 }); };
 
-  // DEV bridge — inert in production. A dev-only module (dev-bypass.js), when present,
-  // registers itself here so it can enter the app WITHOUT Google sign-in (sandbox screen
-  // work, since /api/roster + authorized Google origins don't exist outside prod).
-  // No-op unless that module is loaded — production ships with no dev script and this
-  // useEffect does nothing.
-  useEffect(() => {
-    if (typeof window.__PD_DEV_REGISTER !== 'function') return;
-    const enter = async (opts = {}) => {
-      try {
-        const have = window.HRDATA && Array.isArray(window.HRDATA.employees) && window.HRDATA.employees.length;
-        if (!have) {
-          // No hrdata.json: the dev seed (single identity + real places) is provided
-          // inline by dev-bypass.js. In production this whole bridge never runs.
-          window.HRDATA = window.__PD_DEV_SEED || { employees: [], offices: [], departments: [], titles: [], managers: [], users: [], offboarding: [] };
-          if (typeof window.PD_REBUILD_HRDATA === 'function') window.PD_REBUILD_HRDATA();
-        }
-        const demo = opts.emp || (typeof findByEmail === 'function' && findByEmail('mgrant@puredental.com')) || (window.EMPLOYEES || [])[0];
-        if (demo) { if (window.__PD_MODULES_READY) await window.__PD_MODULES_READY; saveSession(demo); setMe(demo); return true; }
-      } catch (e) { /* fall back to the login screen */ }
-      return false;
-    };
-    window.__PD_DEV_REGISTER({ enter });
-  }, []);
-
   if (!me) {
     return <Login onSignedIn={onSignedIn} loading={loadingRoster} error={rosterError} />;
   }

@@ -80,17 +80,6 @@
   <!-- AI transport config for Riley/Harper. The transport itself (llm.js) is only used
        when you open an assistant, so it's deferred to Tier 3 — see __PD_DEFERRED_REST. -->
   <script>window.PD_AI = { transport: 'auto', endpoint: '/api/ai', model: null };</script>
-  <!-- DEV-ONLY login bypass. dev-bypass.js is .gitignored so it never deploys; this guard
-       also avoids requesting it on the live host. Loads off-prod (or with ?dev=1). -->
-  <script>
-    (function () {
-      var h = location.hostname;
-      var isProd = /azurestaticapps\.net$/.test(h);   // add your custom prod domain here too
-      var force = false;
-      try { force = new URLSearchParams(location.search).has('dev'); } catch (e) {}
-      if (!isProd || force) document.write('<script src="dev-bypass.js"><\/script>');
-    })();
-  </script>
   <script src="sounds.js"></script>
   <!-- SignalR browser client — lets a logged-in tab hold a live connection so notices
        sent to this person arrive (and ding) instantly instead of on the next poll. -->
