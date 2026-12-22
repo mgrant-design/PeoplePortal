@@ -121,6 +121,12 @@ module.exports = async function (context, req) {
     context.res = { status: 204, body: '' };
     return;
   }
+  if (call && call.metadata && call.metadata.join && event === 'transfer_ended') {
+    await outbound.wantCallText(call.metadata.entryId, { to: call.to_number, start: call.start_timestamp || Date.now(), callId: call.call_id,
+      label: `${vars.manager_first || 'Employee'} and ${vars.other_name || 'the caller'}` });
+    context.res = { status: 204, body: '' };
+    return;
+  }
   if (event !== 'call_analyzed' || !call) { context.res = { status: 204, body: '' }; return; }
 
   const said = call.collected_dynamic_variables || {};

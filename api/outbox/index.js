@@ -112,7 +112,14 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
       if (!entry) throw new HttpError(404, 'Message not found');
       return { status: 200, body: { entry: shape(entry, c.employees, { full: true }) } };
     }
-    const entries = (await outbound.listOutbox()).map(db.strip).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    let listed = await outbound.listOutbox();
+    /* a connected call's words, once the recording is text; a failure here must not stop the page */
+    const waiting = listed.filter(e => e.info && e.info.recording).slice(0, 3);
+    for (const e of waiting) {
+      try { const next = await outbound.pullCallText(e); if (next) listed = listed.map(x => x.id === e.id ? next : x); }
+      catch (err) { console.log('call text', e.id, err.message); }
+    }
+    const entries = listed.map(db.strip).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
     const saved = (await numbers()).numbers[myEmail];
     return { status: 200, body: {
       status: await outbound.status(), entries: entries.slice(0, SHOWN).map(e => shape(e, c.employees)),

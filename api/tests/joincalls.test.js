@@ -61,3 +61,9 @@ test('a connecting call\'s status only moves forward, and a new call starts agai
   assert.strictEqual(doc.info.live.step, 'you');
   db.cosmos = was;
 });
+test('the text of a connected call starts after Riley connects them, with the employee on our side', () => {
+  const { turnsAfterConnect } = require(path.join(SHARED, 'calltext.js'));
+  const s = (start_time, media_channel, transcript) => ({ start_time, media_channel, transcript });
+  assert.deepStrictEqual(turnsAfterConnect([s(1, 2, "It's Riley, from the People Portal."), s(4, 1, 'Yes.'), s(5, 2, 'Calling them now!'), s(20, 1, 'Hi Sam.'), s(22, 2, 'Hello.')]),
+    [{ who: 'riley', text: 'Hi Sam.' }, { who: 'them', text: 'Hello.' }]);
+});

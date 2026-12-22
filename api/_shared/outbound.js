@@ -26,6 +26,7 @@ const gchat = require('./gchat');
 const optin = require('./textoptin');
 const rules = require('./access-rules');
 const retell = require('./retell');
+const calltext = require('./calltext');
 
 const NOTICES = db.collPath('notices');
 const OUTBOX_KEY = '~outbox';                 // the notices partition that holds Outbox entries
@@ -494,6 +495,26 @@ async function threadCall(entryId, call, label, note) {
   }));
 }
 
+/* The connected call has ended: its recording is to be turned into text (calltext.js). */
+async function wantCallText(entryId, job) {
+  if (!entryId) return null;
+  return updateEntry(entryId, (e) => ({ ...e, info: { ...e.info, recording: job } }));
+}
+/* Move one entry's recording along; its words join the thread when they are ready. Given up
+   on after a day. */
+async function pullCallText(entry) {
+  const job = entry.info && entry.info.recording;
+  if (!job) return entry;
+  const r = Date.now() - job.start > 86400000 ? { done: true, turns: [] } : await calltext.collect(job);
+  if (!r.done && r.job === job) return entry;
+  return updateEntry(entry.id, (e) => {
+    if (!r.done) return { ...e, info: { ...e.info, recording: r.job } };
+    const { recording, ...info } = e.info;
+    const turns = r.turns.map(t => ({ ...t, callId: job.callId }));
+    return { ...e, info, turns: turns.length ? [...(e.turns || []), { who: 'mark', text: job.label, at: new Date(job.start).toISOString() }, ...turns] : e.turns };
+  });
+}
+
 /* ---- Google Chat (all through the Chat app, api/_shared/gchat.js) ---- */
 const realSpace = (def) => gchat.spaceName(process.env[def.setting]);
 const chatConfigured = (space) => !!(CHAT_SPACES[space] && realSpace(CHAT_SPACES[space]) && gchat.appConfigured());
@@ -597,4 +618,4 @@ async function status() {
   };
 }
 
-module.exports = { mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, placeJoinCall, callStep, threadCall, recordCall, callHow, blocked, blockNumber, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };
+module.exports = { mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, placeJoinCall, callStep, wantCallText, pullCallText, threadCall, recordCall, callHow, blocked, blockNumber, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };
