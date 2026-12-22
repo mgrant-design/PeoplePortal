@@ -721,12 +721,17 @@ function atsRows(a) {
   return rows;
 }
 
+/* the mark beside each step, as the Onboarding page draws them */
+const ATS_ICON = { 'New Applicant': 'users', 'Screening Call': 'phone', 'Screening Email': 'mail', 'First Round': 'chat', 'Second Round': 'users', 'Offer Pending Approval': 'pen', 'Offer Sent': 'mail' };
 function AtsPerson({ a, onPop, onBack, onAdvance, onReject, onReopen, onSecond }) {
   const at = atsAt(a), rejected = atsIsRejected(a);
   const signed = !!(a.offer && a.offer.status === 'signed');
   const initials = String(a.name || '').split(' ').map(x => x[0]).slice(0, 2).join('');
+  const rows = atsRows(a), live = rows.filter(r => !r.off);
+  const isDone = (r) => r.state === 'done' || (r.state === 'cur' && r.green);
   return (
     <div className="card ats-box ats-one">
+      <div className="ats-stripe"><span className="ats-chip">{live.filter(isDone).length} of {live.length} Done</span></div>
       <div className="ats-top">
         <div className="ats-tl">
           <div className="ats-av">{initials}</div>
@@ -741,24 +746,27 @@ function AtsPerson({ a, onPop, onBack, onAdvance, onReject, onReopen, onSecond }
         </div>
       </div>
       <div className="ats-stages">
-        {atsRows(a).map(r => (
-          <div key={r.key} className={'ats-sr ' + r.state + (r.pop ? ' op' : '') + (r.off ? ' off' : '')} onClick={r.pop ? () => onPop(r.pop) : undefined}>
-            <div className="ats-sn"><span className="ats-nm">{r.name}{r.second && <button type="button" role="switch" aria-checked={!r.off} aria-label="Second Round" className={'ats-sw' + (r.off ? '' : ' on')} onClick={e => { e.stopPropagation(); if (!rejected) onSecond(); }}><i /></button>}</span>{r.chip && <span className={'ats-chip ' + (r.chip[1] || '')}>{r.chip[0]}</span>}</div>
-            <div className="ats-tx">{r.text || '\u00a0'}</div>
-            <div className="ats-nd">
-              {r.button && !rejected
-                ? <button type="button" className="ats-nb" onClick={e => { e.stopPropagation(); onPop(r.button[1]); }}>{r.button[0]}</button>
-                : <span className={'ats-dt' + (r.green ? ' sg' : '')} />}
+        {rows.map(r => {
+          const button = r.button && !rejected ? r.button : null;
+          const chip = r.chip && <span className={'ats-chip ' + (r.chip[1] || '')}>{r.chip[0]}</span>;
+          return (
+            <div key={r.key} className={'ats-sr ' + r.state + (r.pop ? ' op' : '') + (r.off ? ' off' : '') + (button ? ' act' : '') + (isDone(r) ? ' fin' : '')} onClick={r.pop ? () => onPop(r.pop) : undefined}>
+              <span className="ats-mk">{!r.off && <Icon name={isDone(r) ? 'check' : ATS_ICON[r.name] || 'dots'} style={{ width: 15, height: 15 }} />}</span>
+              <div className="ats-sn"><span className="ats-nm">{r.name}{r.second && <button type="button" role="switch" aria-checked={!r.off} aria-label="Second Round" className={'ats-sw' + (r.off ? '' : ' on')} onClick={e => { e.stopPropagation(); if (!rejected && at !== 'signed') onSecond(); }}><i /></button>}</span>{button && chip}</div>
+              <div className="ats-tx">{r.text || '\u00a0'}</div>
+              <div className="ats-nd">
+                {button ? <button type="button" className="ats-nb" onClick={e => { e.stopPropagation(); onPop(button[1]); }}>{button[0]}</button> : chip}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
-      <div className="ats-ft">
+      {at !== 'signed' && <div className="ats-ft">
         {rejected ? <AtsBtn onClick={onReopen}>Reopen</AtsBtn> : <>
           {at !== 'review' ? <AtsBtn onClick={onBack}>Back</AtsBtn> : <span />}
-          {at !== 'signed' && <AtsBtn main onClick={onAdvance}>Advance</AtsBtn>}
+          <AtsBtn main onClick={onAdvance}>Advance</AtsBtn>
         </>}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -772,6 +780,7 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState('');
   const listRef = useRef(null);
+  const [hiredOpen, setHiredOpen] = useState(false);
   const page = useRef(null);
   const latest = useRef([]);
   latest.current = list || [];
@@ -924,9 +933,12 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
   const scoped = access.caps.viewAll ? list : list.filter(a => normLoc(a.office) === me.loc || (a.requestedByEmail || '').toLowerCase() === (me.workEmail || '').toLowerCase());
   const term = search.trim().toLowerCase();
   // the rejected are found by searching; the list itself holds the people still in play
-  const shown = scoped.filter(a => term ? [a.name, a.role, a.office].join(' ').toLowerCase().includes(term) : !atsIsRejected(a))
-    .sort((a, b) => atsDays(b) - atsDays(a) || String(a.name).localeCompare(String(b.name)));
-  const person = scoped.find(a => a.id === sel) || shown[0] || null;
+  const found = scoped.filter(a => term ? [a.name, a.role, a.office].join(' ').toLowerCase().includes(term) : !atsIsRejected(a));
+  const isHired = (a) => !atsIsRejected(a) && atsAt(a) === 'signed';
+  const shown = found.filter(a => !isHired(a)).sort((a, b) => atsDays(b) - atsDays(a) || String(a.name).localeCompare(String(b.name)));
+  const hired = found.filter(isHired).sort((a, b) => ((b.offer || {}).signedAt || 0) - ((a.offer || {}).signedAt || 0));
+  const hiredShown = hiredOpen || !!term;
+  const person = scoped.find(a => a.id === sel) || shown[0] || hired[0] || null;
   const round = pop && /^(sched|fb)_/.test(pop) ? pop.split('_')[1] : '';
   const close = () => setPop(null);
   const openPop = (k) => {
@@ -934,6 +946,17 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
     setPop(k);
   };
   const canPay = access.caps.payroll;
+  const listRow = (a) => {
+            const col = atsColumn(atsAt(a)), w = atsWaiting(a), d = atsDays(a), done = isHired(a);
+            return (
+              <button type="button" key={a.id} className={'ats-gr ats-li' + (person && a.id === person.id ? ' on' : '')} onClick={() => setSel(a.id)}>
+                <span className="ats-who"><b>{a.name}</b><i>{[a.role, a.office].filter(Boolean).join(' · ')}</i></span>
+                {[0, 1, 2, 3, 4, 5].map(k => <span key={k} className={'ats-st' + (k === 0 ? ' first' : '') + (k === 5 ? ' last' : '') + (k < col ? ' past' : k === col ? ' cur' : '') + (k === 3 && !atsSecond(a) ? ' skip' : '')}><span className="ats-dot" /></span>)}
+                <span className="ats-wait"><b>{w[0]}</b><i>{w[1]}</i></span>
+                <span className={'ats-days' + (!done && d >= 4 ? ' long' : '')}>{done ? '' : d ? d + (d === 1 ? ' day' : ' days') : 'Today'}</span>
+              </button>
+            );
+  };
 
   return (
     <div className="fade-in ats-pg" ref={page}>
@@ -945,17 +968,11 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
       <div className="card ats-box ats-list">
         <div className="ats-grid" ref={listRef}>
           <div className="ats-gr ats-cols"><span>Person</span><span>New</span><span>Screening</span><span>First</span><span>Second</span><span>Approval</span><span>Sent</span><span>Waiting</span><span>Days</span></div>
-          {shown.map(a => {
-            const col = atsColumn(atsAt(a)), w = atsWaiting(a), d = atsDays(a);
-            return (
-              <button type="button" key={a.id} className={'ats-gr ats-li' + (person && a.id === person.id ? ' on' : '')} onClick={() => setSel(a.id)}>
-                <span className="ats-who"><b>{a.name}</b><i>{[a.role, a.office].filter(Boolean).join(' · ')}</i></span>
-                {[0, 1, 2, 3, 4, 5].map(k => <span key={k} className={'ats-st' + (k === 0 ? ' first' : '') + (k === 5 ? ' last' : '') + (k < col ? ' past' : k === col ? ' cur' : '') + (k === 3 && !atsSecond(a) ? ' skip' : '')}><span className="ats-dot" /></span>)}
-                <span className="ats-wait"><b>{w[0]}</b><i>{w[1]}</i></span>
-                <span className={'ats-days' + (d >= 4 ? ' long' : '')}>{d ? d + (d === 1 ? ' day' : ' days') : 'Today'}</span>
-              </button>
-            );
-          })}
+          {shown.map(listRow)}
+          <button type="button" className="ats-gr ats-hired" aria-expanded={hiredShown} onClick={() => setHiredOpen(o => !o)}>
+            <span><Icon name="chevron" style={{ width: 14, height: 14, transform: hiredShown ? 'rotate(90deg)' : 'none' }} />Hired · {hired.length}</span>
+          </button>
+          {hiredShown && hired.map(listRow)}
         </div>
       </div>
       {person ? <AtsPerson a={person} onPop={openPop} onBack={() => back(person)} onAdvance={() => advance(person)} onReject={() => setPop('surerj')}
