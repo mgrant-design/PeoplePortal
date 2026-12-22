@@ -184,10 +184,23 @@ function MsgCallBack({ entry, myNumber, onDone, onClose }) {
   const [number, setNumber] = useState(msgPhone(myNumber));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState('you');
+  const them = entry.info.name || entry.who;
+  /* while the call is going, ask how far it has got */
+  useEffect(() => {
+    if (step !== 'call' || ['connected', 'cant', 'noanswer', 'ended'].includes(live)) return;
+    const t = setInterval(() => pdApi('/api/outbox').then(d => {
+      const now = (d.entries || []).find(x => x.id === entry.id);
+      const l = now && now.info && now.info.live;
+      if (l) setLive(l.step);
+    }).catch(() => {}), 2000);
+    return () => clearInterval(t);
+  }, [step, live]);
+  const status = { you: 'Calling you', calling: `Calling ${them}`, answered: 'Call answered; Routing now', connected: 'Calls Connected', cant: `${them} can’t talk right now`, noanswer: `${them} didn’t pick up`, ended: 'Call ended' }[live];
   const begin = () => {
     setBusy(true); setError('');
     pdApi('/api/outbox', { method: 'POST', body: { action: 'callback', id: entry.id, number } })
-      .then(() => { setStep('setup'); setTimeout(() => setStep('done'), 2500); })
+      .then(() => { setLive('you'); setStep('call'); })
       .catch(e => setError(e.message || 'Not placed'))
       .finally(() => setBusy(false));
   };
@@ -211,14 +224,16 @@ function MsgCallBack({ entry, myNumber, onDone, onClose }) {
             <button type="button" className="msg-gb" disabled={busy} onClick={onClose}>Cancel</button>
           </div>
         </>}
-        {step === 'setup' && <div className="msg-pop-wait"><b id="msg-cb-title" className="msg-pop-title">Riley is setting up the call now.</b></div>}
-        {step === 'done' && <>
-          <b id="msg-cb-title" className="msg-pop-title">Was the question answered?</b>
+        {step === 'call' && <>
+          <div className="msg-pop-wait" aria-live="polite"><b id="msg-cb-title" className="msg-pop-title">{status}</b></div>
+          {live === 'connected' && <b className="msg-pop-title">Was the question answered?</b>}
           {q}
           {error && <div role="alert" className="msg-pop-error">{error}</div>}
           <div className="msg-pop-row">
-            <button type="button" className="msg-pb" disabled={busy} onClick={() => answered(true)}>Yes</button>
-            <button type="button" className="msg-gb" disabled={busy} onClick={() => answered(false)}>No</button>
+            {live === 'connected' ? <>
+              <button type="button" className="msg-pb" disabled={busy} onClick={() => answered(true)}>Yes</button>
+              <button type="button" className="msg-gb" disabled={busy} onClick={() => answered(false)}>No</button>
+            </> : <button type="button" className="msg-gb" onClick={onClose}>Close</button>}
           </div>
         </>}
       </div>
@@ -244,6 +259,7 @@ function MsgReader({ entry, myNumber, onChanged, say }) {
   const answerBox = answering ? <MsgAnswerBox entry={entry} say={say} focusRef={answerAt} onDone={done} onCancel={() => setAnswering(false)} /> : null;
   const back = info && info.callBack;
   const backText = !back || answer ? '' : back.notPickedUp ? `${back.who || 'They'} didn’t pick up · ${msgReadWhen(back.at)}`
+    : back.cantTalk ? `${back.who || 'They'} can’t talk right now · ${msgReadWhen(back.at)}`
     : back.again ? `Riley calls again · ${msgReadWhen(back.again)}` : back.failed ? `Call again not set up · ${back.failed}` : '';
   const answeredLine = answer && answer.how === 'call' ? <div className="msg-answered" ref={replyAt}>Answered by {answer.byName} · {msgReadWhen(answer.at)}</div>
     : backText ? <div className="msg-answered">{backText}</div> : null;

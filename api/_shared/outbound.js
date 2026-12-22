@@ -341,7 +341,21 @@ async function placeCall({ to, name, email: personEmail, vars, why, metadata, fi
    While Call is on Test, the other person is a test call number that is not the employee's own.
    Voicemail on the employee's phone is hung up on: the welcome-call message is not for them.
    → { placed, redirected?, callId? } | { scheduled } | { placed: false, reason }. Never throws. */
-const JOIN_OVERRIDE = { agent: { voicemail_option: { action: { type: 'hangup' } } } };
+const JOIN_OVERRIDE = { agent: { voicemail_option: { action: { type: 'hangup' } },
+  webhook_events: ['call_analyzed', 'transfer_started', 'transfer_bridged', 'transfer_cancelled', 'transfer_ended'] } };
+
+/* How far a connecting call has got, saved on the entry it is about (info.live) for the Outbox
+   to show while it happens: you → calling → answered → connected | cant | noanswer | ended.
+   Reports can arrive out of order, so a call's step only moves forward. */
+const STEPS = { you: 0, calling: 1, answered: 2, ended: 3, noanswer: 4, cant: 5, connected: 5 };
+async function callStep(entryId, step, callId) {
+  if (!entryId) return null;
+  return updateEntry(entryId, (e) => {
+    const was = e.info && e.info.live;
+    if (was && was.callId === callId && STEPS[was.step] >= STEPS[step]) return e;
+    return { ...e, info: { ...e.info, live: { step, at: new Date().toISOString(), callId } } };
+  });
+}
 async function placeJoinCall({ kind, employee, other, role, question, why, metadata, at }) {
   if (!retell.configured()) return { placed: false, reason: "Riley's calls are not set up" };
   const num = sms.normPhone(employee && employee.number);
@@ -357,7 +371,7 @@ async function placeJoinCall({ kind, employee, other, role, question, why, metad
     if (!theirs) return { placed: false, reason: 'Call is on Test: add a test call number that is not yours' };
   }
   const vars = {
-    call_kind: kind, first_name: employee.first || '', manager_first: employee.first || '',
+    call_kind: kind, cant_talk: 'no', entry_id: (metadata && metadata.entryId) || '', first_name: employee.first || '', manager_first: employee.first || '',
     other_name: (other && other.name) || 'the caller', other_number: theirs, role: role || '',
     question: String(question || '').trim().replace(/[.?!\s]+$/, ''),
     note_place: kind === 'screening' ? 'their applicant page in the People Portal' : 'the Outbox page of the People Portal',
@@ -374,6 +388,7 @@ async function placeJoinCall({ kind, employee, other, role, question, why, metad
     /* a call back about a saved question has no entry of its own: its words join that thread (threadCall) */
     if (!(metadata && metadata.entryId)) await record({ live, channel: 'call', why: why || '', people: [{ name: employee.name || '', email: String(employee.email || '').toLowerCase(), phone: num }],
       intended: [who], subject: '', body: '', direction: 'outbound', id: callEntryId(c.call_id), callId: c.call_id, outcome: live ? 'sent' : 'redirected', reason: '', sentTo: [num] });
+    try { await callStep(metadata && metadata.entryId, 'you', c.call_id); } catch (e) { /* the call is placed either way */ }
     return { placed: true, callId: c.call_id, ...(live ? {} : { redirected: true }) };
   } catch (e) { return { placed: false, reason: e.message }; }
 }
@@ -475,7 +490,7 @@ async function threadCall(entryId, call, label, note) {
     .map(t => ({ who: t.role === 'agent' ? 'riley' : 'them', text: String(t.content).trim(), callId: call.call_id }));
   const at = new Date(call.start_timestamp || Date.now()).toISOString();
   return updateEntry(entryId, (e) => ((e.turns || []).some(t => t.callId === call.call_id) ? e : {
-    ...e, turns: [...(e.turns || []), { who: 'mark', text: label, at, callId: call.call_id }, ...turns], info: { ...e.info, callBack: note },
+    ...e, turns: [...(e.turns || []), { who: 'mark', text: label, at, callId: call.call_id }, ...turns], info: note ? { ...e.info, callBack: note } : e.info,
   }));
 }
 
@@ -582,4 +597,4 @@ async function status() {
   };
 }
 
-module.exports = { mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, placeJoinCall, threadCall, recordCall, callHow, blocked, blockNumber, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };
+module.exports = { mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, placeJoinCall, callStep, threadCall, recordCall, callHow, blocked, blockNumber, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };

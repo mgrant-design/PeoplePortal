@@ -19,6 +19,12 @@
                            on the run's Welcome Call step: answered, voicemail or no answer.
         Every other event gets 204 and nothing else.
 
+        Calls that connect an employee to someone (metadata.join) also report each transfer
+        step, and so does the second agent that speaks to the other person first (its calls
+        carry original_call_id). Those move the status the Outbox shows, and that agent's
+        words join the thread. Its "cant_talk" function (no event, a function name) tells the
+        first call that the person picked up and said not now.
+
    Public, like textsignup: Retell has no Google sign-in. Its signature is checked instead
    (_shared/retell.js), and emails leave through the checkpoint (_shared/outbound.js).
 
@@ -54,6 +60,18 @@ function hrEmail(call, said, known) {
   return { subject: `${said.question || said.question_or_message ? 'Question' : 'Message'} from Riley's call with ${who}`, html };
 }
 
+async function cantTalk(vars) {
+  await outbound.callStep(vars.entry_id, 'cant', vars.original_call_id);
+  await retell.api('PATCH', '/v2/update-live-call/' + encodeURIComponent(vars.original_call_id), { fields_to_override: { override_dynamic_variables: { cant_talk: 'yes' } } });
+  return { ok: true };
+}
+
+/* the second agent's own call to the other person */
+async function secondPerson(event, call, vars) {
+  if (event === 'call_started') await outbound.callStep(vars.entry_id, 'answered', vars.original_call_id);
+  if (event === 'call_analyzed' && vars.entry_id) await outbound.threadCall(vars.entry_id, call, 'Riley and ' + (vars.other_name || 'the other person'));
+}
+
 /* The employee may have asked to be rung again, or the other person may not have picked up.
    Either is saved on the question it was about (metadata.entryId), for the Outbox. */
 async function joinEnded(call, said, known, kind, done) {
@@ -70,9 +88,11 @@ async function joinEnded(call, said, known, kind, done) {
     done.again = again;
   }
   if (!meta.entryId) return;
+  /* the call is over: if it never got as far as the other person, the Outbox stops waiting */
+  await outbound.callStep(meta.entryId, said.outcome === 'declined' ? 'cant' : said.outcome === 'not_picked_up' ? 'noanswer' : 'ended', call.call_id);
   const note = {
     at: new Date(call.end_timestamp || Date.now()).toISOString(),
-    notPickedUp: said.outcome === 'not_picked_up', who: known.other_name || '',
+    notPickedUp: said.outcome === 'not_picked_up', cantTalk: said.outcome === 'declined', who: known.other_name || '',
     again: again && again.scheduled ? again.scheduled : '',
     failed: again && !again.scheduled && !again.placed ? again.reason : '',
     how,
@@ -87,7 +107,20 @@ module.exports = async function (context, req) {
     context.res = { status: 401, body: '' };
     return;
   }
-  const { event, call } = typeof req.body === 'object' && req.body ? req.body : JSON.parse(raw);
+  const { event, call, name } = typeof req.body === 'object' && req.body ? req.body : JSON.parse(raw);
+  const vars = (call && call.retell_llm_dynamic_variables) || {};
+  if (name === 'cant_talk' && call) { context.res = { status: 200, body: await cantTalk(vars) }; return; }
+  if (call && vars.original_call_id) {
+    await secondPerson(event, call, vars);
+    context.res = { status: 204, body: '' };
+    return;
+  }
+  const TRANSFER = { transfer_started: 'calling', transfer_bridged: 'connected', transfer_cancelled: 'noanswer' };
+  if (call && call.metadata && call.metadata.join && TRANSFER[event]) {
+    await outbound.callStep(call.metadata.entryId, TRANSFER[event], call.call_id);
+    context.res = { status: 204, body: '' };
+    return;
+  }
   if (event !== 'call_analyzed' || !call) { context.res = { status: 204, body: '' }; return; }
 
   const said = call.collected_dynamic_variables || {};

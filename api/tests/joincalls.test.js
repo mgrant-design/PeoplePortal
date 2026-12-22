@@ -50,3 +50,14 @@ test('a call back about a question adds no entry of its own', async () => {
   db.cosmos = was;
   assert.strictEqual(saved, 0);
 });
+test('a connecting call\'s status only moves forward, and a new call starts again', async () => {
+  const { outbound } = load('live');
+  const db = require(path.join(SHARED, 'cosmos.js')); const was = db.cosmos;
+  let doc = { id: 'e1', info: {} };
+  db.cosmos = async (o) => { if (o.verb === 'GET') return { status: 200, body: { ...doc, kind: 'outbox' } }; if (o.verb === 'POST') { doc = o.body; return { status: 200, body: o.body }; } return was(o); };
+  await outbound.callStep('e1', 'you', 'a'); await outbound.callStep('e1', 'connected', 'a'); await outbound.callStep('e1', 'answered', 'a');
+  assert.strictEqual(doc.info.live.step, 'connected');
+  await outbound.callStep('e1', 'you', 'b');
+  assert.strictEqual(doc.info.live.step, 'you');
+  db.cosmos = was;
+});
