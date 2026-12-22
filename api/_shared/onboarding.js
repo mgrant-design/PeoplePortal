@@ -131,7 +131,7 @@ async function setupGoogle(run, item) {
   const plan = { email: run.workEmail, first: run.first, last: run.last, ou: item.ou, groups: (item.groups || []).map(g => g + '@' + domain), sku: item.sku };
   const { test, error, doneAt, doneBy, doneByName, ...base } = item;
   if (!plan.email) return { ...base, error: 'google · no work email', triedAt: at };
-  if ((await outbound.currentMode('email')) !== 'live') {
+  if (run.test || (await outbound.currentMode('email')) !== 'live') {
     await outbound.recordAction({ why: 'Google account for ' + run.name, intended: [plan.email],
       subject: 'Would make a Google Workspace account',
       body: [plan.email, 'OU ' + plan.ou, 'Groups ' + plan.groups.join(', '), plan.sku].join('\n') });
@@ -218,6 +218,7 @@ async function startRun(context, { applicant, employee, how, employees, support 
     role, office: office.name || officeName, start: offer.startDate || employee.startDate || '', arrival: offer.arrival || '8:00 AM',
     manager: nameOf(mgr) || employee.manager || '', managerEmail: lower(employee.managerEmail), managerTitle: (mgr && mgr.jobTitle) || '',
     provider, kind, workEmail: employee.workEmail || '', personalEmail: applicant.email || employee.personalEmail || '', mobile: applicant.phone || employee.mobile || '',
+    test: !!employee.test,
     signedAt: offer.signedAt ? new Date(offer.signedAt).toISOString() : new Date().toISOString(),
     record: { how: how || 'created', at: employee.createdAt || employee.rehiredAt || new Date().toISOString() },
     accounts: rules.accountsFor(kind), createdAt: new Date().toISOString(),

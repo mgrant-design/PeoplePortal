@@ -236,6 +236,9 @@ function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack, backLab
             {[['Employee ID', emp.id.slice(0, 8)], ['Start date', emp.startDate || '—'], ['Manager', emp.manager || '—']].map(([k, v]) => (
               <div key={k} style={{ whiteSpace: 'nowrap' }}><div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', fontWeight: 700 }}>{k}</div><div style={{ fontSize: 14, fontWeight: 600, marginTop: 3 }}>{v}</div></div>
             ))}
+            {emp.hiredFromApplicantId && (access.flags.isAdmin
+              ? <PdTestToggle on={emp.test} onChange={(on) => pdApi('/api/applicants', { method: 'POST', body: { action: 'setTest', employeeId: emp.id, on } }).then(() => setEmp(x => ({ ...x, test: on }))).catch(e => window.alert('Couldn’t save (' + e.message + ')'))} />
+              : emp.test && <span className="badge badge-prog">Test</span>)}
             {canEdit && <button className="btn btn-ghost" onClick={() => setEditing(true)}><Icon name="pen" /> Edit</button>}
           </div>
         </div>

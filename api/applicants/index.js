@@ -20,6 +20,7 @@ const { siteOrigin } = texts;
 const { writeNotice } = require('../_shared/notices');
 const { hireSigned } = require('../_shared/hire');
 const blobs = require('../_shared/blobs');
+const testPerson = require('../_shared/testperson');
 
 /* The offer approvers are the approvers.offer setting (Organization page, Approvers tab),
    checked here on the server. It is a list — any one person on it may approve and send an
@@ -326,6 +327,21 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       if (!rec) return { status: 404, body: { error: 'Applicant not found' } };
       return screeningCall({ rec, coll, me, identity, number: body.number });
     }
+    /* ---------- the Test mark, and what only a marked person may do: administrators ---------- */
+    if (body && ['setTest', 'testBack', 'resetTest'].includes(body.action)) {
+      if (!c.access.flags.isAdmin) return { status: 403, body: { error: 'Only an administrator can do that' } };
+      const by = identity.email;
+      if (body.action === 'setTest') {
+        const done = await testPerson.setTest(context, { id: body.id, employeeId: body.employeeId }, body.on === true, by);
+        return done ? { status: 200, body: { ok: true, ...done, applicant: done.applicant && withoutTextKey(withoutSignatureImage(done.applicant)) } } : { status: 404, body: { error: 'Person not found' } };
+      }
+      const { rec, emp } = await testPerson.find({ id: body.id });
+      if (!rec) return { status: 404, body: { error: 'Applicant not found' } };
+      if (!rec.test) return { status: 409, body: { error: 'Only a person marked Test can do that' } };
+      if (body.action === 'testBack' && !(rec.offer && rec.offer.status === 'signed')) return { status: 409, body: { error: 'There is no signed offer to step back from' } };
+      const next = body.action === 'testBack' ? await testPerson.testBack(rec) : await testPerson.reset(context, rec, emp, by);
+      return { status: 200, body: { ok: true, applicant: withoutTextKey(withoutSignatureImage(next)) } };
+    }
     let doc = body;
     if (!doc || typeof doc !== 'object' || !doc.id) {
       return { status: 400, body: { error: 'Body must be an applicant record with an id' } };
@@ -438,6 +454,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
        forward again), never to the real recipient. */
     const told = { ...((prevRec && prevRec.told) || {}) };
     delete rec.told;
+    if (prevRec && prevRec.test) rec.test = true; else delete rec.test;   // set only by the action above
     if (reopening) Object.keys(told).forEach(k => delete told[k]);
     /* screening is the server's too (the call action above) */
     if (prevRec && prevRec.screening) rec.screening = { ...prevRec.screening, ...(rec.screening && rec.screening.note !== undefined ? { note: rec.screening.note, notedBy: rec.screening.notedBy, notedAt: rec.screening.notedAt } : {}) };

@@ -721,21 +721,19 @@ function atsRows(a) {
   return rows;
 }
 
-/* the mark beside each step, as the Onboarding page draws them */
-const ATS_ICON = { 'New Applicant': 'users', 'Screening Call': 'phone', 'Screening Email': 'mail', 'First Round': 'chat', 'Second Round': 'users', 'Offer Pending Approval': 'pen', 'Offer Sent': 'mail' };
-function AtsPerson({ a, onPop, onBack, onAdvance, onReject, onReopen, onSecond }) {
+function AtsPerson({ a, onPop, onBack, onAdvance, onReject, onReopen, onSecond, admin, onTest, onReset }) {
   const at = atsAt(a), rejected = atsIsRejected(a);
   const signed = !!(a.offer && a.offer.status === 'signed');
   const initials = String(a.name || '').split(' ').map(x => x[0]).slice(0, 2).join('');
-  const rows = atsRows(a), live = rows.filter(r => !r.off);
-  const isDone = (r) => r.state === 'done' || (r.state === 'cur' && r.green);
+  const rows = atsRows(a);
   return (
     <div className="card ats-box ats-one">
-      <div className="ats-stripe"><span className="ats-chip">{live.filter(isDone).length} of {live.length} Done</span></div>
+      <div className="ats-stripe" />
       <div className="ats-top">
         <div className="ats-tl">
           <div className="ats-av">{initials}</div>
           <div><h2>{a.name}</h2><p>{[a.role, a.office].filter(Boolean).join(' · ')}</p></div>
+          {admin ? <PdTestToggle on={a.test} onChange={onTest} /> : a.test && <span className="ats-chip warn">Test</span>}
           {signed && a.employeeId
             ? <AtsBtn onClick={() => window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: a.employeeId } }))}>Directory</AtsBtn>
             : <AtsBtn onClick={() => onPop('edit')}>Edit</AtsBtn>}
@@ -746,25 +744,23 @@ function AtsPerson({ a, onPop, onBack, onAdvance, onReject, onReopen, onSecond }
         </div>
       </div>
       <div className="ats-stages">
-        {rows.map(r => {
-          const button = r.button && !rejected ? r.button : null;
-          const chip = r.chip && <span className={'ats-chip ' + (r.chip[1] || '')}>{r.chip[0]}</span>;
-          return (
-            <div key={r.key} className={'ats-sr ' + r.state + (r.pop ? ' op' : '') + (r.off ? ' off' : '') + (button ? ' act' : '') + (isDone(r) ? ' fin' : '')} onClick={r.pop ? () => onPop(r.pop) : undefined}>
-              <span className="ats-mk">{!r.off && <Icon name={isDone(r) ? 'check' : ATS_ICON[r.name] || 'dots'} style={{ width: 15, height: 15 }} />}</span>
-              <div className="ats-sn"><span className="ats-nm">{r.name}{r.second && <button type="button" role="switch" aria-checked={!r.off} aria-label="Second Round" className={'ats-sw' + (r.off ? '' : ' on')} onClick={e => { e.stopPropagation(); if (!rejected && at !== 'signed') onSecond(); }}><i /></button>}</span>{button && chip}</div>
-              <div className="ats-tx">{r.text || '\u00a0'}</div>
-              <div className="ats-nd">
-                {button ? <button type="button" className="ats-nb" onClick={e => { e.stopPropagation(); onPop(button[1]); }}>{button[0]}</button> : chip}
-              </div>
+        {rows.map(r => (
+          <div key={r.key} className={'ats-sr ' + r.state + (r.pop ? ' op' : '') + (r.off ? ' off' : '')} onClick={r.pop ? () => onPop(r.pop) : undefined}>
+            <div className="ats-sn"><span className="ats-nm">{r.name}{r.second && <button type="button" role="switch" aria-checked={!r.off} aria-label="Second Round" className={'ats-sw' + (r.off ? '' : ' on')} onClick={e => { e.stopPropagation(); if (!rejected && at !== 'signed') onSecond(); }}><i /></button>}</span>{r.chip && <span className={'ats-chip ' + (r.chip[1] || '')}>{r.chip[0]}</span>}</div>
+            <div className="ats-tx">{r.text || '\u00a0'}</div>
+            <div className="ats-nd">
+              {r.button && !rejected
+                ? <button type="button" className="ats-nb" onClick={e => { e.stopPropagation(); onPop(r.button[1]); }}>{r.button[0]}</button>
+                : <span className={'ats-dt' + (r.green ? ' sg' : '')} />}
             </div>
-          );
-        })}
+          </div>
+        ))}
       </div>
-      {at !== 'signed' && <div className="ats-ft">
+      {(at !== 'signed' || (admin && a.test)) && <div className="ats-ft">
         {rejected ? <AtsBtn onClick={onReopen}>Reopen</AtsBtn> : <>
           {at !== 'review' ? <AtsBtn onClick={onBack}>Back</AtsBtn> : <span />}
-          <AtsBtn main onClick={onAdvance}>Advance</AtsBtn>
+          {admin && a.test && a.employeeId && <AtsBtn onClick={onReset}>Reset</AtsBtn>}
+          {at !== 'signed' && <AtsBtn main onClick={onAdvance}>Advance</AtsBtn>}
         </>}
       </div>}
     </div>
@@ -846,6 +842,11 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
   const setSecond = (r, on) => {
     const next = { ...r, second: on };
     return !on && /^wi_/.test(atsAt(r)) ? move(next, 'offer') : commitOne(next);
+  };
+  /* the Test mark and what goes with it are done by the server */
+  const testAction = async (body) => {
+    try { const d = await post(body); if (d.applicant) put({ ...d.applicant }); }
+    catch (e) { if (flash) flash('Couldn’t save to the server (' + ((e && e.message) || 'error') + ')'); }
   };
   const who = () => me.first + ' ' + ((me.last || '')[0] || '') + '.';
   const submitOffer = async (r, offer) => {
@@ -975,7 +976,8 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
           {hiredShown && hired.map(listRow)}
         </div>
       </div>
-      {person ? <AtsPerson a={person} onPop={openPop} onBack={() => back(person)} onAdvance={() => advance(person)} onReject={() => setPop('surerj')}
+      {person ? <AtsPerson a={person} onPop={openPop} onBack={() => atsAt(person) === 'signed' ? testAction({ action: 'testBack', id: person.id }) : back(person)} onAdvance={() => advance(person)} onReject={() => setPop('surerj')}
+        admin={!!(access.flags && access.flags.isAdmin)} onTest={(on) => testAction({ action: 'setTest', id: person.id, on })} onReset={() => setPop('surereset')}
         onSecond={() => { if (atsSecond(person) && (person.workingInterview || {}).status === 'scheduled') setPop('suresec'); else setSecond(person, !atsSecond(person)); }}
         onReopen={() => { commitOne({ ...person, offer: offerAsDraft(person.offer), rejected: false, rejectedAt: null, rejectedFrom: null, stage: 'applied', at: 'review', _offerAction: 'reopen' }); }} />
         : <div className="card ats-box ats-one" />}
@@ -984,6 +986,7 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
       {person && pop === 'sure' && <AtsSure title="Are you sure?" yes="Advance" onClose={close} onYes={() => { close(); forward(person); }} />}
       {person && pop === 'surerj' && <AtsSure title="Are you sure?" yes="Reject" onClose={close} onYes={() => { close(); update(person.id, { rejected: true, rejectedAt: Date.now(), rejectedFrom: person.stage }); setSel(null); }} />}
       {person && pop === 'suresec' && <AtsSure title="Are you sure?" yes="Turn Off" onClose={close} onYes={() => { close(); setSecond(person, false); }} />}
+      {person && pop === 'surereset' && <AtsSure title="Are you sure?" yes="Reset" onClose={close} onYes={() => { close(); testAction({ action: 'resetTest', id: person.id }); }} />}
       {person && pop === 'edit' && <AtsDetails a={person} offices={offices} onClose={close} onSave={(f) => { close(); update(person.id, f); }} />}
       {person && pop === 'resume' && <AtsResume a={person} onClose={close} />}
       {person && pop === 'call' && <AtsCall a={person} me={me} onClose={close} onConnected={(screening, connected) => {

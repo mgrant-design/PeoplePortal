@@ -512,3 +512,14 @@ test('the second round tells its manager in the portal, and again only when the 
   const moved = as(mia.workEmail, [doc]);
   assert.equal(noticesTo(await moved.call({ method: 'POST', body: { ...doc, ...booked('14:00') } })).length, 1);
 });
+
+test('only an administrator sets the Test mark, and an ordinary save never changes it', async () => {
+  const ep = as(mia.workEmail, [{ ...stored()[0], test: true }]);
+  const r = await ep.call({ method: 'POST', body: { action: 'setTest', id: stored()[0].id, on: false } });
+  assert.equal(r.status, 403);
+  await ep.call({ method: 'POST', body: { ...stored()[0], test: false } });
+  assert.equal(saved(ep).body.test, true);
+  const other = as(mia.workEmail);
+  await other.call({ method: 'POST', body: { ...stored()[0], test: true } });
+  assert.equal('test' in saved(other).body, false);
+});

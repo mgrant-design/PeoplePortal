@@ -32,7 +32,8 @@ async function employeeFromApplicant(rec, by) {
   // a mobile number alone is not a person (a household can share one): it counts only with the same name
   const fold = (v) => lower(v).replace(/[^a-z0-9]/g, '');
   const sameName = (e) => fold(`${e.first || ''}${e.last || ''}`) === fold(rec.first || rec.last ? `${rec.first || ''}${rec.last || ''}` : rec.name);
-  const known = (personal && people.find(e => lower(e.personalEmail) === personal)) || (phone.length === 10 && people.find(e => digits(e.mobile) === phone && sameName(e))) || null;
+  // a test person is always added as their own record: matching would mark someone real
+  const known = rec.test ? null : (personal && people.find(e => lower(e.personalEmail) === personal)) || (phone.length === 10 && people.find(e => digits(e.mobile) === phone && sameName(e))) || null;
   const offer = rec.offer || {};
   const role = offer.role || rec.role || '';
   const managerEmail = offer.managerEmail || rec.requestedByEmail;
@@ -79,7 +80,7 @@ async function employeeFromApplicant(rec, by) {
     manager: manager ? `${manager.first || ''} ${manager.last || ''}`.trim() : '', managerEmail: manager ? lower(manager.workEmail) : '',
     workEmail, personalEmail: rec.email || '', mobile: rec.phone || '', startDate: offer.startDate || '', ...(employmentType ? { employmentType } : {}),
     ...(rec.provider ? { provider: true, providerType: /dent|dds|dmd/i.test(role) ? 'Dentist' : 'Hygienist' } : {}), ...(offer.npi ? { npi: offer.npi } : {}),
-    hiredFromApplicantId: rec.id, createdBy: by, createdAt: new Date().toISOString(),
+    ...(rec.test ? { test: true } : {}), hiredFromApplicantId: rec.id, createdBy: by, createdAt: new Date().toISOString(),
   };
   const r = await db.cosmos({ verb: 'POST', resId: ROSTER, path: `/${ROSTER}/docs`, body: doc, partitionKey: {}, upsert: false });
   if (r.status === 409) {
