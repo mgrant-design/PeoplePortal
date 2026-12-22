@@ -163,7 +163,7 @@ function offerAsDraft(o) {
 }
 function draftOffer(a) {
   const start = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
-  return { status: 'draft', role: a.role, startDate: start, payType: atsRoleKey(a) === 'dentist' ? 'Salary' : 'Hourly', pay: '', jobDescription: JD_TEMPLATES[atsRoleKey(a)] || '', extra: '', attachments: [{ name: a.role + ' — Job Description.pdf', kind: 'jd' }], createdAt: Date.now() };
+  return { status: 'draft', role: a.role, startDate: start, payType: atsRoleKey(a) === 'dentist' ? 'Salary' : 'Hourly', pay: '', jobDescription: JD_TEMPLATES[atsRoleKey(a)] || '', extra: '', attachments: [], createdAt: Date.now() };
 }
 
 
@@ -227,14 +227,14 @@ function DraftCard({ d, offices, onChange, onRemove }) {
       </div>
       <div style={{ padding: 14 }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <AF label="First name" req><input value={d.first} onChange={e => set('first', e.target.value)} placeholder="e.g. Jordan" style={atsFld} /></AF>
-          <AF label="Last name" req><input value={d.last} onChange={e => set('last', e.target.value)} placeholder="e.g. Avery" style={atsFld} /></AF>
-          <AF label="Email" req><input value={d.email} onChange={e => set('email', e.target.value)} placeholder="name@email.com" style={atsFld} /></AF>
-          <AF label="Cell phone"><input value={d.phone} onChange={e => set('phone', e.target.value)} placeholder="(631) 555-0123" style={atsFld} /></AF>
+          <AF label="First name" req><input value={d.first} onChange={e => set('first', e.target.value)} style={atsFld} /></AF>
+          <AF label="Last name" req><input value={d.last} onChange={e => set('last', e.target.value)} style={atsFld} /></AF>
+          <AF label="Email" req><input value={d.email} onChange={e => set('email', e.target.value)} style={atsFld} /></AF>
+          <AF label="Cell phone"><input value={d.phone} onChange={e => set('phone', e.target.value)} style={atsFld} /></AF>
         </div>
-        <div style={{ marginTop: 12 }}><AF label="Address"><input value={d.address} onChange={e => set('address', e.target.value)} placeholder="Street, City, ST ZIP" style={atsFld} /></AF></div>
+        <div style={{ marginTop: 12 }}><AF label="Address"><input value={d.address} onChange={e => set('address', e.target.value)} style={atsFld} /></AF></div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
-          <AF label="Job Title" req><input list="ats-titles" value={d.role} onChange={e => set('role', e.target.value)} placeholder="e.g. Dental Hygienist" style={atsFld} /></AF>
+          <AF label="Job Title" req><input list="ats-titles" value={d.role} onChange={e => set('role', e.target.value)} style={atsFld} /></AF>
           <AF label="Department"><select value={d.dept} onChange={e => set('dept', e.target.value)} style={{ ...atsFld, appearance: 'auto' }}>{atsDepts().map(x => <option key={x}>{x}</option>)}</select></AF>
           <AF label="Office"><select value={d.office} onChange={e => set('office', e.target.value)} style={{ ...atsFld, appearance: 'auto' }}>{offices.map(o => <option key={o}>{o}</option>)}</select></AF>
           <AF label="Source"><select value={d.source} onChange={e => set('source', e.target.value)} style={{ ...atsFld, appearance: 'auto' }}>{ATS_SOURCES.map(s => <option key={s}>{s}</option>)}</select></AF>
@@ -582,7 +582,9 @@ function AtsFeedback({ a, round, me, onPost, onClose }) {
 
 /* ------- the offer ------- */
 function OfferLetter({ a, canPay, isApprover, onSave, onSubmit, onApprove, onSendBack, onSign, onDecline, onRevise, onClose }) {
-  const stored = a.offer || draftOffer(a);
+  const saved = a.offer || draftOffer(a);
+  // only a stored file is an attachment (older drafts carry a file name with nothing behind it)
+  const stored = { ...saved, attachments: (saved.attachments || []).filter(f => f.blobPath) };
   const [o, setO] = useState(stored);
   const [sig, setSig] = useState('');
   const [declining, setDeclining] = useState(false);
@@ -607,8 +609,6 @@ function OfferLetter({ a, canPay, isApprover, onSave, onSubmit, onApprove, onSen
     if (noPay) return setErr('Add pay to send');
     if (!o.startDate) return setErr('Add a start date to send');
     if (!managerEmail) return setErr('Choose a manager to send');
-    const lost = (o.attachments || []).find(f => !f.blobPath);
-    if (lost) return setErr('Attach ' + lost.name + ' again');
     fn({ ...o, managerEmail });
   };
   const close = () => { if (editable && JSON.stringify(o) !== JSON.stringify(stored)) onSave(o); onClose(); };
@@ -638,9 +638,9 @@ function OfferLetter({ a, canPay, isApprover, onSave, onSubmit, onApprove, onSen
           <AtsField label="Employment Type"><select className="ats-fld" value={o.employmentType || ''} onChange={e => set('employmentType', e.target.value)}><option value="">—</option><option>Full-time</option><option>Part-time</option><option>Per diem</option></select></AtsField>
           <AtsField label="Manager"><select className="ats-fld" value={managerEmail} onChange={e => set('managerEmail', e.target.value)}><option value="">—</option>{managers.map(m => <option key={m.id} value={email(m.workEmail)}>{m.name}</option>)}</select></AtsField>
           <AtsField label="Start"><input type="date" className="ats-fld" value={o.startDate || ''} onChange={e => set('startDate', e.target.value)} /></AtsField>
-          <AtsField label="Arrival"><input className="ats-fld" value={o.arrival || ''} onChange={e => set('arrival', e.target.value)} placeholder="8:00 AM" /></AtsField>
+          <AtsField label="Arrival"><input className="ats-fld" value={o.arrival || ''} onChange={e => set('arrival', e.target.value)} /></AtsField>
           <AtsField label="Pay Type"><select className="ats-fld" value={o.payType || 'Hourly'} onChange={e => set('payType', e.target.value)}><option>Hourly</option><option>Salary</option></select></AtsField>
-          <AtsField label="Pay"><input className="ats-fld" value={o.pay || ''} onChange={e => set('pay', e.target.value)} placeholder={!o.pay && o.payOnFile ? 'On file' : o.payType === 'Salary' ? '$95,000' : '$32.00 / hr'} /></AtsField>
+          <AtsField label="Pay"><input className="ats-fld" value={o.pay || ''} onChange={e => set('pay', e.target.value)} placeholder={!o.pay && o.payOnFile ? 'On file' : ''} /></AtsField>
           <AtsField label="Job Description" wide><textarea className="ats-fld" value={o.jobDescription || ''} onChange={e => set('jobDescription', e.target.value)} /></AtsField>
           <AtsField label="Additional Details" wide><textarea className="ats-fld" value={o.extra || ''} onChange={e => set('extra', e.target.value)} /></AtsField>
           <div className="w ats-files">
