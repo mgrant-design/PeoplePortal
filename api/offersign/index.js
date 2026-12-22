@@ -97,7 +97,7 @@ module.exports = async function (context, req) {
     nextOffer = { ...o, status: 'declined', declineReason, declineNote: String(body.declineNote || '').trim().slice(0, 600), declinedAt: Date.now(), declinedBy: 'Candidate (self-service link)', signToken: null, signTokenExpires: null };
   }
 
-  const nextRec = { ...rec, offer: nextOffer, stage: decision === 'signed' ? 'hired' : rec.stage, ...(decision === 'signed' ? { hirePending: true } : {}), hiredAt: decision === 'signed' ? Date.now() : rec.hiredAt, updatedBy: 'candidate-self-service', updatedAt: new Date().toISOString() };
+  const nextRec = { ...rec, offer: nextOffer, at: decision === 'signed' ? 'signed' : 'sent', atSince: Date.now(), stage: decision === 'signed' ? 'hired' : rec.stage, ...(decision === 'signed' ? { hirePending: true } : {}), hiredAt: decision === 'signed' ? Date.now() : rec.hiredAt, updatedBy: 'candidate-self-service', updatedAt: new Date().toISOString() };
   const up = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: nextRec, partitionKey: nextRec.office, upsert: true });
   if (up.status !== 200 && up.status !== 201) { context.log.error('offer answer save failed', up.status); context.res = { status: 500, headers, body: JSON.stringify({ error: 'We couldn’t save your answer. Please try again.' }) }; return; }
 

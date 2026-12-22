@@ -1,7 +1,8 @@
 /* applicants.jsx — Applicant Tracking (ATS). Manager+ only.
-   A hiring pipeline board (Applied → Screening → Interview → Offer → Hired),
-   applicant detail, manual add with resume import, and the offer: drafted here, approved
-   by the offer approver, signed by the candidate, which creates the employee.
+   A list of the people in play beside the one selected, with a row for each stage. The work
+   is done from those rows: review, screening call, interviews, and the offer, which is
+   drafted here, approved by the offer approver and signed by the candidate, which creates
+   the employee.
 */
 
 const ATS_STAGES = [
@@ -158,7 +159,6 @@ function draftOffer(a) {
   return { status: 'draft', role: a.role, startDate: start, payType: atsRoleKey(a) === 'dentist' ? 'Salary' : 'Hourly', pay: '', jobDescription: JD_TEMPLATES[atsRoleKey(a)] || '', extra: '', attachments: [{ name: a.role + ' — Job Description.pdf', kind: 'jd' }], createdAt: Date.now() };
 }
 
-const ATS_SEED = [];
 
 /* ------- small UI bits ------- */
 function Stars({ value = 0, onChange }) {
@@ -227,11 +227,13 @@ function DraftCard({ d, offices, onChange, onRemove }) {
         </div>
         <div style={{ marginTop: 12 }}><AF label="Address"><input value={d.address} onChange={e => set('address', e.target.value)} placeholder="Street, City, ST ZIP" style={atsFld} /></AF></div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
-          <AF label="Role applied for" req hint="You set this"><input value={d.role} onChange={e => set('role', e.target.value)} placeholder="e.g. Dental Hygienist" style={atsFld} /></AF>
+          <AF label="Job Title" req><input list="ats-titles" value={d.role} onChange={e => set('role', e.target.value)} placeholder="e.g. Dental Hygienist" style={atsFld} /></AF>
           <AF label="Department"><select value={d.dept} onChange={e => set('dept', e.target.value)} style={{ ...atsFld, appearance: 'auto' }}>{atsDepts().map(x => <option key={x}>{x}</option>)}</select></AF>
           <AF label="Office"><select value={d.office} onChange={e => set('office', e.target.value)} style={{ ...atsFld, appearance: 'auto' }}>{offices.map(o => <option key={o}>{o}</option>)}</select></AF>
           <AF label="Source"><select value={d.source} onChange={e => set('source', e.target.value)} style={{ ...atsFld, appearance: 'auto' }}>{ATS_SOURCES.map(s => <option key={s}>{s}</option>)}</select></AF>
         </div>
+        <datalist id="ats-titles">{atsTitles().map(t => <option key={t} value={t} />)}</datalist>
+        {atsInDirectory(d) && <div className="ats-mt">{atsInDirectory(d)}</div>}
         <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, cursor: 'pointer', fontSize: 13.5, fontWeight: 600 }}>
           <input type="checkbox" checked={d.provider} onChange={e => set('provider', e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--accent)' }} /> Clinical provider (needs NPI / license)
         </label>
@@ -314,769 +316,650 @@ function AddApplicant({ offices, onSave, onClose, flash }) {
   );
 }
 
-/* ------- Working interview panel ------- */
-function WorkingInterview({ a, canPay, paychexOn, onWI, onSendHours, onScheduleWI, onRemoveWI, flash }) {
-  const wi = a.workingInterview;
-  const sent = wi && wi.status === 'sent';
-  const completed = wi && wi.status === 'completed';
-  const payText = paychexOn ? 'Accounting will post it to Paychex for the next pay run.' : 'Accounting will process the day’s pay manually.';
+/* ------- where each person is ------- */
+/* `at` is the piece of work the applicant is waiting on. The interview rounds are chosen after
+   the screening (null until then, [] for none). `stage` follows `at`, for the server and the
+   other screens that read it. */
+const ATS_ROUNDS = { ip: 'In-Person Interview', vi: 'Virtual Interview', wi: 'Working Interview' };
+const ATS_ROUND_KEYS = { ip: ['ip_s', 'ip_f'], vi: ['vi_s', 'vi_f'], wi: ['wi_s', 'wi_h'] };
+function atsRounds(a) {
+  if (Array.isArray(a.rounds)) return a.rounds.filter(r => ATS_ROUNDS[r]);
+  const old = [];   // a record saved before rounds were chosen this way
+  if (a.stage === 'interview' || a.stage === 'working' || a.wiRequired || a.workingInterview) old.push('ip');
+  if (a.stage === 'working' || a.wiRequired || a.workingInterview) old.push('wi');
+  return old.length ? old : null;
+}
+function atsSeq(a) {
+  let q = ['review', 'call', 'note'];
+  (atsRounds(a) || []).forEach(r => { q = q.concat(ATS_ROUND_KEYS[r]); });
+  return q.concat(['offer', 'approve', 'sent', 'signed']);
+}
+function atsAt(a) {
+  if (a.at && atsSeq(a).includes(a.at)) return a.at;
+  const st = a.offer && a.offer.status;
+  if (st === 'signed' || a.stage === 'hired') return 'signed';
+  if (st === 'sent' || st === 'declined') return 'sent';
+  if (a.stage === 'offer') return st === 'pending_approval' ? 'approve' : 'offer';
+  if (a.stage === 'working') return a.workingInterview ? 'wi_h' : 'wi_s';
+  if (a.stage === 'interview') return 'ip_f';
+  return a.stage === 'screening' ? 'call' : 'review';
+}
+const atsStageOf = (at) => at === 'review' ? 'applied' : at === 'call' || at === 'note' ? 'screening' : /^(ip|vi)_/.test(at) ? 'interview' : /^wi_/.test(at) ? 'working' : at === 'signed' ? 'hired' : 'offer';
+const atsColumn = (at) => at === 'review' ? 0 : at === 'call' || at === 'note' ? 1 : at === 'offer' || at === 'approve' ? 3 : at === 'sent' || at === 'signed' ? 4 : 2;
+const atsRemote = (a) => String(a.office || '').toLowerCase() === 'remote';
+const atsIsRejected = (a) => !!a.rejected || a.stage === 'rejected';
+const atsFeedbackFor = (a, r) => (a.feedback || []).filter(f => (f.round || 'ip') === r);
+const atsInterviewers = (a, r) => (((a.interviews || {})[r] || {}).interviewers || []);
+/* is the work at this step finished, so Advance needs no question */
+function atsDone(a, at) {
+  if (at === 'review') return true;
+  if (at === 'call') return !!(a.screening && a.screening.connectedAt);
+  if (at === 'wi_h') return !!(a.workingInterview && a.workingInterview.status === 'sent');
+  const m = /^(ip|vi)_f$/.exec(at);
+  if (m) { const n = atsInterviewers(a, m[1]).length; return n > 0 && atsFeedbackFor(a, m[1]).length >= n; }
+  return false;
+}
+function atsTitles() {
+  return ((window.HR && window.HR.titles) || []).map(t => typeof t === 'string' ? t : t && t.name).filter(Boolean);
+}
+const atsPersonName = (email) => { const e = typeof findByEmail === 'function' ? findByEmail(email) : null; return e ? e.name : email; };
+/* someone being added who is already in the directory */
+function atsInDirectory(d) {
+  const name = (d.first + ' ' + d.last).trim().toLowerCase(), email = String(d.email || '').trim().toLowerCase();
+  if (!name && !email) return '';
+  const e = (window.EMPLOYEES || []).find(x => (email && [x.email, x.personalEmail, x.workEmail].some(v => String(v || '').toLowerCase() === email)) || (name && String(x.name || '').toLowerCase() === name));
+  return e ? ['In Directory', e.name, e.jobTitle || e.role, e.loc || e.location, e.status].filter(Boolean).join(' · ') : '';
+}
+const atsStamp = (ms) => atsFmt(atsDay(ms));
+function atsDays(a) {
+  const from = a.atSince || Date.parse(a.updatedAt || a.applied || '') || Date.now();
+  return Math.max(0, Math.floor((Date.now() - from) / 864e5));
+}
+/* what the list says they are waiting for, and on whom */
+function atsWaiting(a) {
+  const at = atsAt(a), by = a.requestedByName || '—', m = /^(ip|vi)_f$/.exec(at);
+  if (atsIsRejected(a)) return ['Rejected', a.rejectedAt ? atsStamp(a.rejectedAt) : ''];
+  if (at === 'review') return ['Résumé', by];
+  if (at === 'call') return [atsRemote(a) ? 'Email' : 'Call', by];
+  if (at === 'note') return ['Note', by];
+  if (/_s$/.test(at)) return ['Schedule', by];
+  if (m) { const n = atsInterviewers(a, m[1]).length; return ['Feedback', n ? n + (n === 1 ? ' interviewer' : ' interviewers') : by]; }
+  if (at === 'wi_h') return ['Hours', by];
+  if (at === 'offer') return ['Offer', by];
+  if (at === 'approve') return ['Approval', offerApprover().name];
+  if (at === 'sent') return a.offer && a.offer.status === 'declined' ? ['Declined', a.name] : ['Signature', a.name];
+  return ['Signed', atsStamp(a.offer && a.offer.signedAt)];
+}
 
-  const markComplete = () => {
-    if (!wi.hours || !wi.date) { if (flash) flash('Enter the day and the hours worked first'); return; }
-    if (wi.autoSend !== false) onSendHours(a.id, { completedAt: Date.now() });
-    else onWI(a.id, { status: 'completed', completedAt: Date.now() });
-  };
-  const sendNow = () => onSendHours(a.id, {});
-
-  return (
-    <div style={{ borderRadius: 'var(--r-md)', border: '1px solid var(--line)', background: 'var(--surface-2)', padding: '14px var(--pad)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: wi ? 12 : 8 }}>
-        <Icon name="clock" style={{ width: 15, height: 15, color: 'var(--accent-strong)' }} />
-        <span style={{ fontSize: 12.5, fontWeight: 700 }}>Working interview</span>
-        {sent && <span className="badge badge-ok" style={{ fontSize: 9.5 }}><Icon name="check" /> Hours sent</span>}
-        {completed && <span className="badge badge-warn" style={{ fontSize: 9.5 }}>Day complete</span>}
-        {wi && wi.status === 'scheduled' && <span className="badge badge-prog" style={{ fontSize: 9.5 }}>Scheduled</span>}
+/* ------- pop-ups ------- */
+function AtsPop({ title, onClose, footer, narrow, children }) {
+  return ReactDOM.createPortal((
+    <div className="ats-ov" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" className={'card ats-pop' + (narrow ? ' narrow' : '')}>
+        <div className="ats-ph"><span>{title}</span><button type="button" className="btn btn-ghost ats-sm" onClick={onClose}>Close</button></div>
+        {children && <div className="ats-pb">{children}</div>}
+        {footer && <div className="ats-pf">{footer}</div>}
       </div>
-
-      {!wi ? (
-        <div>
-          <button className="btn btn-ghost" onClick={() => onScheduleWI(a.id)}><Icon name="plus" /> Schedule</button>
-        </div>
-      ) : (
-        <>
-          <div style={{ display: 'grid', gridTemplateColumns: canPay ? '1fr 1fr 1fr' : '1fr 1fr', gap: 12 }}>
-            <AF label="Day"><input type="date" disabled={sent} value={wi.date || ''} onChange={e => onWI(a.id, { date: e.target.value })} style={atsFld} /></AF>
-            <AF label="Hours worked"><input disabled={sent} value={wi.hours || ''} onChange={e => onWI(a.id, { hours: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="e.g. 6" inputMode="decimal" style={atsFld} /></AF>
-            {canPay && <AF label="Rate / hr" hint="Payroll only"><input disabled={sent} value={wi.rate || ''} onChange={e => onWI(a.id, { rate: e.target.value })} placeholder="$38.00" style={atsFld} /></AF>}
-          </div>
-
-          {!sent && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 9, marginTop: 12, cursor: 'pointer', fontSize: 13 }}>
-              <input type="checkbox" checked={wi.autoSend !== false} onChange={e => onWI(a.id, { autoSend: e.target.checked })} style={{ width: 16, height: 16, accentColor: 'var(--accent)' }} />
-              <span><b>Auto-send</b> hours to Accounting when the day is marked complete</span>
-            </label>
-          )}
-
-          {sent ? (
-            <div className="fade-in" style={{ marginTop: 12, display: 'flex', alignItems: 'flex-start', gap: 10, padding: '11px 14px', borderRadius: 'var(--r-md)', background: 'var(--ok-soft)' }}>
-              <Icon name="check" style={{ width: 18, height: 18, color: 'var(--ok)', flex: 'none', marginTop: 1 }} />
-              <div style={{ fontSize: 13, color: 'oklch(0.4 0.12 155)', lineHeight: 1.5 }}>
-                <b>{wi.hours}h on {atsFmt(wi.date)}{canPay && wi.rate ? ` · ${wi.rate}/hr` : ''}</b> sent to Accounting for payment. {payText}
-              </div>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
-              {completed
-                ? <button className="btn btn-primary" onClick={sendNow}><Icon name="mail" /> Send {wi.hours || '—'}h to Accounting</button>
-                : <button className="btn btn-primary" onClick={markComplete}><Icon name="check" /> Mark day complete{wi.autoSend !== false ? ' & send hours' : ''}</button>}
-              <button className="btn btn-quiet" style={{ fontSize: 12.5, color: 'var(--ink-3)' }} onClick={() => onRemoveWI(a.id)}>Remove</button>
-            </div>
-          )}
-        </>
-      )}
     </div>
+  ), document.body);
+}
+const AtsBtn = ({ main, onClick, children }) => <button type="button" className={'btn ats-sm ' + (main ? 'btn-primary' : 'btn-ghost')} onClick={onClick}>{children}</button>;
+const AtsField = ({ label, wide, children }) => <label className={wide ? 'w' : ''}><span>{label}</span>{children}</label>;
+
+function AtsSure({ title, yes, onYes, onClose }) {
+  return <AtsPop narrow title={title} onClose={onClose} footer={<><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={onYes}>{yes}</AtsBtn></>} />;
+}
+
+function AtsDetails({ a, offices, onSave, onClose }) {
+  const parts = String(a.name || '').trim().split(' ');
+  const [f, setF] = useState({ first: a.first || parts[0] || '', last: a.last || parts.slice(1).join(' '), role: a.role || '', dept: a.dept || '', office: a.office || offices[0] || '', phone: a.phone || '', email: a.email || '', address: a.address || '', provider: !!a.provider });
+  const [err, setErr] = useState('');
+  const set = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }));
+  const pick = (k, list) => <select className="ats-fld" value={f[k]} onChange={set(k)}>{[...new Set([f[k], ...list])].map(x => <option key={x} value={x}>{x}</option>)}</select>;
+  const save = () => { if (!f.first.trim() || !f.role.trim()) return setErr('First name and job title are needed'); onSave({ ...f, name: (f.first + ' ' + f.last).trim() }); };
+  return (
+    <AtsPop title={'Details · ' + a.name} onClose={onClose} footer={<><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={save}>Save</AtsBtn></>}>
+      <div className="ats-fm">
+        <AtsField label="First Name"><input className="ats-fld" value={f.first} onChange={set('first')} /></AtsField>
+        <AtsField label="Last Name"><input className="ats-fld" value={f.last} onChange={set('last')} /></AtsField>
+        <AtsField label="Job Title">{pick('role', atsTitles())}</AtsField>
+        <AtsField label="Department">{pick('dept', atsDepts())}</AtsField>
+        <AtsField label="Office">{pick('office', offices)}</AtsField>
+        <AtsField label="Phone"><input className="ats-fld" value={f.phone} onChange={set('phone')} /></AtsField>
+        <AtsField label="Email" wide><input className="ats-fld" value={f.email} onChange={set('email')} /></AtsField>
+        <AtsField label="Address" wide><input className="ats-fld" value={f.address} onChange={set('address')} /></AtsField>
+        <label className="ats-ck w"><input type="checkbox" checked={f.provider} onChange={e => setF(x => ({ ...x, provider: e.target.checked }))} />Clinical provider</label>
+      </div>
+      {err && <div role="alert" className="ats-err">{err}</div>}
+    </AtsPop>
   );
 }
 
-/* ------- Offer letter ------- */
-function OfferLetter({ a, canPay, isApprover, onOffer, onDraftOffer, onSubmit, onApprove, onSendBack, onSign, onReject, flash }) {
-  const o = a.offer;
-  // the offer can't go out without pay: an amount typed here, or one on file that this person may not see
-  const noPay = !o || !(o.pay || o.payOnFile);
+function AtsResume({ a, onClose }) {
+  const files = a.resumes || [];
+  return (
+    <AtsPop title={'Résumé · ' + a.name} onClose={onClose} footer={files.length ? files.map((f, i) => <a key={i} className="btn btn-ghost ats-sm" href={f.url} target="_blank" rel="noreferrer">{f.name || 'Open File'}</a>) : null}>
+      <div className="ats-pre">{a.resumeText || a.resume || 'No résumé on file'}</div>
+    </AtsPop>
+  );
+}
+
+/* Riley rings you, speaks to the applicant, and connects you */
+function AtsCall({ a, me, onConnected, onClose }) {
+  const [number, setNumber] = useState(me.mobile || me.phone || '');
+  const [step, setStep] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const begin = () => {
+    if (busy) return;
+    setBusy(true); setError('');
+    pdApi('/api/applicants', { method: 'POST', body: { action: 'screeningCall', id: a.id, number } })
+      .then(r => { setStep('you'); onConnected(r.screening, false); })
+      .catch(e => setError(e.message || 'Not placed'))
+      .finally(() => setBusy(false));
+  };
+  useEffect(() => {
+    if (!step || ['connected', 'cant', 'noanswer', 'ended'].includes(step)) return;
+    const t = setInterval(() => pdApi('/api/applicants?call=' + encodeURIComponent(a.id)).then(r => {
+      if (r.step) { setStep(r.step); if (r.step === 'connected') onConnected(r.screening, true); }
+    }).catch(() => {}), 2000);
+    return () => clearInterval(t);
+  }, [step]);
+  const them = a.name;
+  const status = { you: 'Calling you', calling: `Calling ${them}`, answered: 'Call answered; Routing now', connected: 'Calls Connected', cant: `${them} can’t talk right now`, noanswer: `${them} didn’t pick up`, ended: 'Call ended' }[step];
+  return (
+    <AtsPop title={'Screening Call · ' + a.name} onClose={onClose}
+      footer={step ? null : <><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={begin}>Begin</AtsBtn></>}>
+      {step ? <div className="ats-status" aria-live="polite">{status}</div>
+        : <div className="ats-fm"><AtsField label="Your Number" wide><input className="ats-fld" value={number} onChange={e => setNumber(e.target.value)} inputMode="tel" autoComplete="tel" /></AtsField></div>}
+      {error && <div role="alert" className="ats-err">{error}</div>}
+    </AtsPop>
+  );
+}
+
+function AtsNote({ a, canRounds, onRounds, onSave, onClose }) {
+  const [note, setNote] = useState((a.screening && a.screening.note) || '');
+  return (
+    <AtsPop title={'Screening · ' + a.name} onClose={onClose}
+      footer={<>{canRounds && <AtsBtn onClick={onRounds}>Interviews</AtsBtn>}<span className="ats-sp" /><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={() => onSave(note.trim())}>Save</AtsBtn></>}>
+      <textarea className="ats-fld" aria-label="Note" placeholder="Note" value={note} onChange={e => setNote(e.target.value)} />
+    </AtsPop>
+  );
+}
+
+function AtsRoundsPick({ a, onSave, onClose }) {
+  const has = atsRounds(a);
+  const [pick, setPick] = useState(has || (atsRemote(a) ? ['vi'] : a.provider ? ['ip', 'wi'] : ['ip']));
+  const toggle = (r) => setPick(p => p.includes(r) ? p.filter(x => x !== r) : ['ip', 'vi', 'wi'].filter(x => x === r || p.includes(x)));
+  return (
+    <AtsPop title={'Interviews · ' + a.name} onClose={onClose} footer={<><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={() => onSave(pick)}>Save</AtsBtn></>}>
+      {Object.keys(ATS_ROUNDS).map(r => <label key={r} className="ats-ck"><input type="checkbox" checked={pick.includes(r)} onChange={() => toggle(r)} />{ATS_ROUNDS[r]}</label>)}
+    </AtsPop>
+  );
+}
+
+function AtsSchedule({ a, round, onSend, onClose }) {
+  const was = round === 'wi' ? a.workingInterview || {} : (a.interviews || {})[round] || {};
+  const [day, setDay] = useState(was.day || was.date || '');
+  const [time, setTime] = useState(was.time || '');
+  const [who, setWho] = useState([0, 1, 2].map(i => (was.interviewers || [])[i] || ''));
+  const [err, setErr] = useState('');
+  const staff = (window.EMPLOYEES || []).filter(e => e.workEmail && String(e.status || '').toLowerCase() !== 'terminated' && (atsRemote(a) || normLoc(e.loc) === normLoc(a.office))).sort((x, y) => String(x.name).localeCompare(String(y.name)));
+  const send = () => {
+    const interviewers = [...new Set(who.filter(Boolean))];
+    if (!day || !time) return setErr('A day and a time are needed');
+    if (round !== 'wi' && !interviewers.length) return setErr('Choose an interviewer');
+    onSend({ day, time, interviewers });
+  };
+  return (
+    <AtsPop title={ATS_ROUNDS[round] + ' · ' + a.name} onClose={onClose} footer={<><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={send}>Send</AtsBtn></>}>
+      <div className="ats-fm">
+        <AtsField label="Day"><input type="date" className="ats-fld" value={day} onChange={e => setDay(e.target.value)} /></AtsField>
+        <AtsField label="Time"><input type="time" className="ats-fld" value={time} onChange={e => setTime(e.target.value)} /></AtsField>
+        {round !== 'wi' && who.map((v, i) => (
+          <AtsField key={i} label="Interviewer"><select className="ats-fld" value={v} onChange={e => setWho(w => w.map((x, j) => j === i ? e.target.value : x))}>
+            <option value="">—</option>{staff.map(s => <option key={s.id} value={String(s.workEmail).toLowerCase()}>{s.name}</option>)}
+          </select></AtsField>
+        ))}
+      </div>
+      {err && <div role="alert" className="ats-err">{err}</div>}
+    </AtsPop>
+  );
+}
+
+function AtsHours({ a, canPay, onSave, onClose }) {
+  const wi = a.workingInterview || {};
+  const [date, setDate] = useState(wi.date || wi.day || '');
+  const [hours, setHours] = useState(wi.hours || '');
+  const [rate, setRate] = useState(wi.rate || '');
+  const [err, setErr] = useState('');
+  const save = () => { if (!date || !(Number(hours) > 0)) return setErr('Enter the day and the hours worked first'); onSave({ date, hours, ...(canPay ? { rate } : {}) }); };
+  return (
+    <AtsPop title={'Working Interview · ' + a.name} onClose={onClose} footer={<><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={save}>Save</AtsBtn></>}>
+      <div className="ats-fm">
+        <AtsField label="Day"><input type="date" className="ats-fld" value={date} onChange={e => setDate(e.target.value)} /></AtsField>
+        <AtsField label="Hours"><input className="ats-fld" inputMode="decimal" value={hours} onChange={e => setHours(e.target.value.replace(/[^0-9.]/g, ''))} /></AtsField>
+        {canPay && <AtsField label="Rate"><input className="ats-fld" value={rate} onChange={e => setRate(e.target.value)} /></AtsField>}
+      </div>
+      {err && <div role="alert" className="ats-err">{err}</div>}
+    </AtsPop>
+  );
+}
+
+function AtsFeedback({ a, round, me, onPost, onClose }) {
+  const list = atsFeedbackFor(a, round);
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState('');
+  const got = new Set(list.map(f => f.byId));
+  const waiting = atsInterviewers(a, round).filter(em => { const e = typeof findByEmail === 'function' ? findByEmail(em) : null; return !e || !got.has(e.id); });
+  return (
+    <AtsPop title={'Interview Feedback · ' + a.name} onClose={onClose}
+      footer={<><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={() => { if (rating || comment.trim()) onPost(rating, comment.trim()); }}>Post</AtsBtn></>}>
+      {list.map((f, i) => <div key={i} className="ats-cm"><b><span>{f.by}{f.role ? ' · ' + f.role : ''}</span>{f.rating ? <Stars value={f.rating} /> : null}</b>{f.comment}</div>)}
+      {waiting.map(em => <div key={em} className="ats-cm"><b><span>{atsPersonName(em)}</span><i>Not answered</i></b></div>)}
+      <div className="ats-mine"><Stars value={rating} onChange={setRating} /><textarea className="ats-fld" aria-label="Your feedback" placeholder="Your feedback" value={comment} onChange={e => setComment(e.target.value)} /></div>
+    </AtsPop>
+  );
+}
+
+/* ------- the offer ------- */
+function OfferLetter({ a, canPay, isApprover, onSave, onSubmit, onApprove, onSendBack, onSign, onDecline, onRevise, onClose }) {
+  const stored = a.offer || draftOffer(a);
+  const [o, setO] = useState(stored);
   const [sig, setSig] = useState('');
-  /* recording a decline: reason is required, notes are required only for "Other" */
   const [declining, setDeclining] = useState(false);
   const [dReason, setDReason] = useState('');
   const [dNote, setDNote] = useState('');
   const [picker, setPicker] = useState(false);
-  const [open, setOpen] = useState(false);
-  const fmtStart = (d) => atsFmt(d);
-
-  if (!o) {
-    return (
-      <div style={{ borderRadius: 'var(--r-md)', border: '1px solid var(--line)', background: 'var(--surface-2)', padding: '14px var(--pad)' }}>
-        <button onClick={() => setOpen(v => !v)} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: open ? 8 : 0, width: '100%', border: 'none', background: 'none', padding: 0, cursor: 'pointer' }}>
-          <Icon name="chevron" style={{ width: 13, height: 13, color: 'var(--ink-3)', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .2s', flex: 'none' }} />
-          <Icon name="doc" style={{ width: 15, height: 15, color: 'var(--accent-strong)' }} /><span style={{ fontSize: 12.5, fontWeight: 700 }}>Offer letter</span>
-        </button>
-        {open && <>
-          <p style={{ fontSize: 12.5, color: 'var(--ink-3)', margin: '0 0 10px', lineHeight: 1.5 }}>Draft an offer with the role, job description, and details for {offerApprover().name} to review and send.</p>
-          <button className="btn btn-ghost" onClick={() => onDraftOffer(a.id)}><Icon name="plus" /> Draft offer</button>
-        </>}
-      </div>
-    );
-  }
-
-  const setO = (patch) => onOffer(a.id, patch);
-  const addAttach = (att) => setO({ attachments: [...(o.attachments || []), att] });
-  const rmAttach = (i) => setO({ attachments: (o.attachments || []).filter((_, j) => j !== i) });
-  const editable = o.status === 'draft';
-  const pending = o.status === 'pending_approval';
-  const summaryBlock = (
-    <div style={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 'var(--r-md)', padding: '14px 16px', fontSize: 13, lineHeight: 1.6 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '5px 14px' }}>
-        <span style={{ color: 'var(--ink-3)' }}>Role</span><b>{o.role}</b>
-        <span style={{ color: 'var(--ink-3)' }}>Start date</span><span>{fmtStart(o.startDate)}</span>
-        {canPay && o.pay && <><span style={{ color: 'var(--ink-3)' }}>Pay</span><span>{o.pay} <span className="badge badge-todo" style={{ fontSize: 9 }}>protected</span></span></>}
-      </div>
-      {o.jobDescription && <p style={{ marginTop: 10, color: 'var(--ink-2)' }}>{o.jobDescription}</p>}
-      {o.extra && <p style={{ marginTop: 8, color: 'var(--ink-2)' }}>{o.extra}</p>}
-      {(o.attachments || []).length > 0 && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>{o.attachments.map((at, i) => <span key={i} className="badge badge-todo" style={{ fontSize: 10.5 }}><Icon name="doc" style={{ width: 11, height: 11 }} /> {at.name}</span>)}</div>}
-    </div>
-  );
-
+  const [err, setErr] = useState('');
+  const at = atsAt(a);
+  const editable = (at === 'offer' || at === 'approve') && o.status !== 'declined' && (isApprover || !['sent', 'signed'].includes(stored.status));
+  // the offer can't go out without pay: an amount typed here, or one on file that this person may not see
+  const noPay = !o || !(o.pay || o.payOnFile);
+  /* changing the start date or the pay makes a new letter: it has to be sent and signed again */
+  const set = (k, v) => setO(x => {
+    const next = { ...x, [k]: v };
+    return (k === 'startDate' || k === 'pay') && ['sent', 'signed'].includes(x.status) ? { ...offerAsDraft(next) } : next;
+  });
+  const go = (fn) => () => { if (noPay) return setErr('Add pay to send'); fn(o); };
+  const close = () => { if (editable && JSON.stringify(o) !== JSON.stringify(stored)) onSave(o); onClose(); };
+  const approver = offerApprover();
+  let footer = null;
+  if (editable) footer = <>
+    <span className="ats-sp" />
+    {at === 'approve' && isApprover && <AtsBtn onClick={() => onSendBack(o)}>Send Back</AtsBtn>}
+    {isApprover ? <AtsBtn main onClick={go(onApprove)}>Send</AtsBtn> : at === 'offer' && approver.email ? <AtsBtn main onClick={go(onSubmit)}>Submit</AtsBtn> : null}
+  </>;
+  else if (at === 'sent' && o.status === 'sent' && isApprover) footer = declining ? <>
+    <AtsBtn onClick={() => setDeclining(false)}>Cancel</AtsBtn>
+    <AtsBtn main onClick={() => { if (!dReason || (dReason === 'Other' && !dNote.trim())) return setErr('Choose a reason'); onDecline(dReason, dNote.trim()); }}>Save</AtsBtn>
+  </> : <>
+    <AtsBtn onClick={() => setDeclining(true)}>Declined</AtsBtn>
+    <AtsBtn onClick={go(onApprove)}>Resend</AtsBtn>
+    <span className="ats-sp" />
+    <input className="ats-fld" aria-label="Candidate’s full legal name" placeholder="Full legal name" value={sig} onChange={e => setSig(e.target.value)} />
+    <AtsBtn main onClick={() => { if (!sig.trim()) return setErr('Type their name'); onSign(sig.trim()); }}>Sign</AtsBtn>
+  </>;
+  else if (o.status === 'declined' && isApprover) footer = <AtsBtn main onClick={onRevise}>Revise</AtsBtn>;
   return (
-    <div style={{ borderRadius: 'var(--r-md)', border: '1px solid var(--line)', background: 'var(--surface-2)', padding: '14px var(--pad)' }}>
-      <button onClick={() => setOpen(v => !v)} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: open ? 12 : 0, width: '100%', border: 'none', background: 'none', padding: 0, cursor: 'pointer' }}>
-        <Icon name="chevron" style={{ width: 13, height: 13, color: 'var(--ink-3)', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .2s', flex: 'none' }} />
-        <Icon name="doc" style={{ width: 15, height: 15, color: 'var(--accent-strong)' }} />
-        <span style={{ fontSize: 12.5, fontWeight: 700 }}>Offer letter</span>
-        {o.status === 'draft' && <span className="badge badge-todo" style={{ fontSize: 9.5 }}>Draft</span>}
-        {o.status === 'pending_approval' && <span className="badge badge-warn" style={{ fontSize: 9.5 }}>Awaiting approval from {offerApprover().name}</span>}
-        {o.status === 'sent' && <span className="badge badge-prog" style={{ fontSize: 9.5 }}>Sent · awaiting signature</span>}
-        {o.status === 'signed' && <span className="badge badge-ok" style={{ fontSize: 9.5 }}><Icon name="check" /> Accepted &amp; signed</span>}
-      </button>
-
-      {open && (editable ? (
-        <>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px 1fr', gap: 12 }}>
-            <AF label="Role / title"><input value={o.role || ''} onChange={e => setO({ role: e.target.value })} style={atsFld} /></AF>
-            <AF label="Employment type"><select value={o.employmentType || ''} onChange={e => setO({ employmentType: e.target.value })} style={{ ...atsFld, appearance: 'auto' }}><option value="">Choose…</option><option>Full-time</option><option>Part-time</option><option>Per diem</option></select></AF>
-            <AF label="Start date"><input type="date" value={o.startDate || ''} onChange={e => setO({ startDate: e.target.value })} style={atsFld} /></AF>
+    <AtsPop title={'Offer · ' + a.name} onClose={close} footer={footer}>
+      {editable ? (
+        <div className="ats-fm">
+          <AtsField label="Job Title"><input className="ats-fld" value={o.role || ''} onChange={e => set('role', e.target.value)} /></AtsField>
+          <AtsField label="Employment Type"><select className="ats-fld" value={o.employmentType || ''} onChange={e => set('employmentType', e.target.value)}><option value="">—</option><option>Full-time</option><option>Part-time</option><option>Per diem</option></select></AtsField>
+          <AtsField label="Start"><input type="date" className="ats-fld" value={o.startDate || ''} onChange={e => set('startDate', e.target.value)} /></AtsField>
+          <AtsField label="Arrival"><input className="ats-fld" value={o.arrival || ''} onChange={e => set('arrival', e.target.value)} placeholder="8:00 AM" /></AtsField>
+          <AtsField label="Pay Type"><select className="ats-fld" value={o.payType || 'Hourly'} onChange={e => set('payType', e.target.value)}><option>Hourly</option><option>Salary</option></select></AtsField>
+          <AtsField label="Pay"><input className="ats-fld" value={o.pay || ''} onChange={e => set('pay', e.target.value)} placeholder={!o.pay && o.payOnFile ? 'On file' : o.payType === 'Salary' ? '$95,000' : '$32.00 / hr'} /></AtsField>
+          <AtsField label="Job Description" wide><textarea className="ats-fld" value={o.jobDescription || ''} onChange={e => set('jobDescription', e.target.value)} /></AtsField>
+          <AtsField label="Additional Details" wide><textarea className="ats-fld" value={o.extra || ''} onChange={e => set('extra', e.target.value)} /></AtsField>
+          <div className="w ats-files">
+            {(o.attachments || []).map((f, i) => <span key={i} className="ats-chip">{f.name}<button type="button" aria-label={'Remove ' + f.name} onClick={() => set('attachments', o.attachments.filter((_, j) => j !== i))}>×</button></span>)}
+            <AtsBtn onClick={() => setPicker(true)}>Attach</AtsBtn>
           </div>
-          {/* pay — protected */}
-          <div style={{ marginTop: 12, padding: '12px 14px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--line)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 10 }}>
-              <Icon name="lock" style={{ width: 13, height: 13, color: 'var(--accent)' }} />
-              <span style={{ fontSize: 11.5, fontWeight: 700 }}>Pay</span>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', gap: 12 }}>
-              <AF label="Type"><select value={o.payType || 'Hourly'} onChange={e => setO({ payType: e.target.value })} style={{ ...atsFld, appearance: 'auto' }}><option>Hourly</option><option>Salary</option></select></AF>
-              <AF label={o.payType === 'Salary' ? 'Annual salary' : 'Hourly rate'}><input value={o.pay || ''} onChange={e => setO({ pay: e.target.value })} placeholder={!o.pay && o.payOnFile ? 'On file' : o.payType === 'Salary' ? '$95,000' : '$32.00 / hr'} style={atsFld} /></AF>
-            </div>
-          </div>
-          <div style={{ marginTop: 12 }}><AF label="Job description (attached to the offer)"><textarea value={o.jobDescription || ''} onChange={e => setO({ jobDescription: e.target.value })} rows={3} style={{ ...atsFld, resize: 'vertical', lineHeight: 1.5 }} /></AF></div>
-          <div style={{ marginTop: 12 }}><AF label="Additional details" hint="Anything else to include in the letter"><textarea value={o.extra || ''} onChange={e => setO({ extra: e.target.value })} rows={2} placeholder="e.g. sign-on bonus, schedule, reports-to, contingencies…" style={{ ...atsFld, resize: 'vertical', lineHeight: 1.5 }} /></AF></div>
-          {/* attachments */}
-          <div style={{ marginTop: 12 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 6 }}>Attachments</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {(o.attachments || []).map((at, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 13, background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 'var(--r-sm)', padding: '8px 11px' }}>
-                  <Icon name="doc" style={{ width: 14, height: 14, color: 'var(--ink-3)', flex: 'none' }} />
-                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{at.name}</span>
-                  {at.source && at.source !== 'Upload' && <span className="badge badge-todo" style={{ fontSize: 9.5, flex: 'none' }}><Icon name="link" style={{ width: 10, height: 10 }} /> {at.source}</span>}
-                  <button className="btn btn-quiet" style={{ padding: 5, flex: 'none' }} onClick={() => rmAttach(i)} title="Remove"><Icon name="x" style={{ width: 13, height: 13 }} /></button>
-                </div>
-              ))}
-            </div>
-            <button className="btn btn-ghost" style={{ marginTop: 8, padding: '7px 12px', fontSize: 13 }} onClick={() => setPicker(true)}><Icon name="plus" style={{ width: 14, height: 14 }} /> Add attachment</button>
-            <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 6 }}>Search this device, My Drive or Shared Drives.</div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16, flexWrap: 'wrap' }}>
-            {isApprover
-              ? <button className="btn btn-primary" disabled={noPay} onClick={() => onApprove(a.id)}><Icon name="check" /> Approve &amp; send</button>
-              : !offerApprover().email
-              ? <span style={{ fontSize: 12.5, color: 'var(--ink-2)', display: 'inline-flex', alignItems: 'center', gap: 7 }}><Icon name="lock" style={{ width: 14, height: 14 }} /> No offer approver is set yet. An admin sets it on the Organization page.</span>
-              : <button className="btn btn-primary" disabled={noPay} onClick={() => onSubmit(a.id)}><Icon name="mail" /> Submit for approval</button>}
-            {noPay && (isApprover || !!offerApprover().email) && <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>Add pay to send</span>}
-          </div>
-          {picker && <AttachPicker onPick={(att) => { addAttach(att); setPicker(false); }} onClose={() => setPicker(false)} />}
-        </>
-      ) : pending ? (
-        <>
-          {summaryBlock}
-          {isApprover ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
-              <button className="btn btn-primary" disabled={noPay} onClick={() => onApprove(a.id)}><Icon name="check" /> Approve &amp; send</button>
-              <button className="btn btn-ghost" onClick={() => onSendBack(a.id)}>Send back</button>
-              {noPay && <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>No pay yet</span>}
-            </div>
-          ) : (
-            <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 12, display: 'flex', alignItems: 'center', gap: 7 }}><Icon name="clock" style={{ width: 14, height: 14 }} /> Submitted by {o.submittedBy || 'recruiter'} — awaiting approval from {offerApprover().name} before it reaches the candidate.</div>
-          )}
-        </>
+        </div>
       ) : (
         <>
-          {/* read-only letter summary */}
-          {summaryBlock}
-
-          {o.status === 'signed' ? (
-            <div className="fade-in" style={{ marginTop: 12, display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 14px', borderRadius: 'var(--r-md)', background: 'var(--ok-soft)' }}>
-              <Icon name="check" style={{ width: 18, height: 18, color: 'var(--ok)', flex: 'none', marginTop: 1 }} />
-              <div style={{ fontSize: 13, color: 'oklch(0.4 0.12 155)', lineHeight: 1.5 }}>Accepted &amp; e-signed by <b>{o.signature}</b> on {atsFmt(atsDay(o.signedAt))}. The onboarding team was notified and onboarding has started.</div>
-            </div>
-          ) : o.status === 'declined' ? (
-            /* Declined: the two things you can do about it are the two things offered —
-               revise the offer and send it again, or archive the applicant. */
-            <div className="fade-in" style={{ marginTop: 12, padding: '12px 14px', borderRadius: 'var(--r-md)', background: 'var(--warn-soft)' }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                <Icon name="bell" style={{ width: 18, height: 18, color: 'oklch(0.5 0.13 60)', flex: 'none', marginTop: 1 }} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 700, color: 'oklch(0.42 0.11 60)' }}>Offer declined — {o.declineReason || 'no reason given'}</div>
-                  {o.declineNote && <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.5 }}>{o.declineNote}</div>}
-                  <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 4 }}>Recorded by {o.declinedBy || offerApprover().name}{o.declinedAt ? ' on ' + atsFmt(atsDay(o.declinedAt)) : ''}</div>
-                </div>
-              </div>
-              {isApprover && (
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-                  <button className="btn btn-primary" style={{ fontSize: 12.5 }} onClick={() => onOffer(a.id, { status: 'draft' })}><Icon name="pen" /> Revise &amp; re-send</button>
-                  <button className="btn btn-quiet" style={{ fontSize: 12.5 }} onClick={() => onReject(a.id)}><Icon name="x" /> Archive</button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <>
-              <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 10, display: 'flex', alignItems: 'center', gap: 7 }}><Icon name="mail" style={{ width: 14, height: 14 }} /> Emailed by {o.sentBy || offerApprover().name} — awaiting the candidate's response. They can accept/sign or decline directly from the link in their email; use the options below only if they responded by phone or in person instead.</div>
-              {a._emailResult && (
-                <div style={{ fontSize: 12, marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, color: a._emailResult.sent && !a._emailResult.redirected ? 'var(--ok)' : 'oklch(0.55 0.15 25)' }}>
-                  <Icon name={a._emailResult.sent ? 'check' : 'bell'} style={{ width: 12, height: 12 }} />
-                  {a._emailResult.redirected ? 'Email redirected'
-                    : a._emailResult.recorded ? 'Email recorded'
-                    : a._emailResult.sent ? 'Candidate email delivered to Gmail for sending.' : 'Candidate email NOT sent — ' + (a._emailResult.reason || 'unknown error') + '.'}
-                </div>
-              )}
-              {isApprover && !declining && (
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 12 }}>
-                  <input value={sig} onChange={e => setSig(e.target.value)} placeholder="Candidate’s full legal name" style={{ ...atsFld, flex: 1, minWidth: 180 }} />
-                  <button className="btn btn-ghost" disabled={!sig.trim()} onClick={() => onSign(a.id, sig.trim())}><Icon name="pen" /> Record signature</button>
-                  <button className="btn btn-quiet" style={{ fontSize: 12, color: 'var(--accent-strong)' }} onClick={() => onApprove(a.id)}><Icon name="mail" style={{ width: 12, height: 12 }} /> Resend offer</button>
-                  <button className="btn btn-quiet" style={{ fontSize: 12, color: 'var(--ink-3)' }} onClick={() => onOffer(a.id, { status: 'draft' })}>Edit offer</button>
-                  <button className="btn btn-quiet" style={{ fontSize: 12, color: 'oklch(0.55 0.15 25)' }} onClick={() => setDeclining(true)}>Mark declined</button>
-                </div>
-              )}
-              {isApprover && declining && (
-                <div className="fade-in" style={{ marginTop: 12, padding: '12px 14px', borderRadius: 'var(--r-md)', border: '1.5px solid var(--warn)', background: 'var(--warn-soft)' }}>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: 'oklch(0.42 0.11 60)', marginBottom: 9 }}>Why did they decline?</div>
-                  <select value={dReason} onChange={e => setDReason(e.target.value)} style={{ ...atsFld, width: '100%' }}>
-                    <option value="">— pick a reason —</option>
-                    {OFFER_DECLINE_REASONS.map(r => <option key={r} value={r}>{r}</option>)}
-                  </select>
-                  <textarea value={dNote} onChange={e => setDNote(e.target.value.slice(0, 600))} rows={2}
-                    placeholder={dReason === 'Other' ? 'Please specify — required' : 'Notes (optional)'}
-                    style={{ ...atsFld, width: '100%', marginTop: 8, resize: 'vertical', lineHeight: 1.5 }} />
-                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 10 }}>
-                    <button className="btn btn-ghost" style={{ fontSize: 12.5 }} onClick={() => setDeclining(false)}>Cancel</button>
-                    <button className="btn btn-primary" style={{ fontSize: 12.5 }}
-                      disabled={!dReason || (dReason === 'Other' && !dNote.trim())}
-                      onClick={() => { onOffer(a.id, { status: 'declined', declineReason: dReason, declineNote: dNote.trim(), declinedAt: Date.now(), declinedBy: (me && me.name) || offerApprover().name }, 'declined'); setDeclining(false); }}>
-                      <Icon name="check" /> Record decline
-                    </button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
+          {o.status === 'declined' && <div className="ats-mt">Declined · {o.declineReason || 'No reason given'}{o.declineNote ? ' · ' + o.declineNote : ''}</div>}
+          {o.status === 'signed' && <div className="ats-mt">Signed · {o.signature} · {atsStamp(o.signedAt)}</div>}
+          <dl className="ats-dl">
+            <dt>Job Title</dt><dd>{o.role}</dd>
+            <dt>Start</dt><dd>{atsFmt(o.startDate)}{o.arrival ? ' · ' + o.arrival : ''}</dd>
+            {canPay && o.pay && <><dt>Pay</dt><dd>{o.pay}</dd></>}
+          </dl>
+          <div className="ats-pre">{o.jobDescription}{o.extra ? '\n\n' + o.extra : ''}</div>
         </>
-      ))}
+      )}
+      {declining && <div className="ats-fm">
+        <AtsField label="Reason" wide><select className="ats-fld" value={dReason} onChange={e => setDReason(e.target.value)}><option value="">—</option>{OFFER_DECLINE_REASONS.map(r => <option key={r} value={r}>{r}</option>)}</select></AtsField>
+        <AtsField label="Notes" wide><textarea className="ats-fld" value={dNote} onChange={e => setDNote(e.target.value.slice(0, 600))} /></AtsField>
+      </div>}
+      {err && <div role="alert" className="ats-err">{err}</div>}
+      {picker && <AttachPicker onPick={(att) => { set('attachments', [...(o.attachments || []), att]); setPicker(false); }} onClose={() => setPicker(false)} />}
+    </AtsPop>
+  );
+}
+
+/* ------- the person: one row per stage ------- */
+function atsRows(a) {
+  const at = atsAt(a), q = atsSeq(a), ix = q.indexOf(at), by = a.requestedByName || '—';
+  const remote = atsRemote(a), o = a.offer || {}, s = a.screening || {}, told = a.told || {}, wi = a.workingInterview || {};
+  const rows = [];
+  const add = (name, keys, cur, done) => {
+    const last = keys[keys.length - 1], on = keys.includes(at), state = on ? 'cur' : ix > q.indexOf(last) ? 'done' : 'later';
+    rows.push({ key: name, name, state, ...(on ? cur() : state === 'done' ? done() : {}) });
+  };
+  add('New Applicant', ['review'],
+    () => ({ chip: ['Waiting'], text: [by, a.source, atsFmt(a.applied)].filter(Boolean).join(' · '), pop: 'resume', button: ['Review', 'resume'] }),
+    () => ({ chip: ['Reviewed', 'ok'], text: [by, atsFmt(a.applied)].filter(Boolean).join(' · '), pop: 'resume' }));
+  const called = [s.by || by, s.placedAt ? atsStamp(s.placedAt) : ''].filter(Boolean).join(' · ');
+  add(remote ? 'Screening Email' : 'Screening Call', ['call', 'note'],
+    () => at === 'call'
+      ? { chip: ['Waiting'], text: [by, remote ? a.email : a.phone].filter(Boolean).join(' · '), button: [remote ? 'Email' : 'Call', remote ? 'email' : 'call'] }
+      : { chip: [s.note ? 'Noted' : remote ? 'Sent' : s.connectedAt ? 'Called' : 'No Note', s.note || s.connectedAt ? 'ok' : ''], text: called, pop: 'note', button: ['Note', 'note'] },
+    () => ({ chip: [remote ? 'Answered' : 'Called', 'ok'], text: called || by, pop: 'note' }));
+  const rounds = atsRounds(a);
+  if (!rounds || !rounds.length) rows.push({ key: 'none', name: 'Interviews', state: rounds && ix > 2 ? 'done' : 'later', ...(rounds ? { chip: ['None'] } : {}) });
+  else rounds.forEach(r => {
+    const keys = ATS_ROUND_KEYS[r];
+    if (r === 'wi') add(ATS_ROUNDS.wi, keys,
+      () => at === 'wi_s' ? { chip: ['Not Scheduled'], text: by, button: ['Schedule', 'sched_wi'] }
+        : { chip: wi.status === 'sent' ? ['Hours Sent', 'ok'] : ['Waiting'], text: [by, atsFmt(wi.date || wi.day), wi.status === 'sent' ? wi.hours + ' hours' : ''].filter(Boolean).join(' · '), button: ['Hours', 'hours'] },
+      () => ({ chip: wi.status === 'sent' ? ['Hours Sent', 'ok'] : ['Done'], text: wi.date ? atsFmt(wi.date) + ' · ' + wi.hours + ' hours' : '' }));
+    else {
+      const iv = (a.interviews || {})[r] || {}, got = atsFeedbackFor(a, r), n = atsInterviewers(a, r).length;
+      const when = [iv.day ? atsFmt(iv.day) : '', iv.time].filter(Boolean).join(' · ');
+      const avg = got.filter(f => f.rating);
+      add(ATS_ROUNDS[r], keys,
+        () => /_s$/.test(at) ? { chip: ['Not Scheduled'], text: by, button: ['Schedule', 'sched_' + r] }
+          : { chip: [n ? `${got.length} of ${n} In` : `${got.length} In`, n && got.length >= n ? 'ok' : ''], text: when, pop: 'fb_' + r, button: ['Feedback', 'fb_' + r] },
+        () => ({ chip: [n ? `${got.length} of ${n} In` : 'Done', 'ok'], text: [when, avg.length ? (avg.reduce((t, f) => t + f.rating, 0) / avg.length).toFixed(1) + ' average' : ''].filter(Boolean).join(' · '), pop: 'fb_' + r }));
+    }
+  });
+  const money = o.pay || (o.payOnFile ? 'Pay on file' : '');
+  add('Offer Pending Approval', ['offer', 'approve'],
+    () => at === 'offer' ? { chip: ['Waiting'], text: by, pop: 'letter', button: ['Offer', 'letter'] }
+      : { chip: ['Waiting'], text: [offerApprover().name, o.submittedAt ? atsStamp(o.submittedAt) : ''].filter(Boolean).join(' · '), pop: 'letter', button: ['Offer', 'letter'] },
+    () => ({ chip: ['Approved', 'ok'], text: [o.approvedBy, atsStamp(o.approvedAt), money].filter(v => v && v !== '—').join(' · '), pop: 'letter' }));
+  const signed = () => ({ chip: ['Signed', 'ok'], text: [a.name, atsStamp(o.signedAt)].join(' · '), pop: 'letter', green: true });
+  add('Offer Sent', ['sent', 'signed'],
+    () => at === 'signed' ? signed()
+      : o.status === 'declined' ? { chip: ['Declined', 'warn'], text: [o.declineReason, atsStamp(o.declinedAt)].filter(Boolean).join(' · '), pop: 'letter', button: ['Offer', 'letter'] }
+      : { chip: o.testOnly ? ['Sent · Test', 'warn'] : ['Sent', 'ok'], text: [a.name, atsStamp(o.sentAt)].join(' · '), pop: 'letter', button: ['Offer', 'letter'] },
+    signed);
+  if (told.offer && at === 'approve') rows.forEach(r => { if (r.key === 'Offer Pending Approval') r.text += ' · Test send'; });
+  return rows;
+}
+
+function AtsPerson({ a, sel, onPop, onBack, onAdvance, onReject, onReopen }) {
+  const at = atsAt(a), rejected = atsIsRejected(a);
+  const signed = !!(a.offer && a.offer.status === 'signed');
+  const initials = String(a.name || '').split(' ').map(x => x[0]).slice(0, 2).join('');
+  return (
+    <div className="card ats-box ats-one">
+      <div className="ats-top">
+        <div className="ats-tl">
+          <div className="ats-av">{initials}</div>
+          <div><h2>{a.name}</h2><p>{[a.role, a.office].filter(Boolean).join(' · ')}</p></div>
+          {signed && a.employeeId
+            ? <AtsBtn onClick={() => window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: a.employeeId } }))}>Directory</AtsBtn>
+            : <AtsBtn onClick={() => onPop('edit')}>Edit</AtsBtn>}
+        </div>
+        <div className="ats-ctr">
+          <div className="ats-ct"><div>{[a.email, a.phone].filter(Boolean).join(' · ')}</div><div>{a.address}</div></div>
+          {rejected ? <span className="ats-chip">Rejected</span> : !signed && <AtsBtn onClick={onReject}>Reject</AtsBtn>}
+        </div>
+      </div>
+      <div className="ats-stages">
+        {atsRows(a).map(r => (
+          <div key={r.key} className={'ats-sr ' + r.state + (r.pop ? ' op' : '')} onClick={r.pop ? () => onPop(r.pop) : undefined}>
+            <div className="ats-sn"><span>{r.name}</span>{r.chip && <span className={'ats-chip ' + (r.chip[1] || '')}>{r.chip[0]}</span>}</div>
+            <div className="ats-tx">{r.text || '\u00a0'}</div>
+            <div className="ats-nd">
+              {r.button && !rejected
+                ? <button type="button" className="ats-nb" onClick={e => { e.stopPropagation(); onPop(r.button[1]); }}>{r.button[0]}</button>
+                : <span className={'ats-dt' + (r.green ? ' sg' : '')} />}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="ats-ft">
+        {rejected ? <AtsBtn onClick={onReopen}>Reopen</AtsBtn> : <>
+          {at !== 'review' ? <AtsBtn onClick={onBack}>Back</AtsBtn> : <span />}
+          {at !== 'signed' && <AtsBtn main onClick={onAdvance}>Advance</AtsBtn>}
+        </>}
+      </div>
     </div>
   );
 }
 
-/* ------- Applicant detail ------- */
-function ApplicantDetail({ a, access, me, offices, paychexOn, onClose, onStage, onReopen, onEditInfo, onFeedback, onWI, onSendHours, onScheduleWI, onRemoveWI, onWIRequired, onOffer, onDraftOffer, onSubmitOffer, onApproveOffer, onSendBackOffer, onSignOffer, onReject, flash }) {
-  // Most recent entry from me — with multiple rounds allowed, "my feedback" means the
-  // latest one, not the first one found.
-  const myFb = [...(a.feedback || [])].reverse().find(f => f.byId === me.id);
-  const myFbEditable = myFb && myFb.postedAt && (Date.now() - myFb.postedAt) < 24 * 60 * 60 * 1000;
-  const [fbOpen, setFbOpen] = useState(false);
-  const [fbEditing, setFbEditing] = useState(false);
-  const [myRating, setMyRating] = useState(myFbEditable ? myFb.rating : 0);
-  const [myComment, setMyComment] = useState(myFbEditable ? myFb.comment : '');
-  const [editInfo, setEditInfo] = useState(false);
-  const [form, setForm] = useState(null);
-  const startEdit = () => {
-    const parts = (a.name || '').trim().split(' ');
-    setForm({ first: a.first || parts[0] || '', last: a.last || parts.slice(1).join(' ') || '', role: a.role || '', dept: a.dept || 'Front Desk', office: a.office || (offices || [])[0] || '', email: a.email || '', phone: a.phone || '', address: a.address || '', provider: !!a.provider });
-    setEditInfo(true);
-  };
-  const saveEdit = () => { const name = (form.first + ' ' + form.last).trim(); onEditInfo(a.id, { ...form, name }); setEditInfo(false); if (flash) flash('Applicant details updated'); };
-  const idx = ATS_IDX[a.stage] != null ? ATS_IDX[a.stage] : 0;
-  /* older records stored the archive AS the stage; both shapes read the same */
-  const rejected = !!a.rejected || a.stage === 'rejected';
-  const skipIdx = (idx === ATS_IDX.interview && !a.wiRequired) ? ATS_IDX.offer : Math.min(ATS_STAGES.length - 1, idx + 1);
-  const stageDef = ATS_STAGES[idx] || ATS_STAGES[0];
-  const canPay = access.caps.payroll;
-  const isApprover = isOfferApprover(me);
-  const avg = avgRating(a);
-  const fb = a.feedback || [];
-  const showWI = !rejected && (a.workingInterview || a.provider || (idx >= ATS_IDX.interview && a.wiRequired));
-  const showOffer = !rejected && idx >= ATS_IDX.offer;
-  const showFeedback = idx < ATS_IDX.offer;
-  // working-interview step appears only when required for this applicant (or already scheduled / currently there)
-  const stepStages = ATS_STAGES.filter(s => s.id !== 'working' || a.wiRequired || a.workingInterview || a.stage === 'working');
-
-  const postFb = () => { if (!myRating && !myComment.trim()) return; onFeedback(a.id, myRating, myComment.trim()); if (flash) flash('Your feedback was posted'); };
-
-  return (
-    <ModalShell onClose={onClose} width={600}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: 'var(--pad)', borderBottom: '1px solid var(--line-soft)' }}>
-        <PhotoAvatar emp={{ id: a.id, name: a.name }} size={48} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <h2 style={{ fontSize: 19 }}>{a.name}</h2>
-            {a.provider && <Icon name="star" style={{ width: 14, height: 14, color: 'var(--accent)' }} />}
-          </div>
-          <div style={{ fontSize: 13, color: 'var(--ink-3)' }}>{a.role} · {a.office}</div>
-        </div>
-        {/* now that archiving keeps the stage, say how far they actually got */}
-        <span className={`badge ${rejected ? 'badge-todo' : stageDef.badge}`} style={{ flex: 'none' }}>
-          {rejected ? (() => { const from = ATS_STAGES.find(x => x.id === (a.rejectedFrom || a.stage)); return from ? `Archived · ${from.label}` : 'Archived'; })() : stageDef.label}
-        </span>
-        <button className="btn btn-quiet" style={{ padding: 8, flex: 'none' }} onClick={onClose}><Icon name="x" /></button>
-      </div>
-
-      <div style={{ padding: 'var(--pad)', display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {/* pipeline tracker — click a stage to move there */}
-        {!rejected && (
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 0 }}>
-            {stepStages.map((s, i) => { const si = ATS_IDX[s.id]; return (
-              <React.Fragment key={s.id}>
-                <button onClick={() => onStage(a.id, s.id)} title={`Move to ${s.label}`}
-                  style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, flex: 'none', border: 'none', background: 'none', cursor: 'pointer', padding: 0, width: 64 }}>
-                  <div style={{ width: 26, height: 26, borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700,
-                    background: si < idx ? 'var(--ok)' : si === idx ? 'var(--accent)' : 'var(--surface-2)', color: si <= idx ? '#fff' : 'var(--ink-3)', border: si > idx ? '1px solid var(--line)' : 'none' }}>
-                    {si < idx ? <Icon name="check" style={{ width: 14, height: 14 }} /> : i + 1}
-                  </div>
-                  <span style={{ fontSize: 10, fontWeight: 600, color: si === idx ? 'var(--accent-strong)' : 'var(--ink-3)', textAlign: 'center', lineHeight: 1.2 }}>{s.label}</span>
-                </button>
-                {i < stepStages.length - 1 && <div style={{ flex: 1, height: 2, background: si < idx ? 'var(--ok)' : 'var(--line)', marginTop: 12 }} />}
-              </React.Fragment>
-            ); })}
-          </div>
-        )}
-
-        {!rejected && idx >= ATS_IDX.interview && (
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-            <input type="checkbox" checked={!!a.wiRequired} onChange={e => onWIRequired(a.id, e.target.checked)} /> Working Interview required
-          </label>
-        )}
-
-        {/* contact / editable details */}
-        <div style={{ borderRadius: 'var(--r-md)', background: 'var(--surface-2)', border: '1px solid var(--line)', padding: '14px var(--pad)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 10 }}>
-            <span style={{ fontSize: 11.5, fontWeight: 700 }}>{editInfo ? 'Edit applicant details' : 'Contact'}</span>
-            <div style={{ flex: 1 }} />
-            {!editInfo && <button className="btn btn-quiet" style={{ fontSize: 12, padding: '4px 8px', color: 'var(--accent-strong)' }} onClick={startEdit}><Icon name="pen" style={{ width: 12, height: 12 }} /> Edit</button>}
-          </div>
-          {editInfo ? (
-            <>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <AF label="First name" req><input value={form.first} onChange={e => setForm(f => ({ ...f, first: e.target.value }))} style={atsFld} /></AF>
-                <AF label="Last name"><input value={form.last} onChange={e => setForm(f => ({ ...f, last: e.target.value }))} style={atsFld} /></AF>
-                <AF label="Email"><input value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} style={atsFld} /></AF>
-                <AF label="Cell phone"><input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} style={atsFld} /></AF>
-              </div>
-              <div style={{ marginTop: 12 }}><AF label="Address"><input value={form.address} onChange={e => setForm(f => ({ ...f, address: e.target.value }))} style={atsFld} /></AF></div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
-                <AF label="Role / title" req><input value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))} placeholder="e.g. Front Desk Coordinator" style={atsFld} /></AF>
-                <AF label="Department"><select value={form.dept} onChange={e => setForm(f => ({ ...f, dept: e.target.value }))} style={{ ...atsFld, appearance: 'auto' }}>{atsDepts().map(x => <option key={x}>{x}</option>)}</select></AF>
-                <AF label="Office"><select value={form.office} onChange={e => setForm(f => ({ ...f, office: e.target.value }))} style={{ ...atsFld, appearance: 'auto' }}>{(offices || []).map(o => <option key={o}>{o}</option>)}</select></AF>
-              </div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, cursor: 'pointer', fontSize: 13.5, fontWeight: 600 }}>
-                <input type="checkbox" checked={form.provider} onChange={e => setForm(f => ({ ...f, provider: e.target.checked }))} style={{ width: 16, height: 16, accentColor: 'var(--accent)' }} /> Clinical provider (needs NPI / license)
-              </label>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-                <button className="btn btn-ghost" onClick={() => setEditInfo(false)}>Cancel</button>
-                <button className="btn btn-primary" disabled={!form.first.trim() || !form.role.trim()} onClick={saveEdit}>Save</button>
-              </div>
-            </>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '7px 16px', fontSize: 13 }}>
-              <span style={{ color: 'var(--ink-3)' }}>Email</span><a href={'mailto:' + a.email} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>{a.email}</a>
-              <span style={{ color: 'var(--ink-3)' }}>Phone</span><span style={{ fontWeight: 600 }}>{a.phone || '—'}</span>
-              {a.address && <><span style={{ color: 'var(--ink-3)' }}>Address</span><span>{a.address}</span></>}
-              <span style={{ color: 'var(--ink-3)' }}>Source</span><span>{a.source}{a.years ? ` · ${a.years} yr${a.years === 1 ? '' : 's'} exp.` : ''}</span>
-              <span style={{ color: 'var(--ink-3)' }}>Applied</span><span>{atsFmt(a.applied)}</span>
-            </div>
-          )}
-        </div>
-
-        {/* working interview */}
-        {showWI && <WorkingInterview a={a} canPay={canPay} paychexOn={paychexOn} onWI={onWI} onSendHours={onSendHours} onScheduleWI={onScheduleWI} onRemoveWI={onRemoveWI} flash={flash} />}
-
-        {/* offer letter */}
-        {showOffer && <OfferLetter a={a} canPay={canPay} isApprover={isApprover} onOffer={onOffer} onDraftOffer={onDraftOffer} onSubmit={onSubmitOffer} onApprove={onApproveOffer} onSendBack={onSendBackOffer} onSign={onSignOffer} onReject={onReject} flash={flash} />}
-
-        {/* interviewer feedback — hidden until an interview stage is reached (or feedback already exists) */}
-        {showFeedback && <div>
-          <button onClick={() => setFbOpen(v => !v)} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', border: 'none', background: 'none', padding: 0, cursor: 'pointer', marginBottom: fbOpen ? 10 : 0 }}>
-            <Icon name="chevron" style={{ width: 13, height: 13, color: 'var(--ink-3)', transform: fbOpen ? 'rotate(90deg)' : 'none', transition: 'transform .2s', flex: 'none' }} />
-            <span style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)' }}>Interview feedback</span>
-            {fb.length > 0 && <><Stars value={avg} /><span style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>{avg}.0 avg · {fb.length} interviewer{fb.length === 1 ? '' : 's'}</span></>}
-          </button>
-          {fbOpen && <>
-          {fb.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
-              {fb.map((f, i) => (
-                <div key={i} style={{ background: 'var(--surface-2)', borderRadius: 'var(--r-md)', padding: '11px 13px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: f.comment ? 6 : 0 }}>
-                    <Avatar name={f.by} size={26} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: 12.5 }}>{f.by}{f.byId === me.id ? ' · you' : ''}</div>
-                      {f.role && <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>{f.role}</div>}
-                    </div>
-                    {f.rating ? <Stars value={f.rating} /> : null}
-                    <span className="mono" style={{ fontSize: 10.5, color: 'var(--ink-3)', flex: 'none' }}>{f.at}</span>
-                  </div>
-                  {f.comment && <p style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, margin: 0 }}>{f.comment}</p>}
-                </div>
-              ))}
-            </div>
-          )}
-          {/* your feedback — behind an explicit action */}
-          {fbEditing ? (
-            <div style={{ border: '1px solid var(--line)', borderRadius: 'var(--r-md)', padding: '12px 13px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 9, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700 }}>{myFbEditable ? 'Update feedback' : 'Add feedback'}</span>
-                <Stars value={myRating} onChange={setMyRating} />
-              </div>
-              {myFb && !myFbEditable && <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginBottom: 8 }}>Your last entry is locked</div>}
-              <textarea value={myComment} onChange={e => setMyComment(e.target.value)} rows={2} placeholder="Your comments on this candidate…" style={{ ...atsFld, resize: 'vertical', lineHeight: 1.5 }} />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 9 }}>
-                <button className="btn btn-ghost" style={{ padding: '8px 14px', fontSize: 13 }} onClick={() => setFbEditing(false)}>Cancel</button>
-                <button className="btn btn-primary" style={{ padding: '8px 14px', fontSize: 13 }} disabled={!myRating && !myComment.trim()} onClick={() => { postFb(); setFbEditing(false); }}>{myFbEditable ? 'Update' : 'Post'} feedback</button>
-              </div>
-            </div>
-          ) : (
-            <button className="btn btn-ghost" onClick={() => { setMyRating(myFbEditable ? myFb.rating : 0); setMyComment(myFbEditable ? myFb.comment : ''); setFbEditing(true); }}><Icon name="pen" style={{ width: 14, height: 14 }} /> {myFbEditable ? 'Update feedback' : 'Add feedback'}</button>
-          )}
-          </>}
-        </div>}
-      </div>
-
-      {/* actions */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 'var(--pad)', borderTop: '1px solid var(--line-soft)', flexWrap: 'wrap' }}>
-        {rejected ? (
-          <button className="btn btn-ghost" onClick={() => onReopen(a.id)}><Icon name="refresh" /> Reopen</button>
-        ) : (
-          <>
-            <button className="btn btn-quiet" disabled={idx <= 0} onClick={() => onStage(a.id, ATS_STAGES[Math.max(0, idx - 1)].id)} title="Move back"><Icon name="arrowLeft" /></button>
-            <button className="btn btn-ghost" onClick={() => onReject(a.id)} style={{ color: 'var(--ink-2)' }}>Reject</button>
-            <div style={{ flex: 1 }} />
-            {a.stage === 'hired' ? (
-              <span className="badge badge-ok"><Icon name="check" /> Offer signed · in onboarding</span>
-            ) : a.stage === 'offer' ? (
-              isApprover && a.offer && a.offer.status === 'pending_approval' ? <button className="btn btn-primary" onClick={() => onApproveOffer(a.id)}><Icon name="mail" /> Send offer</button>
-              : a.offer && a.offer.status === 'sent' ? <span className="badge badge-prog"><Icon name="mail" /> Offer sent · awaiting signature</span>
-              : a.offer && a.offer.status === 'declined' ? <span className="badge badge-warn">Offer declined</span>
-              : null
-            ) : (
-              <button className="btn btn-primary" disabled={!(a.role || '').trim()} title={!(a.role || '').trim() ? 'Add a role / title first' : ''} onClick={() => { onStage(a.id, ATS_STAGES[skipIdx].id); onClose(); }}>Advance to {ATS_STAGES[skipIdx].label} <Icon name="arrowRight" /></button>
-            )}
-          </>
-        )}
-      </div>
-    </ModalShell>
-  );
-}
-
-/* ------- Applicant card ------- */
-function ApplicantCard({ a, onOpen }) {
-  return (
-    <button onClick={() => onOpen(a.id)} className="card" style={{ textAlign: 'left', padding: '12px 13px', display: 'flex', flexDirection: 'column', gap: 9, cursor: 'pointer', border: '1px solid var(--line)' }}
-      onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.boxShadow = 'var(--shadow-sm)'; }}
-      onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--line)'; e.currentTarget.style.boxShadow = ''; }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <PhotoAvatar emp={{ id: a.id, name: a.name }} size={34} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ fontWeight: 600, fontSize: 13.5 }}>{a.name}</span>
-            {a.provider && <Icon name="star" style={{ width: 11, height: 11, color: 'var(--accent)', flex: 'none' }} />}
-          </div>
-          <div style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>{a.role}</div>
-        </div>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 11, color: 'var(--ink-3)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <Icon name="pin" style={{ width: 11, height: 11, flex: 'none' }} />
-            <span>{a.office}</span>
-          </span>
-        </span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flex: 'none' }}>
-          {a.offer && a.offer.status === 'sent' && <Icon name="mail" style={{ width: 12, height: 12, color: 'var(--accent)' }} title="Offer sent" />}
-          {a.offer && a.offer.status === 'signed' && <Icon name="check" style={{ width: 12, height: 12, color: 'var(--ok)' }} title="Offer signed" />}
-          {a.workingInterview && <Icon name="clock" style={{ width: 12, height: 12, color: a.workingInterview.status === 'sent' ? 'var(--ok)' : 'var(--accent)' }} title="Working interview" />}
-          {avgRating(a) ? <Stars value={avgRating(a)} /> : <span className="mono" style={{ fontSize: 10, color: 'var(--ink-3)' }}>{atsFmt(a.applied)}</span>}
-        </span>
-      </div>
-    </button>
-  );
-}
-
-/* ------- Main board ------- */
-function Applicants({ me, access, paychexOn, flash, openApplicantId, onOpenedApplicant }) {
-  const offices = useMemo(() => Array.from(new Set([...(window.HR.offices || []).map(o => o.name), me.loc].filter(Boolean))), [me]);
+/* ------- the page ------- */
+function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
+  const offices = useMemo(() => Array.from(new Set([...(window.HR.offices || []).map(o => o.name), me.loc, 'Remote'].filter(Boolean))), [me]);
   const [list, setList] = useState(null);
   const [sel, setSel] = useState(null);
+  const [pop, setPop] = useState(null);
   const [adding, setAdding] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
+  const [search, setSearch] = useState('');
+  const listRef = useRef(null);
+  const page = useRef(null);
+  const latest = useRef([]);
+  latest.current = list || [];
 
   useEffect(() => {
     let alive = true;
-    (async () => {
-      try {
-        const data = await pdApi('/api/applicants');
-        if (alive) setList(Array.isArray(data.applicants) ? data.applicants : []);
-      } catch (e) {
-        if (alive) setList([]);
-      }
-    })();
+    pdApi('/api/applicants').then(d => { if (alive) setList(Array.isArray(d.applicants) ? d.applicants : []); }).catch(() => { if (alive) setList([]); });
     return () => { alive = false; };
   }, []);
-
   useEffect(() => {
     if (openApplicantId && list) { setSel(openApplicantId); if (onOpenedApplicant) onOpenedApplicant(); }
   }, [openApplicantId, list]);
 
-  const saveApplicant = (rec) => pdApi('/api/applicants', { method: 'POST', body: rec }).catch(e => { if (flash) flash('Couldn’t save to the server (' + ((e && e.message) || 'error') + ')'); });
+  /* the page fills the window exactly, and the list shows whole rows */
+  useEffect(() => {
+    const fit = () => {
+      const el = page.current, g = listRef.current;
+      if (!el) return;
+      // the text-size setting zooms the main column, so window pixels are turned back into page pixels
+      const main = el.closest('.main'), zoom = (main && Number(getComputedStyle(main).zoom)) || 1;
+      const under = main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 16;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      el.style.setProperty('--ats-h', Math.floor(Math.max(440, (window.innerHeight - top) / zoom - under)) + 'px');
+      const head = g && g.querySelector('.ats-cols');
+      if (!head) return;
+      const room = g.clientHeight - head.offsetHeight - 6, n = Math.max(1, Math.floor(room / 50));
+      g.style.setProperty('--rh', (room / n) + 'px');
+      g.style.scrollPaddingTop = (head.offsetHeight + 6) + 'px';
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [list === null]);
 
-  const commitOne = (next) => { setList(cur => (cur || []).map(a => a.id === next.id ? next : a)); saveApplicant(next); };
-  const update = (id, patch) => { const r = list.find(a => a.id === id); if (r) commitOne({ ...r, ...patch }); };
-  const setStage = (id, stage) => { const r = list.find(a => a.id === id); if (!r) return; const target = ATS_IDX[stage] != null ? ATS_IDX[stage] : 0; const cur = ATS_IDX[r.stage] != null ? ATS_IDX[r.stage] : 0; if (target > cur && !(r.role || '').trim()) { if (flash) flash('Add a role / title before advancing'); return; } const next = { ...r, stage }; if (stage === 'offer' && !r.offer) next.offer = draftOffer(r); commitOne(next); };
-  // A reviewer can edit their own feedback for 24h after posting it, then it locks —
-  // posting again past that window adds a NEW entry instead of overwriting (the read
-  // as "a second interview round, not a correction"). Edit window is checked against the
-  // most RECENT entry from this reviewer, not the first.
-  const FEEDBACK_EDIT_WINDOW_MS = 24 * 60 * 60 * 1000;
-  const postFeedback = (id, rating, comment) => {
-    const r = list.find(a => a.id === id); if (!r) return;
-    const who = me.first + ' ' + ((me.last || '')[0] || '') + '.';
-    const now = Date.now();
-    const entry = { byId: me.id, by: who, role: me.jobTitle, rating, comment, postedAt: now, at: atsFmt(new Date().toISOString().slice(0, 10)) };
-    const arr = (r.feedback || []).slice();
-    let lastIdx = -1;
-    for (let j = arr.length - 1; j >= 0; j--) { if (arr[j].byId === me.id) { lastIdx = j; break; } }
-    const last = lastIdx >= 0 ? arr[lastIdx] : null;
-    const stillEditable = last && (now - (last.postedAt || 0)) < FEEDBACK_EDIT_WINDOW_MS;
-    if (stillEditable) arr[lastIdx] = entry; else arr.push(entry);
-    commitOne({ ...r, feedback: arr });
+  const post = (rec) => pdApi('/api/applicants', { method: 'POST', body: rec });
+  const put = (next) => setList(cur => (cur || []).map(a => a.id === next.id ? next : a));
+  /* save one record; the server's copy replaces the screen's when it answers */
+  const commitOne = async (next) => {
+    put(next);
+    try { const d = await post(next); if (d.applicant) put({ ...d.applicant }); return d; }
+    catch (e) { if (flash) flash('Couldn’t save to the server (' + ((e && e.message) || 'error') + ')'); return null; }
   };
-  const setWI = (id, patch) => { const r = list.find(a => a.id === id); if (!r) return; commitOne({ ...r, workingInterview: { ...(r.workingInterview || {}), ...patch } }); };
-  // the hours go to HR and Accounting; the card and the toast change only after the server confirms
-  const sendWIHours = async (id, extra) => {
-    const r = list.find(a => a.id === id); if (!r) return;
-    const next = { ...r, workingInterview: { ...(r.workingInterview || {}), ...extra, status: 'sent', sentAt: Date.now() } };
-    try {
-      await pdApi('/api/applicants', { method: 'POST', body: next });
-      setList(cur => (cur || []).map(a => a.id === id ? next : a));
-      if (flash) flash(`${next.workingInterview.hours}h sent to Accounting for ${atsFirst(r.name)}`);
-    } catch (e) {
-      if (flash) flash('Couldn’t send the hours (' + ((e && e.message) || 'error') + ')');
-    }
+  const find = (id) => latest.current.find(a => a.id === id);
+  const update = (id, patch) => { const r = find(id); return r ? commitOne({ ...r, ...patch }) : null; };
+  const move = (r, at, patch) => commitOne({ ...r, ...patch, at, stage: atsStageOf(at), ...(at === 'offer' && !r.offer ? { offer: draftOffer(r) } : {}) });
+  const forward = (r, patch) => {
+    const next = { ...r, ...patch }, q = atsSeq(next);
+    let to = q[q.indexOf(atsAt(r)) + 1];
+    // already signed and unchanged: nothing is sent or signed a second time
+    if (to === 'sent' && next.offer && next.offer.status === 'signed') to = 'signed';
+    if (to) move(next, to);
   };
-  const setWIRequired = (id, val) => update(id, { wiRequired: val });
-  const scheduleWI = (id) => setWI(id, { status: 'scheduled', date: '', hours: '', rate: '', autoSend: true });
-  const removeWI = (id) => { const r = list.find(a => a.id === id); if (!r) return; commitOne({ ...r, workingInterview: null }); };
-  /* `action` tags an offer transition so the server fires the matching Chat message.
-     It is stripped before the record is stored — see api/applicants. */
-  const setOffer = (id, patch, action) => { const r = list.find(a => a.id === id); if (!r) return; commitOne({ ...r, offer: { ...(r.offer || {}), ...patch }, ...(action ? { _offerAction: action } : {}) }); };
-  const initOffer = (id) => { const r = list.find(a => a.id === id); if (!r) return; commitOne({ ...r, offer: draftOffer(r) }); };
-  const submitOfferForApproval = async (id) => {
-    const r = list.find(a => a.id === id); if (!r) return;
-    const who = me.first + ' ' + ((me.last || '')[0] || '') + '.';
-    const next = { ...r, offer: { ...r.offer, status: 'pending_approval', submittedAt: Date.now(), submittedBy: who } };
-    setList(cur => cur.map(x => x.id === next.id ? next : x));
+  const back = (r) => { const q = atsSeq(r), i = q.indexOf(atsAt(r)); if (i > 0) move(r, q[i - 1]); };
+  const advance = (r) => {
+    const at = atsAt(r);
+    if (at === 'note') return atsRounds(r) ? forward(r) : setPop('rounds');
+    if (at === 'offer' || at === 'approve' || at === 'sent') return r.offer && r.offer.status === 'signed' ? forward(r) : setPop('letter');
+    if (atsDone(r, at)) return forward(r);
+    return setPop('sure');
+  };
+
+  const who = () => me.first + ' ' + ((me.last || '')[0] || '') + '.';
+  const submitOffer = async (r, offer) => {
+    setPop(null);
+    const next = { ...r, at: 'approve', stage: 'offer', offer: { ...offer, status: 'pending_approval', submittedAt: Date.now(), submittedBy: who() } };
+    put(next);
     try {
-      const data = await pdApi('/api/applicants', { method: 'POST', body: { ...next, _offerAction: 'submit' } });
+      const data = await post({ ...next, _offerAction: 'submit' });
+      if (data.applicant) put(data.applicant);
       const n = data.notify;
-      if (flash) flash(n && (n.redirected || n.recorded) ? 'Sent to ' + offerApprover().name + ' for approval · Test mode'
-        : n && n.gchat ? 'Sent to ' + offerApprover().name + ' for approval — onboarding team notified in Chat' : 'Sent to ' + offerApprover().name + ' for approval');
-    } catch (e) {
-      setList(cur => cur.map(x => x.id === r.id ? { ...x, offer: r.offer } : x));
-      if (flash) flash('Couldn’t send it for approval (' + ((e && e.message) || 'error') + ')');
-    }
+      if (flash) flash(n && (n.redirected || n.recorded) ? 'Sent to ' + offerApprover().name + ' for approval · Test mode' : 'Sent to ' + offerApprover().name + ' for approval');
+    } catch (e) { put(r); if (flash) flash('Couldn’t send it for approval (' + ((e && e.message) || 'error') + ')'); }
   };
-  const sendBackOffer = (id) => { setOffer(id, { status: 'draft' }); if (flash) flash('Sent back to draft'); };
-  // Also doubles as "resend": calling this again on an already-'sent' offer mints a fresh
-  // token and re-emails the candidate — useful if the first email failed, or for testing.
-  // Stage stays 'offer' here on purpose — it only becomes 'hired' once the candidate
-  // actually signs (signOffer, or their own accept via the emailed link), not at send time,
-  // so the pipeline stepper and the back-arrow/"Edit, revise offer" undo path stay accurate
-  // while an offer is still just awaiting a response.
-  const approveOffer = async (id) => {
-    const r = list.find(a => a.id === id); if (!r) return;
-    const next = { ...r, offer: { ...r.offer, status: 'sent', approvedAt: Date.now(), approvedBy: me.name, sentAt: Date.now(), sentBy: me.name } };
-    setList(cur => cur.map(x => x.id === next.id ? next : x));
+  // Also "resend": approving an offer that is already out mints a fresh link and sends it again.
+  const approveOffer = async (r, offer) => {
+    setPop(null);
+    const next = { ...r, at: 'sent', stage: 'offer', offer: { ...offer, status: 'sent', approvedAt: Date.now(), approvedBy: me.name, sentAt: Date.now(), sentBy: me.name } };
+    put(next);
     try {
-      const data = await pdApi('/api/applicants', { method: 'POST', body: { ...next, _offerAction: 'approve' } });
-      const n = data.notify;
-      const em = data.emailResult;
-      // a test site holds messages back from real people (see the Outbox page)
-      const held = (x) => !!(x && (x.redirected || x.recorded));
-      const base = held(n) ? 'Offer approved.' : n && n.gchat ? 'Offer approved — onboarding team notified in Chat.' : 'Offer approved.';
-      const emailNote = em && em.redirected ? ' Email: redirected.'
-        : em && em.recorded ? ' Email: recorded.'
-        : em && em.sent ? ' Emailed to the candidate to review & sign.'
+      const data = await post({ ...next, _offerAction: 'approve' });
+      const em = data.emailResult, tx = data.textResult;
+      const emailNote = em && em.redirected ? ' Email: redirected.' : em && em.recorded ? ' Email: recorded.' : em && em.sent ? ' Emailed to the candidate.'
         : em && em.reason === 'not configured' ? ' Candidate email not sent — email sending isn’t set up yet.'
         : em && em.reason === 'applicant has no email on file' ? ' Candidate email not sent — no email address on file for them.'
         : em ? ' Candidate email failed to send (' + em.reason + ').' : '';
-      const tx = data.textResult;
-      const textNote = tx && tx.redirected ? ' Text: redirected.'
-        : tx && tx.recorded ? ' Text: recorded.'
-        : tx && tx.sent ? ' Texted to them as well.'
-        : tx && tx.reason === 'not configured' ? ' No text sent — text messages aren’t set up yet.'
+      const textNote = tx && tx.redirected ? ' Text: redirected.' : tx && tx.recorded ? ' Text: recorded.' : tx && tx.sent ? ' Texted to them as well.'
         : tx && tx.reason === 'no mobile number on file' ? ' No text sent — no mobile number on file for them.'
-        : tx && tx.reason === 'not signed up for texts' ? ' No text sent — they haven’t signed up for texts.'
-        : tx ? ' The text failed to send (' + tx.reason + ').' : '';
-      if (flash) flash(base + emailNote + textNote);
-      // Keep the email outcome attached to the record (UI-only — not round-tripped to the
-      // server) so it's visible in the offer card itself, not just a toast that can be
-      // missed or that disappears before anyone reads a failure reason.
-      if (data.applicant) setList(cur => cur.map(x => x.id === id ? { ...data.applicant, _emailResult: em } : x));
-      setSel(null);
-    } catch (e) {
-      setList(cur => cur.map(x => x.id === r.id ? { ...x, offer: r.offer } : x));
-      if (flash) flash('Couldn’t send the offer (' + ((e && e.message) || 'error') + ')');
-    }
+        : tx && tx.reason === 'not signed up for texts' ? ' No text sent — they haven’t signed up for texts.' : '';
+      if (flash) flash('Offer approved.' + emailNote + textNote);
+      if (data.applicant) put(data.applicant);
+    } catch (e) { put(r); if (flash) flash('Couldn’t send the offer (' + ((e && e.message) || 'error') + ')'); }
   };
-  const signOffer = (id, signature) => {
-    const app = list.find(a => a.id === id); if (!app) return;
-    commitOne({ ...app, offer: { ...(app.offer || {}), status: 'signed', signedAt: Date.now(), signature }, stage: 'hired', hiredAt: Date.now() });   // the server creates the employee
-    setSel(null);
+  const signOffer = (r, signature) => {
+    setPop(null);
+    move(r, 'signed', { offer: { ...r.offer, status: 'signed', signedAt: Date.now(), signature }, hiredAt: Date.now() });   // the server creates the employee
     if (flash) flash('Offer signed — onboarding started');
   };
-  /* Archiving someone is a flag on top of where they got to, not a replacement for it.
-     Overwriting the stage threw away how far they reached, so a day-one pass looked
-     identical to someone who made it through a working interview — and that difference is
-     the whole point of tracking a pipeline. */
-  const reject = (id) => { const r = list.find(a => a.id === id); if (!r) return; update(id, { rejected: true, rejectedAt: Date.now(), rejectedFrom: r.stage && r.stage !== 'rejected' ? r.stage : (r.rejectedFrom || 'applied') }); setSel(null); };
-  /* Bringing someone back starts them over: back to the first stage. Their old offer comes
-     back as an ordinary draft, so its boxes are already filled in when they reach the offer
-     again, and nothing about it is sent, signed or locked (the server keeps someone hired once
-     their signed offer made them an employee). Their job title stays. */
-  const reopen = (id) => {
-    const r = list.find(a => a.id === id); if (!r) return;
-    commitOne({ ...r, offer: offerAsDraft(r.offer), rejected: false, rejectedAt: null, rejectedFrom: null, stage: 'applied', _offerAction: 'reopen' });
-    if (flash) flash(r.name + ' reopened — set a role / title to continue');
+  // the hours go to HR and Accounting; the row and the toast change only after the server confirms
+  const sendWIHours = async (id, extra) => {
+    const r = find(id); if (!r) return;
+    const next = { ...r, workingInterview: { ...(r.workingInterview || {}), ...extra, status: 'sent', sentAt: Date.now() } };
+    try {
+      await pdApi('/api/applicants', { method: 'POST', body: next });
+      put(next);
+      if (flash) flash(`${next.workingInterview.hours}h sent to Accounting for ${atsFirst(r.name)}`);
+    } catch (e) { if (flash) flash('Couldn’t send the hours (' + ((e && e.message) || 'error') + ')'); }
+  };
+  const postFeedback = (r, round, rating, comment) => {
+    const now = Date.now();
+    const entry = { byId: me.id, by: who(), role: me.jobTitle, round, rating, comment, postedAt: now, at: atsFmt(new Date().toISOString().slice(0, 10)) };
+    const arr = (r.feedback || []).slice();
+    const i = arr.map(f => f.byId === me.id && (f.round || 'ip') === round).lastIndexOf(true);
+    if (i >= 0 && now - (arr[i].postedAt || 0) < 24 * 60 * 60 * 1000) arr[i] = entry; else arr.push(entry);   // a day to correct it, then it stands
+    update(r.id, { feedback: arr });
   };
   const addApplicant = async (drafts) => {
-    const arr = Array.isArray(drafts) ? drafts : [drafts];
     const today = new Date().toISOString().slice(0, 10);
     setAdding(false);
     const built = [];
-    for (const f of arr) {
+    for (const f of (Array.isArray(drafts) ? drafts : [drafts])) {
       const name = (f.first + ' ' + f.last).trim();
       const id = f.id || ('ap' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
       let resumes = [];
       if (f._file) {
-        try { const ref = await uploadResume(f._file, id); resumes = [ref]; }
+        try { resumes = [await uploadResume(f._file, id)]; }
         catch (e) { if (flash) flash('Résumé PDF didn’t upload for ' + (name || 'applicant') + ' (' + ((e && e.message) || 'error') + ')'); }
       }
       built.push({
         id, first: f.first, last: f.last, name, address: f.address || '',
-        role: f.role, dept: f.dept, office: f.office, source: f.source,
-        email: f.email, phone: f.phone,
-        years: f.years ? parseInt(f.years, 10) || undefined : undefined,
-        provider: !!f.provider,
-        resume: (f.resumeText || '').replace(/\s+/g, ' ').trim().slice(0, 240),
-        resumeText: f.resumeText || '', resumes,
-        stage: 'applied', rating: 0, applied: today, feedback: [], notes: [],
-        // Who requested this hire — kept distinct from updatedBy (which shifts to whoever
-        // last touched the record) so the offer step can always CC the right manager.
-        requestedByEmail: (me.workEmail || '').toLowerCase(), requestedByName: me.first + ' ' + ((me.last || '')[0] || '') + '.',
+        role: f.role, dept: f.dept, office: f.office, source: f.source, email: f.email, phone: f.phone,
+        years: f.years ? parseInt(f.years, 10) || undefined : undefined, provider: !!f.provider,
+        resume: (f.resumeText || '').replace(/\s+/g, ' ').trim().slice(0, 240), resumeText: f.resumeText || '', resumes,
+        stage: 'applied', at: 'review', atSince: Date.now(), rating: 0, applied: today, feedback: [], notes: [],
+        // who asked for this hire — kept apart from updatedBy so the offer step can always copy the right manager
+        requestedByEmail: (me.workEmail || '').toLowerCase(), requestedByName: who(),
       });
     }
     setList(cur => [...built, ...(cur || [])]);
-    built.forEach(saveApplicant);
-    if (flash) flash(built.length > 1 ? built.length + ' applicants added to the pipeline' : (built[0] ? built[0].name + ' added to the pipeline' : 'Applicant added'));
+    if (built[0]) setSel(built[0].id);
+    built.forEach(rec => post(rec).catch(e => { if (flash) flash('Couldn’t save to the server (' + ((e && e.message) || 'error') + ')'); }));
   };
 
   if (list === null) return <div className="fade-in" style={{ display: 'grid', placeItems: 'center', minHeight: '40vh', color: 'var(--ink-3)' }}><span className="spin" style={{ width: 22, height: 22, border: '2px solid var(--line)', borderTopColor: 'var(--accent)', borderRadius: '50%', display: 'block' }} /></div>;
 
   const scoped = access.caps.viewAll ? list : list.filter(a => normLoc(a.office) === me.loc || (a.requestedByEmail || '').toLowerCase() === (me.workEmail || '').toLowerCase());
-  const isArchived = a => !!a.rejected || a.stage === 'rejected';
-  const active = scoped.filter(a => !isArchived(a));
-  const archived = scoped.filter(isArchived);
-  const byStage = {}; ATS_STAGES.forEach(s => byStage[s.id] = active.filter(a => a.stage === s.id));
-  const count = (id) => byStage[id].length;
-  const visibleStages = ATS_STAGES.filter(s => s.id !== 'working' || count('working') > 0);
-  const selApp = sel ? list.find(a => a.id === sel) : null;
-  const isApprover = isOfferApprover(me);
-  const pendingApprovals = scoped.filter(a => a.offer && a.offer.status === 'pending_approval');
-
-  const stat = (icon, label, value, tone) => (
-    <div className="card" style={{ padding: '14px var(--pad)', display: 'flex', alignItems: 'center', gap: 12 }}>
-      <div style={{ width: 36, height: 36, borderRadius: 'var(--r-md)', flex: 'none', display: 'grid', placeItems: 'center', background: tone === 'ok' ? 'var(--ok-soft)' : tone === 'warn' ? 'var(--warn-soft)' : 'var(--accent-soft)', color: tone === 'ok' ? 'oklch(0.45 0.12 155)' : tone === 'warn' ? 'oklch(0.5 0.13 60)' : 'var(--accent-strong)' }}><Icon name={icon} style={{ width: 19, height: 19 }} /></div>
-      <div><div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 24, lineHeight: 1 }}>{value}</div><div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 3 }}>{label}</div></div>
-    </div>
-  );
+  const term = search.trim().toLowerCase();
+  // the rejected are found by searching; the list itself holds the people still in play
+  const shown = scoped.filter(a => term ? [a.name, a.role, a.office].join(' ').toLowerCase().includes(term) : !atsIsRejected(a))
+    .sort((a, b) => atsDays(b) - atsDays(a) || String(a.name).localeCompare(String(b.name)));
+  const person = scoped.find(a => a.id === sel) || shown[0] || null;
+  const round = pop && /^(sched|fb)_/.test(pop) ? pop.split('_')[1] : '';
+  const close = () => setPop(null);
+  const openPop = (k) => {
+    if (k === 'email') { window.location.href = 'mailto:' + (person.email || ''); move(person, 'note'); return; }
+    setPop(k);
+  };
+  const canPay = access.caps.payroll;
 
   return (
-    <div className="fade-in">
-      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 16 }}>
-        <div>
-          <div className="eyebrow" style={{ marginBottom: 8 }}>Hiring</div>
-          <h1 style={{ fontSize: 'clamp(22px,3vw,28px)' }}>Applicants</h1>
-          <p style={{ color: 'var(--ink-2)', fontSize: 14.5, marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {access.caps.viewAll ? 'All open roles' : `Candidates for ${me.loc}`} · {active.length} in pipeline
-          </p>
-        </div>
-        <button className="btn btn-primary btn-lg" onClick={() => setAdding(true)}><Icon name="plus" /> Add applicant</button>
+    <div className="fade-in ats-pg" ref={page}>
+      <div className="ats-hd">
+        <h1>Applicants</h1>
+        <input className="ats-fld" placeholder="Search" aria-label="Search" value={search} onChange={e => setSearch(e.target.value)} />
+        <button type="button" className="btn btn-primary ats-sm" onClick={() => setAdding(true)}>Add</button>
       </div>
-
-      {isApprover && pendingApprovals.length > 0 && (
-        <div className="card" style={{ padding: '14px var(--pad)', marginBottom: 'var(--gap)', border: '1px solid var(--warn)', background: 'var(--warn-soft)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-            <Icon name="mail" style={{ width: 16, height: 16, color: 'oklch(0.5 0.13 60)' }} />
-            <span style={{ fontWeight: 700, fontSize: 13.5 }}>{pendingApprovals.length} offer{pendingApprovals.length === 1 ? '' : 's'} awaiting your approval</span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {pendingApprovals.map(a => (
-              <button key={a.id} onClick={() => setSel(a.id)} className="btn btn-ghost" style={{ justifyContent: 'space-between', textAlign: 'left', width: '100%' }}>
-                <span>{a.name}</span>
-                <span style={{ display: 'flex', gap: 10, color: 'var(--ink-3)', fontSize: 12.5 }}><span>{(a.offer && a.offer.role) || a.role}</span><span>{a.office}</span></span>
+      <div className="card ats-box ats-list">
+        <div className="ats-grid" ref={listRef}>
+          <div className="ats-gr ats-cols"><span>Person</span><span>New</span><span>Screening</span><span>Interviews</span><span>Approval</span><span>Sent</span><span>Waiting</span><span>Days</span></div>
+          {shown.map(a => {
+            const col = atsColumn(atsAt(a)), rounds = atsRounds(a), w = atsWaiting(a), d = atsDays(a);
+            return (
+              <button type="button" key={a.id} className={'ats-gr ats-li' + (person && a.id === person.id ? ' on' : '')} onClick={() => setSel(a.id)}>
+                <span className="ats-who"><b>{a.name}</b><i>{[a.role, a.office].filter(Boolean).join(' · ')}</i></span>
+                {[0, 1, 2, 3, 4].map(k => <span key={k} className={'ats-st' + (k === 0 ? ' first' : '') + (k === 4 ? ' last' : '') + (k < col ? ' past' : k === col ? ' cur' : '') + (k === 2 && rounds && !rounds.length ? ' skip' : '')}><span className="ats-dot" /></span>)}
+                <span className="ats-wait"><b>{w[0]}</b><i>{w[1]}</i></span>
+                <span className={'ats-days' + (d >= 4 ? ' long' : '')}>{d ? d + (d === 1 ? ' day' : ' days') : 'Today'}</span>
               </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 'var(--gap)', marginBottom: 'var(--gap)' }}>
-        {stat('users', 'In pipeline', active.length)}
-        {stat('phone', 'Interviewing', count('interview'))}
-        {count('working') > 0 && stat('clock', 'Working interview', count('working'))}
-        {stat('mail', 'Pending approval', count('offer'), 'warn')}
-        {stat('check', 'Offers sent', count('hired'), 'ok')}
-      </div>
-
-      {/* board */}
-      <div className="ats-board-wrap" style={{ paddingBottom: 6, margin: '0 -4px' }}>
-        <div className="ats-board" style={{ '--ats-cols': visibleStages.length, gap: 12, padding: '0 4px' }}>
-          {visibleStages.map(s => (
-            <div key={s.id} style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '2px 4px' }}>
-                <span style={{ fontWeight: 700, fontSize: 13 }}>{s.header || s.label}</span>
-                <span className={`badge ${s.badge}`} style={{ fontSize: 10.5 }}>{count(s.id)}</span>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 9, background: 'var(--surface-2)', borderRadius: 'var(--r-md)', padding: 9, minHeight: 90, flex: 1 }}>
-                {byStage[s.id].length === 0
-                  ? <div style={{ fontSize: 12, color: 'var(--ink-3)', textAlign: 'center', padding: '18px 6px' }}>—</div>
-                  : byStage[s.id].sort((a, b) => avgRating(b) - avgRating(a)).map(a => <ApplicantCard key={a.id} a={a} onOpen={setSel} />)}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
-
-      {archived.length > 0 && (
-        <div style={{ marginTop: 'var(--gap)' }}>
-          <button className="btn btn-quiet" style={{ fontSize: 13 }} onClick={() => setShowArchived(v => !v)}><Icon name="chevron" style={{ width: 14, height: 14, transform: showArchived ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} /> Archived ({archived.length})</button>
-          {showArchived && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(220px,1fr))', gap: 10, marginTop: 10 }}>
-              {archived.map(a => <ApplicantCard key={a.id} a={a} onOpen={setSel} />)}
-            </div>
-          )}
-        </div>
-      )}
-
-      <p style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 16, display: 'flex', gap: 7, alignItems: 'center' }}>
-        <Icon name="bolt" style={{ width: 14, height: 14 }} /> Once an offer is sent, the applicant pipeline is done — the candidate's signature hands them straight to onboarding, no re-entry of their details.
-      </p>
+      {person ? <AtsPerson a={person} onPop={openPop} onBack={() => back(person)} onAdvance={() => advance(person)} onReject={() => setPop('surerj')}
+        onReopen={() => { commitOne({ ...person, offer: offerAsDraft(person.offer), rejected: false, rejectedAt: null, rejectedFrom: null, stage: 'applied', at: 'review', _offerAction: 'reopen' }); }} />
+        : <div className="card ats-box ats-one" />}
 
       {adding && <AddApplicant offices={offices} onSave={addApplicant} onClose={() => setAdding(false)} flash={flash} />}
-      {selApp && <ApplicantDetail a={selApp} access={access} me={me} offices={offices} paychexOn={paychexOn} onClose={() => setSel(null)} onStage={setStage} onReopen={reopen} onEditInfo={update} onFeedback={postFeedback} onWI={setWI} onSendHours={sendWIHours} onScheduleWI={scheduleWI} onRemoveWI={removeWI} onWIRequired={setWIRequired} onOffer={setOffer} onDraftOffer={initOffer} onSubmitOffer={submitOfferForApproval} onApproveOffer={approveOffer} onSendBackOffer={sendBackOffer} onSignOffer={signOffer} onReject={reject} flash={flash} />}
+      {person && pop === 'sure' && <AtsSure title="Are you sure?" yes="Advance" onClose={close} onYes={() => { close(); forward(person); }} />}
+      {person && pop === 'surerj' && <AtsSure title="Are you sure?" yes="Reject" onClose={close} onYes={() => { close(); update(person.id, { rejected: true, rejectedAt: Date.now(), rejectedFrom: person.stage }); setSel(null); }} />}
+      {person && pop === 'edit' && <AtsDetails a={person} offices={offices} onClose={close} onSave={(f) => { close(); update(person.id, f); }} />}
+      {person && pop === 'resume' && <AtsResume a={person} onClose={close} />}
+      {person && pop === 'call' && <AtsCall a={person} me={me} onClose={close} onConnected={(screening, connected) => {
+        const r = find(person.id); if (!r) return;
+        if (connected) move({ ...r, screening }, 'note'); else put({ ...r, screening });
+      }} />}
+      {person && pop === 'note' && <AtsNote a={person} canRounds={['call', 'note'].includes(atsAt(person)) ? !!atsRounds(person) : atsColumn(atsAt(person)) === 2} onRounds={() => setPop('rounds')} onClose={close}
+        onSave={(note) => { close(); update(person.id, { screening: { ...(person.screening || {}), note, notedBy: who(), notedAt: Date.now() } }); }} />}
+      {person && pop === 'rounds' && <AtsRoundsPick a={person} onClose={close} onSave={(rounds) => {
+        close();
+        if (atsAt(person) === 'note') return forward(person, { rounds });
+        const next = { ...person, rounds };
+        move(next, atsSeq(next).includes(atsAt(person)) ? atsAt(person) : rounds.length ? ATS_ROUND_KEYS[rounds[0]][0] : 'offer');
+      }} />}
+      {person && /^sched_/.test(pop || '') && <AtsSchedule a={person} round={round} onClose={close} onSend={({ day, time, interviewers }) => {
+        close();
+        forward(person, round === 'wi'
+          ? { workingInterview: { ...(person.workingInterview || {}), status: 'scheduled', date: day, time } }
+          : { interviews: { ...(person.interviews || {}), [round]: { day, time, interviewers, sentAt: Date.now() } } });
+      }} />}
+      {person && pop === 'hours' && <AtsHours a={person} canPay={canPay} onClose={close} onSave={(extra) => { close(); sendWIHours(person.id, extra); }} />}
+      {person && /^fb_/.test(pop || '') && <AtsFeedback a={person} round={round} me={me} onClose={close} onPost={(rating, comment) => { close(); postFeedback(person, round, rating, comment); }} />}
+      {person && pop === 'letter' && <OfferLetter a={person} canPay={canPay} isApprover={isOfferApprover(me)} onClose={close}
+        onSave={(offer) => update(person.id, { offer })}
+        onSubmit={(offer) => submitOffer(person, offer)}
+        onApprove={(offer) => approveOffer(person, offer)}
+        onSendBack={(offer) => { close(); move(person, 'offer', { offer: { ...offer, status: 'draft' } }); }}
+        onSign={(signature) => signOffer(person, signature)}
+        onDecline={(reason, note) => { close(); commitOne({ ...person, offer: { ...person.offer, status: 'declined', declineReason: reason, declineNote: note, declinedAt: Date.now(), declinedBy: me.name }, _offerAction: 'declined' }); }}
+        onRevise={() => { close(); move(person, 'offer', { offer: { ...offerAsDraft(person.offer) } }); }} />}
     </div>
   );
 }

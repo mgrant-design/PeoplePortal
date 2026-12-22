@@ -156,9 +156,9 @@ async function record({ id, live, ...entry }) {
 /* ---- email ---- */
 /* → { sent, reason?, redirected?, recorded? }. Never throws. `why` names what set it off,
    `toName` is the person's name when the caller knows it. */
-async function sendEmail({ to, toName, cc, subject, html, fromName, replyTo, why }) {
+async function sendEmail({ to, toName, cc, subject, html, fromName, replyTo, why, test }) {
   if (!to) return { sent: false, reason: 'no recipient' };
-  const live = (await currentMode('email')) === 'live';
+  const live = !test && (await currentMode('email')) === 'live';   // `test`: send this one to the test addresses whatever the switch says
   const ccList = Array.isArray(cc) ? cc.filter(Boolean) : (cc ? [cc] : []);
   const entry = { live, channel: 'email', why: why || '', people: [{ name: toName || '', email: String(to).toLowerCase() }], intended: [to, ...ccList.map(a => 'cc ' + a)], subject, body: html };
   if (live) {
@@ -200,11 +200,11 @@ const textingStatus = () => sms.registrationStatus();
    employee). Only people who have said yes get it; `noYes` counts the rest. In Test the test
    phones get one text each, not one per person, and only once the text service has approved.
    → { sent: how many real people were texted, noYes, errors: [], redirected?, recorded? }. Never throws. */
-async function sendTexts({ recipients, body, why }) {
+async function sendTexts({ recipients, body, why, test }) {
   const all = (recipients || []).map(r => (typeof r === 'string' ? { to: r } : r)).filter(r => r && (r.to || r.email));
   const out = { sent: 0, noYes: 0, errors: [] };
   if (!all.length) return out;
-  const live = (await currentMode('text')) === 'live';
+  const live = !test && (await currentMode('text')) === 'live';
   const numberFor = await consent();
   const list = all.map(r => ({ ...r, to: numberFor(r) })).filter(r => r.to);
   out.noYes = all.length - list.length;
@@ -250,9 +250,9 @@ async function sendTexts({ recipients, body, why }) {
 }
 
 /* one text to one person → { sent, reason?, redirected?, recorded? } */
-async function sendText({ to, name, email, body, why }) {
+async function sendText({ to, name, email, body, why, test }) {
   if (!sms.normPhone(to) && !email) return { sent: false, reason: 'no mobile number on file' };
-  const r = await sendTexts({ recipients: [{ to, name, email }], body, why });
+  const r = await sendTexts({ recipients: [{ to, name, email }], body, why, test });
   if (r.noYes) return { sent: false, reason: NO_YES };
   if ((await currentMode('text')) === 'live') return r.sent ? { sent: true } : { sent: false, reason: r.skipped || String(r.errors[0] || 'not sent').replace(/^sms /, '') };
   if (r.redirected) return { sent: true, redirected: true, sentTo: r.sentTo };
@@ -357,7 +357,8 @@ async function callStep(entryId, step, callId) {
     return { ...e, info: { ...e.info, live: { step, at: new Date().toISOString(), callId } } };
   });
 }
-async function placeJoinCall({ kind, employee, other, role, question, why, metadata, at }) {
+async function placeJoinCall({ kind, employee, other, role, question, why, metadata, at, threadId, about }) {
+  if (threadId) metadata = { ...(metadata || {}), entryId: threadId };
   if (!retell.configured()) return { placed: false, reason: "Riley's calls are not set up" };
   const num = sms.normPhone(employee && employee.number);
   if (!num) return { placed: false, reason: 'That is not a US phone number' };
@@ -387,8 +388,8 @@ async function placeJoinCall({ kind, employee, other, role, question, why, metad
     }
     const c = await retell.api('POST', '/v2/create-phone-call', { from_number: from, ...call });
     /* a call back about a saved question has no entry of its own: its words join that thread (threadCall) */
-    if (!(metadata && metadata.entryId)) await record({ live, channel: 'call', why: why || '', people: [{ name: employee.name || '', email: String(employee.email || '').toLowerCase(), phone: num }],
-      intended: [who], subject: '', body: '', direction: 'outbound', id: callEntryId(c.call_id), callId: c.call_id, outcome: live ? 'sent' : 'redirected', reason: '', sentTo: [num] });
+    if (threadId || !(metadata && metadata.entryId)) await record({ ...(about ? { info: about } : {}), live, channel: 'call', why: why || '', people: [{ name: employee.name || '', email: String(employee.email || '').toLowerCase(), phone: num }],
+      intended: [who], subject: '', body: '', direction: 'outbound', id: threadId || callEntryId(c.call_id), callId: c.call_id, outcome: live ? 'sent' : 'redirected', reason: '', sentTo: [num] });
     try { await callStep(metadata && metadata.entryId, 'you', c.call_id); } catch (e) { /* the call is placed either way */ }
     return { placed: true, callId: c.call_id, ...(live ? {} : { redirected: true }) };
   } catch (e) { return { placed: false, reason: e.message }; }
@@ -520,11 +521,11 @@ const realSpace = (def) => gchat.spaceName(process.env[def.setting]);
 const chatConfigured = (space) => !!(CHAT_SPACES[space] && realSpace(CHAT_SPACES[space]) && gchat.appConfigured());
 /* Post text to one of the portal's Chat spaces ('hiring' or 'schedule').
    → { posted, error?, skipped?, redirected?, recorded? }. Never throws. */
-async function postChat(space, text, { why, about } = {}) {
+async function postChat(space, text, { why, about, test } = {}) {
   const def = CHAT_SPACES[space];
   if (!def) return { posted: false, error: 'unknown Chat space ' + space };
   const real = realSpace(def);
-  const live = (await currentMode('chat')) === 'live';
+  const live = !test && (await currentMode('chat')) === 'live';
   const entry = { live, channel: 'chat', why: why || '', people: about ? [{ name: about }] : [], space: def.label, intended: [`${def.label} space`], subject: '', body: text };
   if (live) {
     if (!real) return { posted: false, skipped: 'no Chat address set' };

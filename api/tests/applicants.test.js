@@ -296,7 +296,7 @@ test('someone who may not see pay is told whether pay is on file, without the am
   assert.equal('pay' in offer, false); assert.equal(typeof offer.payOnFile, 'boolean');
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'applicants.jsx'), 'utf8');
   assert.match(src, /const noPay = !o \|\| !\(o\.pay \|\| o\.payOnFile\);/);
-  assert.match(src, /disabled=\{noPay\}/);
+  assert.match(src, /if \(noPay\) return setErr\('Add pay to send'\)/);
 });
 test('reopening a rejected applicant starts them over, with their old offer back as an ordinary draft', async () => {
   const declined = { ...stored()[0], rejected: true, rejectedFrom: 'offer', offer: { status: 'declined', role: 'Hygienist', payType: 'Hourly', pay: '$30.00', startDate: '2027-01-04', sentAt: 1, sentBy: 'Hal HR', declinedAt: 2, declineReason: 'Pay' } };
@@ -324,7 +324,7 @@ test('someone a signed offer already made an employee keeps that offer when reop
 });
 test('the offer records whether the job is full-time, part-time or per diem', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'applicants.jsx'), 'utf8');
-  assert.match(src, /<AF label="Employment type">/);
+  assert.match(src, /<AtsField label="Employment Type">/);
 });
 
 /* the Submit a new hire form on the Onboarding page: a manager adds a person straight to an offer waiting for approval */
@@ -451,4 +451,19 @@ test('an older setting that holds one address still works as a list of one', asy
   const ep = asTwo(hal.workEmail, support);
   assert.equal((await approve(ep)).status, 200);
   assert.equal((await approve(asTwo(ada.workEmail, support))).status, 403);
+});
+
+test('a message that has gone once is marked, so moving someone back and forward again reaches only the test destinations', async () => {
+  const base = { ...stored()[0], stage: 'screening', at: 'call', told: { 'stage:interview': 1 } };
+  const ep = as(mia.workEmail, [base]);
+  const r = await ep.call({ method: 'POST', body: { ...base, at: 'ip_s', stage: 'interview', told: {} } });
+  assert.equal(r.status, 200);
+  const doc = saved(ep).body;
+  assert.equal(doc.told['stage:interview'], 1, 'the mark is the server\'s: the browser cannot clear it');
+  assert.ok(doc.atSince);
+});
+test('a screening call that cannot be placed says why', async () => {
+  const ep = as(mia.workEmail);
+  const r = await ep.call({ method: 'POST', body: { action: 'screeningCall', id: stored()[0].id, number: '6315550100' } });
+  assert.equal(r.status, 409); assert.ok(r.body.error);
 });

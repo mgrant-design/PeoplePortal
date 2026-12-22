@@ -15,10 +15,8 @@ test('the time-off form does not explain itself, and shows a refusal inside the 
   assert.doesNotMatch(form, /Goes to your manager|final approver|approves it as paid/);
   assert.match(form, /setErr\(/); assert.match(form, /\{err && </);
 });
-test('the first column of the Applicants board is headed Applicants', () => {
-  const src = read('applicants.jsx');
-  assert.match(src, /id: 'applied',\s+label: 'New Applicant', header: 'Applicants'/);
-  assert.match(src, /\{s\.header \|\| s\.label\}/);
+test('the Applicants list has a column for each stage', () => {
+  assert.match(read('applicants.jsx'), /<span>New<\/span><span>Screening<\/span><span>Interviews<\/span><span>Approval<\/span><span>Sent<\/span><span>Waiting<\/span><span>Days<\/span>/);
 });
 test('the Schedules popup is headed with the person whose settings it changes, and scrolls only when it must', () => {
   const src = read('hradmin.jsx');
@@ -73,18 +71,14 @@ test('the applicant popup draws for a record with no name or no signing date', (
   assert.equal(ctx.atsDay(undefined), ''); assert.equal(ctx.atsDay(Date.UTC(2026, 6, 22, 15)), '2026-07-22');
 });
 
-test('the applicant popup shows the offer letter from the Offer step on, and interview feedback only before it', () => {
+test('the pipeline keeps its stages in order for the server and the other screens', () => {
   const src = read('applicants.jsx');
-  assert.match(src, /const showOffer = !rejected && idx >= ATS_IDX\.offer;/);
-  assert.match(src, /const showFeedback = idx < ATS_IDX\.offer;/);
-  assert.match(src, /\{showFeedback && <div>/);
-  const order = ['applied', 'screening', 'interview', 'working', 'offer', 'hired'];
   const ids = [...src.slice(src.indexOf('const ATS_STAGES = ['), src.indexOf('const ATS_IDX')).matchAll(/id: '([a-z]+)'/g)].map(m => m[1]);
-  assert.deepEqual(ids, order);
+  assert.deepEqual(ids, ['applied', 'screening', 'interview', 'working', 'offer', 'hired']);
 });
 test('whoever drafts the offer can type the pay; the amount on file is not shown to someone without pay rights', () => {
   const src = read('applicants.jsx');
-  const panel = src.slice(src.indexOf('function OfferLetter('), src.indexOf('function ApplicantDetail('));
+  const panel = src.slice(src.indexOf('function OfferLetter('), src.indexOf('function atsRows('));
   assert.doesNotMatch(panel, /Compensation is entered and visible only to HR/);
   assert.doesNotMatch(panel, /\{canPay \? \(\s*<div style=\{\{ display: 'grid', gridTemplateColumns: '150px 1fr'/);
   assert.match(panel, /placeholder=\{!o\.pay && o\.payOnFile \? 'On file' :/);
