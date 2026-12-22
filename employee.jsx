@@ -180,6 +180,8 @@ function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack, backLab
   useEffect(() => { setEmp(rawEmp); }, [rawEmp]);
   const [editing, setEditing] = useState(false);
   const canEdit = access && (access.caps.viewAll || (access.caps.viewTeam && (canRelations != null ? canRelations : access.caps.relations))) && (access.caps.viewAll || emp.id !== me.id);
+  /* the record itself is edited by HR, leadership and admins; a manager sets the regular hours and availability */
+  const canEditRecord = !!(access && access.caps.viewAll);
   const showRelations = canRelations != null ? canRelations : (access && access.caps.relations);
   const tabs = ['Overview', 'Personal', 'Employment', 'Availability', ...(showRelations ? ['Employee relations'] : []), ...(showRelations ? ['Performance'] : []), 'Skills', 'Documents', ...(access && access.caps.offboardView ? ['Offboarding'] : [])];
   const [tab, setTab] = useState(initialTab && tabs.includes(initialTab) ? initialTab : 'Overview');
@@ -241,7 +243,7 @@ function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack, backLab
             {emp.hiredFromApplicantId && (access.flags.isAdmin
               ? <PdTestToggle on={emp.test} onChange={(on) => pdApi('/api/applicants', { method: 'POST', body: { action: 'setTest', employeeId: emp.id, on } }).then(() => setEmp(x => ({ ...x, test: on }))).catch(e => window.alert('Couldn’t save (' + e.message + ')'))} />
               : emp.test && <span className="badge badge-prog">Test</span>)}
-            {canEdit && <button className="btn btn-ghost" onClick={() => setEditing(true)}><Icon name="pen" /> Edit</button>}
+            {canEditRecord && <button className="btn btn-ghost" onClick={() => setEditing(true)}><Icon name="pen" /> Edit</button>}
           </div>
         </div>
       </div>
@@ -321,8 +323,8 @@ function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack, backLab
         );
       })()}
 
-      {tab === 'Personal' && <PersonalPanel emp={emp} canEdit={!!canEdit} onSaved={setEmp} />}
-      {tab === 'Employment' && <EmploymentPanel emp={emp} access={access} canEditHours={mayHours && (access.caps.viewAll || emp.id !== me.id)} canEditWork={!!canEdit} onEditWork={() => setEditing(true)} />}
+      {tab === 'Personal' && <PersonalPanel emp={emp} canEdit={canEditRecord} onSaved={setEmp} />}
+      {tab === 'Employment' && <EmploymentPanel emp={emp} access={access} canEditHours={mayHours && (access.caps.viewAll || emp.id !== me.id)} canEditWork={canEditRecord} onEditWork={() => setEditing(true)} />}
       {tab === 'Availability' && <AvailabilityPanel emp={emp} canEdit={emp.id === me.id || (mayHours && (access.caps.viewAll || emp.id !== me.id))} />}
 
       {tab === 'Skills' && <SkillsPanel emp={emp} canEdit={!!canEdit} onSaved={setEmp} />}

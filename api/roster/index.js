@@ -156,6 +156,10 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
 
       const stamp = { updatedBy: identity.email, updatedAt: new Date().toISOString() };
 
+      /* a manager's part of the employee record is the regular schedule and availability (api/reghours) and skills;
+         the record itself is HR's, leadership's and the admin's */
+      if ((action === 'create' || action === 'update') && !access.viewAll) return send(403, { error: 'Only HR, leadership or an admin can edit the employee record. Managers set regular hours and availability under Employment and Availability.' });
+
       if (action === 'create') {
         const { patch, error } = takePatch(input.employee || {}, true, null);
         if (error) return send(400, { error });

@@ -27,8 +27,13 @@ test("a manager cannot change a team member's job title", async () => {
   const r = await update(ep, 'e1', { jobTitle: 'HR Director' });
   assert.equal(r.status, 403); assert.equal(wrote(ep), false);
 });
-test("a manager can change a team member's mobile number", async () => {
+test("a manager cannot change any part of a team member's record; that is for HR", async () => {
   const ep = as(mia.workEmail);
+  const r = await update(ep, 'e1', { mobile: '631-555-0100' });
+  assert.equal(r.status, 403); assert.equal(wrote(ep), false);
+});
+test("HR can change a team member's mobile number", async () => {
+  const ep = as(hal.workEmail);
   const r = await update(ep, 'e1', { mobile: '631-555-0100' });
   assert.equal(r.status, 200); assert.equal(wrote(ep), true);
 });
@@ -104,7 +109,7 @@ test('a record cannot be created as Terminated without permission and a signatur
   assert.equal(r.status, 403); assert.equal(wrote(ep), false);
 });
 test('creating a record mints an 8-character id in the shared partition and announces it', async () => {
-  const ep = as(mia.workEmail);
+  const ep = as(hal.workEmail);
   const r = await ep.call({ method: 'POST', body: { action: 'create', employee: { first: 'New', last: 'Person', workEmail: 'new.person@puredental.com', location: 'Manorville', department: 'Front Desk' } } });
   assert.equal(r.status, 200);
   const w = ep.calls.find(c => c.verb === 'POST' && c.resId.endsWith('/roster'));
@@ -156,11 +161,10 @@ test("HR's roster response carries the birth year", async () => {
   const r = await asB(hal.workEmail).call({ method: 'GET' });
   assert.equal(r.body.employees.find(e => e.id === 'e1').birthdate, '1990-03-14');
 });
-test("a manager's saved edit comes back with no birth year", async () => {
-  const ep = loadEndpoint('roster', { identity: { email: mia.workEmail }, employees: withBirthdays, support,
-    cosmos: async (c) => (c.verb === 'POST' && c.resId.endsWith('/roster')) ? { status: 200, body: { ...c.body } } : undefined });
+test("a manager's edit of a record is refused", async () => {
+  const ep = loadEndpoint('roster', { identity: { email: mia.workEmail }, employees: withBirthdays, support });
   const r = await update(ep, 'e1', { mobile: '631-555-0100' });
-  assert.equal(r.status, 200); assert.equal(r.body.employee.birthdate, '03-14');
+  assert.equal(r.status, 403);
 });
 
 /* ---- See Everyone for other pages widens the people, not their personal details ---- */
@@ -179,9 +183,9 @@ test('See Everyone for employee records sends personal details for everyone, wit
   const oz = r.body.employees.find(e => e.id === 'o1');
   assert.equal(oz.mobile, '999'); assert.equal(oz.birthdate, '12-25');
 });
-test("a manager's created record comes back with no birth year", async () => {
+test("a manager cannot add a person to the roster", async () => {
   const asMia = loadEndpoint('roster', { identity: { email: mia.workEmail }, employees: withBirthdays, support,
     cosmos: async (c) => (c.verb === 'POST' && c.resId.endsWith('/roster')) ? { status: 200, body: { ...c.body, birthdate: '1999-05-06' } } : undefined });
   const r = await asMia.call({ method: 'POST', body: { action: 'create', employee: { first: 'Ned', last: 'New', workEmail: 'ned.new@puredental.com', location: 'Manorville', managerEmail: 'mia@puredental.com' } } });
-  assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.employee.birthdate, '05-06');
+  assert.equal(r.status, 403, JSON.stringify(r.body));
 });
