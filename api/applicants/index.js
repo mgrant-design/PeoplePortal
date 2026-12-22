@@ -68,7 +68,7 @@ async function notifyOfferEvent(rec, kind, approverName, many, test) {
    design intent before the Chat ping narrowed to offer events only. Skipped when the
    write is itself an offer-flow transition (notifyOfferEvent already covers those,
    including the stage flip to "hired" that happens at approval) to avoid double-posting. */
-const STAGE_LABEL = { applied: 'Applied', screening: 'Screening', interview: 'Interview', working: 'Working interview', offer: 'Offer', hired: 'Hired', rejected: 'Archived' };
+const STAGE_LABEL = { applied: 'Applied', screening: 'Screening', interview: 'First round', working: 'Second round', offer: 'Offer', hired: 'Hired', rejected: 'Archived' };
 async function notifyStageEvent(rec, prevRec, test) {
   if (!prevRec) {
     return notifyChat(`\ud83c\udf1f *New applicant* \u2014 ${rec.name || 'Applicant'} entered the pipeline for ${rec.role || 'role TBD'} (${rec.office || 'office TBD'}).`, 'New applicant');
@@ -203,26 +203,29 @@ async function screeningState(rec, coll) {
   return { step, note: info.callBack || null, screening: rec.screening || null };
 }
 
-/* Interviewers are told in the portal when a round is scheduled; returns how many were told. */
-async function tellInterviewers(context, rec, prevRec, c, identity) {
-  const RN = { ip: 'In-Person Interview', vi: 'Virtual Interview' };
-  let told = 0;
-  for (const r of Object.keys(RN)) {
-    const now = rec.interviews && rec.interviews[r];
-    const was = prevRec && prevRec.interviews && prevRec.interviews[r];
-    if (!now || !now.sentAt || (was && was.sentAt === now.sentAt) || (prevRec && prevRec.told && prevRec.told['schedule:' + r])) continue;
-    for (const email of now.interviewers || []) {
+/* Interviewers (and the manager, for the second round) are told in the portal when a round is
+   scheduled, and again when the day, time or people change. */
+const ROUNDS = { ip: 'First Round · In Person', vi: 'First Round · Virtual', wi: 'Second Round' };
+function roundOf(rec, r) {
+  const v = r === 'wi' ? rec.workingInterview : rec.interviews && rec.interviews[r];
+  if (!v || !v.sentAt || !(v.interviewers || []).length) return null;
+  const day = v.day || v.date;
+  return { day, time: v.time, interviewers: v.interviewers, print: JSON.stringify([day, v.time, v.interviewers]) };
+}
+async function tellInterviewers(context, rec, told, c, identity) {
+  for (const r of Object.keys(ROUNDS)) {
+    const now = roundOf(rec, r);
+    if (!now || told['schedule:' + r] === now.print) continue;
+    for (const email of now.interviewers) {
       const who = c.employees.find(e => isActive(e) && String(e.workEmail || '').toLowerCase() === String(email).toLowerCase());
       if (!who) continue;
       try {
         await writeNotice(context, { to: who.workEmail.toLowerCase(), from: { email: identity.email, name: nameOf(c.me) }, recipient: who,
-          title: RN[r] + ' · ' + (rec.name || 'Applicant'), body: [dayLabel(now.day), now.time, rec.office].filter(Boolean).join(' · '),
+          title: ROUNDS[r] + ' · ' + (rec.name || 'Applicant'), body: [dayLabel(now.day), now.time, rec.office].filter(Boolean).join(' · '),
           deepLink: { view: 'applicants', applicantId: rec.id }, why: 'Interview scheduled' });
-        told++;
       } catch (e) { context.log.warn('interview notice failed', e); }
     }
   }
-  return told;
 }
 
 /* The candidate's signing link is made only by approving. Every other save keeps the
@@ -477,7 +480,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const hoursRepeat = !!told.hours;
     if (key) told[key] = key === 'submit' || key === 'decline' || key === 'offer' ? print : told[key] || Date.now();
     if (hoursSentNow) told.hours = told.hours || Date.now();
-    for (const r of ['ip', 'vi']) if (rec.interviews && rec.interviews[r] && rec.interviews[r].sentAt) told['schedule:' + r] = told['schedule:' + r] || Date.now();
+    const toldBefore = { ...((prevRec && prevRec.told) || {}) };
+    for (const r of Object.keys(ROUNDS)) { const v = roundOf(rec, r); if (v) told['schedule:' + r] = v.print; }
     rec.told = told;
 
     const up = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: rec, partitionKey: rec.office, upsert: true });
@@ -513,7 +517,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     else if (declined) notify = await notifyOfferEvent(rec, 'declined', approver.actorName, false, repeat);
     else notify = await notifyStageEvent(rec, prevRec, repeat);
 
-    await tellInterviewers(context, rec, prevRec, c, identity);
+    await tellInterviewers(context, rec, toldBefore, c, identity);
 
     let hoursNotice;
     if (hoursSentNow && hoursRepeat) hoursNotice = { sent: 0, repeat: true };
@@ -524,9 +528,9 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       for (const person of to) {
         try {
           await writeNotice(context, { to: person.workEmail, from: { email: identity.email, name: nameOf(me) }, recipient: person,
-            title: 'Working interview hours — ' + (rec.name || 'Applicant'),
+            title: 'Second round hours — ' + (rec.name || 'Applicant'),
             body: `${rec.name || 'Applicant'} worked ${hours} hour${hours === 1 ? '' : 's'} on ${dayLabel(wi.date)} at ${rec.office || 'office TBD'}.`,
-            deepLink: { view: 'applicants', applicantId: rec.id }, why: 'Working interview hours sent' });
+            deepLink: { view: 'applicants', applicantId: rec.id }, why: 'Second round hours sent' });
           sent++;
         } catch (e) { context.log.warn('hours notice failed', e); }
       }

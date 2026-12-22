@@ -500,3 +500,15 @@ test('the signing link does not work for a rejected applicant or one moved back 
     assert.equal(r.status, status, JSON.stringify(patch));
   }
 });
+
+test('the second round tells its manager in the portal, and again only when the time or the manager changes', async () => {
+  const booked = (time) => ({ ...stored()[0], stage: 'working', at: 'wi_h', workingInterview: { status: 'scheduled', date: '2027-01-05', time, interviewers: ['hal@puredental.com'], sentAt: Date.now() } });
+  const first = as(mia.workEmail, [{ ...stored()[0], stage: 'working', at: 'wi_s' }]);
+  const r = await first.call({ method: 'POST', body: booked('10:00') });
+  assert.deepEqual(noticesTo(r).map(m => m.userId), ['hal@puredental.com']);
+  const doc = saved(first).body;
+  const same = as(mia.workEmail, [doc]);
+  assert.equal(noticesTo(await same.call({ method: 'POST', body: doc })).length, 0);
+  const moved = as(mia.workEmail, [doc]);
+  assert.equal(noticesTo(await moved.call({ method: 'POST', body: { ...doc, ...booked('14:00') } })).length, 1);
+});

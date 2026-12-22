@@ -16,7 +16,7 @@ test('the time-off form does not explain itself, and shows a refusal inside the 
   assert.match(form, /setErr\(/); assert.match(form, /\{err && </);
 });
 test('the Applicants list has a column for each stage', () => {
-  assert.match(read('applicants.jsx'), /<span>New<\/span><span>Screening<\/span><span>Interviews<\/span><span>Approval<\/span><span>Sent<\/span><span>Waiting<\/span><span>Days<\/span>/);
+  assert.match(read('applicants.jsx'), /<span>New<\/span><span>Screening<\/span><span>First<\/span><span>Second<\/span><span>Approval<\/span><span>Sent<\/span><span>Waiting<\/span><span>Days<\/span>/);
 });
 test('the Schedules popup is headed with the person whose settings it changes, and scrolls only when it must', () => {
   const src = read('hradmin.jsx');
