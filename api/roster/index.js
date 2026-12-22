@@ -23,7 +23,7 @@ const ROSTER_PK = {};
    provider/credential and system fields (npi, dea, license, paychexId, denticonId,
    windowsLogin) that must not be settable from a generic edit form. */
 const WRITABLE = ['first', 'middle', 'last', 'nickname', 'jobTitle', 'department', 'location',
-  'managerEmail', 'workEmail', 'personalEmail', 'mobile', 'startDate', 'status', 'employmentType', 'termDate', 'termReason', 'leaveType'];
+  'managerEmail', 'workEmail', 'personalEmail', 'mobile', 'address', 'emergencyName', 'emergencyPhone', 'emergencyRelation', 'startDate', 'status', 'employmentType', 'termDate', 'termReason', 'leaveType'];
 const EMPLOYMENT_TYPES = ['', 'Full-time', 'Part-time', 'Per diem'];
 const STATUSES = ['Active', 'On Leave', 'Suspended', 'Terminated'];
 const LEAVE_TYPES = ['Maternity', 'FMLA', 'Disability', 'Workers Comp'];
@@ -115,7 +115,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
       /* whitelist + normalise an incoming patch; returns { patch } or { error } */
       const takePatch = (src, forCreate, selfId) => {
         const patch = {};
-        for (const k of WRITABLE) if (Object.prototype.hasOwnProperty.call(src, k)) patch[k] = cleanStr(src[k], k === 'workEmail' || k === 'personalEmail' ? 160 : 120);
+        for (const k of WRITABLE) if (Object.prototype.hasOwnProperty.call(src, k)) patch[k] = cleanStr(src[k], k === 'workEmail' || k === 'personalEmail' ? 160 : k === 'address' ? 240 : 120);
         if (!forCreate && (('first' in patch && !patch.first) || ('last' in patch && !patch.last))) return { error: 'First and last name cannot be blank' };
         if (patch.termDate && !/^\d{4}-\d{2}-\d{2}$/.test(patch.termDate)) return { error: 'Term date must be a date' };
         if (patch.leaveType && !LEAVE_TYPES.includes(patch.leaveType)) return { error: 'leaveType must be one of ' + LEAVE_TYPES.join(', ') };

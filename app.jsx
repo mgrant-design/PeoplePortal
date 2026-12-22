@@ -48,7 +48,7 @@ const NAV = [
   { id: 'dashboard', label: 'Dashboard', show: () => true },
   { id: 'applicants', label: 'Applicants', show: a => a.caps.recruiting, flag: 'applicants' },
   { id: 'onboarding', label: 'Onboarding', show: a => a.caps.onboardStatus },
-  { id: 'people', label: 'Directory', show: () => true },
+  { id: 'people', label: 'People', show: () => true },
   { id: 'scheduler', label: 'Schedule', show: () => true, flag: 'scheduler' },
   { id: 'timeclock', label: 'Time clock', show: () => true, flag: 'timeclock' },
   { id: 'library', label: 'Learning', show: () => true, flag: 'library' },
@@ -85,7 +85,7 @@ const NAV_GROUPS = [
     { id: 'scrubs', label: 'Uniforms', show: () => true, flag: 'scrubs' },
   ] },
   { id: 'g_people', label: 'People', children: [
-    { id: 'people', label: 'Directory', show: () => true },
+    { id: 'people', label: 'People', show: () => true },
     { id: 'applicants', label: 'Applicants', show: a => a.caps.recruiting, flag: 'applicants' },
   ] },
   { id: 'g_manage', label: 'Manage', children: [
@@ -437,8 +437,9 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
     if ((view === 'scheduler' || view === 'myschedule') && v !== 'scheduler' && v !== 'myschedule' && typeof PD_DRAFTS !== 'undefined' && PD_DRAFTS.hasAny()) { setLeaveTo(v); setMenuOpen(false); return; }
     setView(v); setMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  const [recordTab, setRecordTab] = useState(null);   // the tab a record should open on, when asked
   const [recordFrom, setRecordFrom] = useState(null);   // 'scheduler' when a record was opened from the schedule builder
-  const openEmp = (e, from) => { setRecordFrom(from === 'scheduler' ? from : null); setSelectedEmp(e); setView('emprecord'); window.scrollTo({ top: 0 }); };
+  const openEmp = (e, from, tab) => { setRecordTab(tab || null); setRecordFrom(from === 'scheduler' ? from : null); setSelectedEmp(e); setView('emprecord'); window.scrollTo({ top: 0 }); };
 
   // dashboard tile navigation mapper
   const dashNav = (id) => {
@@ -523,14 +524,14 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
 
   /* the schedule asks to open someone's record (right-click on a name) */
   const openEmpById = useRef(null);
-  openEmpById.current = (id) => {
+  openEmpById.current = (id, tab) => {
     const e = EMPLOYEES.find(x => x.id === id);
     if (!e) return;
     if (!canRecord(e)) { flash('You do not have access to that employee record.'); return; }
-    openEmp(e, 'scheduler');
+    openEmp(e, 'scheduler', tab);
   };
   useEffect(() => {
-    const h = (ev) => openEmpById.current && openEmpById.current(ev.detail && ev.detail.id);
+    const h = (ev) => openEmpById.current && openEmpById.current(ev.detail && ev.detail.id, ev.detail && ev.detail.tab);
     window.addEventListener('pd-open-employee', h);
     return () => window.removeEventListener('pd-open-employee', h);
   }, []);
@@ -561,7 +562,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
     switch (view2) {
       case 'dashboard': return <Dashboard me={me} access={access} employees={dashPeople} onNav={dashNav} onOpenEmp={openEmp} />;
       case 'people': return <DirectoryPage canEdit={canEditDir} me={me} access={access} directory={<Directory employees={DIRECTORY} access={access} me={me} onRecord={openEmp} canRecord={canRecord} canSeeInactive={access.caps.seeInactive} title="Directory" />} />;
-      case 'emprecord': return <EmployeeRecord emp={selectedEmp || me} access={access} me={me} canRelations={access.caps.viewAll || (access.caps.viewTeam && scopedIds.has((selectedEmp || me).id))} onBack={() => go(recordFrom || 'people')} backLabel={recordFrom === 'scheduler' ? 'Return to Scheduler' : null} />;
+      case 'emprecord': return <EmployeeRecord initialTab={recordTab} emp={selectedEmp || me} access={access} me={me} canRelations={access.caps.viewAll || (access.caps.viewTeam && scopedIds.has((selectedEmp || me).id))} onBack={() => go(recordFrom || 'people')} backLabel={recordFrom === 'scheduler' ? 'Return to Scheduler' : null} />;
       case 'me': return <Profile emp={me} access={access} onNav={dashNav} />;
       case 'ask': return <AskAgent me={me} knowledge={knowledge} routing={routing} />;
       case 'askhr': return <AskHR me={me} flash={flash} />;

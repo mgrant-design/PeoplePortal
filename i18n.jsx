@@ -12,7 +12,7 @@ const I18N = {
     es: {
       // nav + chrome
       'Dashboard': 'Panel', 'Onboarding': 'Incorporación',
-      'Directory': 'Directorio', 'Scheduling': 'Horarios', 'Schedule': 'Horario', 'Time clock': 'Reloj de tiempo',
+      'Directory': 'Directorio', 'People': 'Personas', 'Scheduling': 'Horarios', 'Schedule': 'Horario', 'Time clock': 'Reloj de tiempo',
       'Learning': 'Formación', 'Reviews': 'Evaluaciones', 'Reports': 'Informes',
       'Offboarding': 'Salida', 'Offices': 'Oficinas', 'Admin': 'Administración', 'Roadmap': 'Hoja de ruta',
       'Ask Riley': 'Pregúntale a Riley', 'Sign out': 'Cerrar sesión', 'Help': 'Ayuda',
@@ -42,7 +42,7 @@ const I18N = {
     },
     uk: {
       'Dashboard': 'Панель', 'Onboarding': 'Адаптація',
-      'Directory': 'Довідник', 'Scheduling': 'Розклад', 'Schedule': 'Розклад', 'Time clock': 'Облік часу',
+      'Directory': 'Довідник', 'People': 'Люди', 'Scheduling': 'Розклад', 'Schedule': 'Розклад', 'Time clock': 'Облік часу',
       'Learning': 'Навчання', 'Reviews': 'Оцінювання', 'Reports': 'Звіти',
       'Offboarding': 'Звільнення', 'Offices': 'Офіси', 'Admin': 'Адміністрування', 'Roadmap': 'Дорожня карта',
       'Ask Riley': 'Запитати Райлі', 'Sign out': 'Вийти', 'Help': 'Довідка',

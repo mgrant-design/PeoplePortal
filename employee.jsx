@@ -173,7 +173,7 @@ function SkillsPanel({ emp, canEdit, onSaved }) {
   );
 }
 
-function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack, backLabel }) {
+function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack, backLabel, initialTab }) {
   /* the roster is the source of truth — no override layer to fold in. A save returns
      the updated record and setEmp renders it straight away. */
   const [emp, setEmp] = useState(rawEmp);
@@ -181,8 +181,10 @@ function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack, backLab
   const [editing, setEditing] = useState(false);
   const canEdit = access && (access.caps.viewAll || (access.caps.viewTeam && (canRelations != null ? canRelations : access.caps.relations))) && (access.caps.viewAll || emp.id !== me.id);
   const showRelations = canRelations != null ? canRelations : (access && access.caps.relations);
-  const tabs = ['Overview', ...(showRelations ? ['Employee relations'] : []), ...(showRelations ? ['Performance'] : []), 'Skills', 'Documents', ...(access && access.caps.offboardView ? ['Offboarding'] : [])];
-  const [tab, setTab] = useState('Overview');
+  const tabs = ['Overview', 'Personal', 'Employment', 'Availability', ...(showRelations ? ['Employee relations'] : []), ...(showRelations ? ['Performance'] : []), 'Skills', 'Documents', ...(access && access.caps.offboardView ? ['Offboarding'] : [])];
+  const [tab, setTab] = useState(initialTab && tabs.includes(initialTab) ? initialTab : 'Overview');
+  useEffect(() => { if (initialTab && tabs.includes(initialTab)) setTab(initialTab); }, [initialTab, rawEmp.id]);
+  const mayHours = !!(access && access.flags && (access.flags.isAdmin || access.flags.isManager || access.flags.isHR));
   const [offStarting, setOffStarting] = useState(false);
   const [offSent, setOffSent] = useState('');
   // a notice already sent through approvals for this person (not denied), so it isn't sent twice
@@ -266,9 +268,8 @@ function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack, backLab
           <div className="card" style={{ padding: 'var(--pad)' }}>
             <h3 style={{ fontSize: 15, marginBottom: 8 }}>Contact</h3>
             <Row k="Work email" v={emp.workEmail} />
-            <Row k="Mobile" v={emp.mobile} />
-            <Row k="Personal email" v={emp.personalEmail} />
-            <Row k="Date of birth" v={PD_ACCESS_RULES.birthdayLabel(emp.birthdate)} />
+            <Row k="Phone ext." v={emp.phoneExt} />
+            <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 10 }}>Personal contact details are on the Personal tab.</div>
           </div>
           <div className="card" style={{ padding: 'var(--pad)' }}>
             <h3 style={{ fontSize: 15, marginBottom: 8 }}>{emp.provider ? 'Credentials' : 'Systems'}</h3>
@@ -319,6 +320,10 @@ function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack, backLab
           </div>
         );
       })()}
+
+      {tab === 'Personal' && <PersonalPanel emp={emp} canEdit={!!canEdit} onSaved={setEmp} />}
+      {tab === 'Employment' && <EmploymentPanel emp={emp} access={access} canEditHours={mayHours && (access.caps.viewAll || emp.id !== me.id)} canEditWork={!!canEdit} onEditWork={() => setEditing(true)} />}
+      {tab === 'Availability' && <AvailabilityPanel emp={emp} canEdit={emp.id === me.id || (mayHours && (access.caps.viewAll || emp.id !== me.id))} />}
 
       {tab === 'Skills' && <SkillsPanel emp={emp} canEdit={!!canEdit} onSaved={setEmp} />}
 

@@ -268,7 +268,7 @@
   const MGMT = ['admin', 'hr', 'leadership', 'manager', 'supervisor'];
   const APP_REGISTRY = [
     { id: 'dashboard', label: 'Home', group: 'Everyone', roles: ['everyone'] },
-    { id: 'people', label: 'Directory', group: 'People', roles: ['everyone'] },
+    { id: 'people', label: 'People', group: 'People', roles: ['everyone'] },
     { id: 'applicants', label: 'Applicants', group: 'People', roles: ['admin', 'hr', 'leadership', 'manager'] },
     { id: 'onboarding', label: 'Onboarding', group: 'People', roles: MGMT },
     { id: 'offboarding', label: 'Offboarding', group: 'People', roles: ['admin', 'hr', 'leadership', 'manager'] },
@@ -282,7 +282,7 @@
     { id: 'reports', label: 'Reports', group: 'Reports', roles: [...MGMT, 'accounting'] },
     { id: 'feedback', label: 'Roadmap', group: 'Management', roles: ['admin', 'hr', 'leadership', 'manager'] },
     { id: 'offices', label: 'Offices', group: 'Settings', roles: ['admin', 'hr'] },
-    { id: 'diredit', label: 'Directory editor', group: 'Management', roles: ['admin', 'hr'] },
+    { id: 'diredit', label: 'People editor', group: 'Management', roles: ['admin', 'hr'] },
     { id: 'organization', label: 'Organization', group: 'Settings', roles: ['admin'] },
     { id: 'security', label: 'Permissions', group: 'Settings', roles: ['admin'] },
     { id: 'modules', label: 'Modules', group: 'Settings', roles: ['admin'] },

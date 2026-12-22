@@ -718,7 +718,7 @@ function DirectoryPage({ directory, canEdit, me, access, startOn }) {
   return (
     <div>
       <div style={{ display: 'flex', gap: 20, borderBottom: '1px solid var(--line)', marginBottom: 18 }}>
-        <Tab id="directory">Directory</Tab>
+        <Tab id="directory">People</Tab>
         <Tab id="editor">Editor</Tab>
       </div>
       {tab === 'editor' ? <DirectoryEditor me={me} access={access} /> : directory}

@@ -25,10 +25,10 @@ test('the Directory card shows a manager their team\'s personal email and birthd
   assert.match(card, /canRecord && <DRow k="Date of birth" v=\{PD_ACCESS_RULES\.birthdayLabel\(emp\.birthdate\)\}/);
 });
 test('the full record shows personal details to whoever may open it, with the birthday as month and day', () => {
-  const src = read('employee.jsx');
+  const src = read('employee.jsx') + read('empdetails.jsx');   // the Personal tab
   assert.doesNotMatch(src, /canSensitive|Personal details visible to HR only/);
-  assert.match(src, /<Row k="Personal email" v=\{emp\.personalEmail\} \/>/);
-  assert.match(src, /<Row k="Date of birth" v=\{PD_ACCESS_RULES\.birthdayLabel\(emp\.birthdate\)\} \/>/);
+  assert.match(src, /\['Personal email', emp\.personalEmail\]/);
+  assert.match(src, /PD_ACCESS_RULES\.birthdayLabel\(emp\.birthdate\)/);
 });
 
 test('the employee Dashboard counts the days since a start date without crashing', () => {

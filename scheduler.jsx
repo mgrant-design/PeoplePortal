@@ -143,7 +143,11 @@ function Scheduler({ me, access, onBack }) {
   /* phone layout (see useSchedFit): which day is showing, and which sheet is open */
   const fit = useSchedFit();
   const narrow = fit.narrow;
-  const nameOpen = p => ({ onClick: () => { window.PD_RETURN_TAB = 'builder'; window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: p.id } })); }, title: 'Click to open ' + p.name + '’s employee record' });
+  /* a name opens a card with the person's week, regular hours and availability; its link opens their record on Employment */
+  const [card, setCard] = useState(null);
+  const openCard = (p, e) => { const r = e.currentTarget.getBoundingClientRect(); setCard({ p, rect: { left: r.left, right: r.right, top: r.top } }); };
+  const openRecord = (p) => { window.PD_RETURN_TAB = 'builder'; setCard(null); window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: p.id, tab: 'Employment' } })); };
+  const nameOpen = p => ({ onClick: (e) => openCard(p, e), title: 'Click for ' + p.name + '’s details' });
   const [mDay, setMDay] = useState(null);       // ISO date | null = auto (today, else Mon)
   const flashRef = useRef(null);
   if (!flashRef.current) flashRef.current = makeFlash(setToast);
@@ -857,6 +861,7 @@ function Scheduler({ me, access, onBack }) {
         {wkAsk && <WeekStartModal onSaved={() => { setWkAsk(false); setWeekKey(thisWeekKey()); load(true); }} onClose={() => setWkAsk(false)} flash={flash} />}
         {pubAsk && <PublishAsk unpubCount={unpubCount} onPick={publish} onClose={() => setPubAsk(false)} />}
         {modal && <ShiftModal key={(modal.shift && modal.shift.id) || 'new'} modal={modal} offices={offices} weekShifts={allWeekShifts} timeOff={timeOff} regIndex={regIndex} onSave={saveShift} onDelete={deleteShift} onClose={() => setModal(null)} />}
+        {card && <SchedPersonCard card={card} weekKey={weekKey} hours={hoursOf(card.p.id)} count={shifts.filter(x => x.empId === card.p.id && !x.open).length} profile={regHoursFor(regIndex, card.p)} focused={focusEmp === card.p.id} onFocus={() => { setFocusEmp(f => f === card.p.id ? null : card.p.id); setCard(null); }} onOpen={() => openRecord(card.p)} onClose={() => setCard(null)} />}
         {impOpen && <ScheduleImportModal offices={OFFICES} flash={flash} onDone={() => { setImpOpen(false); load(true); }} onClose={() => setImpOpen(false)} />}
         {regOpen && <RegularHoursModal roster={allRoster} profiles={regHours} offices={OFFICES} flash={flash}
           onSaved={p => { setRegHours(list => [...list.filter(x => x.id !== p.id), p]); }}
@@ -957,7 +962,7 @@ function Scheduler({ me, access, onBack }) {
           </div>
           <div style={{ maxHeight: 560, overflowY: 'auto' }}>
             {sidebar.map(p => (
-              <button key={p.id + p.office} onClick={() => setFocusEmp(f => f === p.id ? null : p.id)}
+              <button key={p.id + p.office} onClick={(e) => openCard(p, e)}
                 style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', textAlign: 'left', border: 'none', cursor: 'pointer', padding: '8px 12px', background: focusEmp === p.id ? 'var(--accent-soft)' : 'transparent', borderBottom: '1px solid var(--line-soft)' }}>
                 <Avatar name={p.name} size={28} style={{ background: `linear-gradient(150deg, oklch(0.7 0.1 ${deptHue(p.dept)}), oklch(0.55 0.12 ${deptHue(p.dept)}))` }} />
                 <span style={{ minWidth: 0, flex: 1 }}>
@@ -1139,6 +1144,7 @@ function Scheduler({ me, access, onBack }) {
       {wkAsk && <WeekStartModal onSaved={() => { setWkAsk(false); setWeekKey(thisWeekKey()); load(true); }} onClose={() => setWkAsk(false)} flash={flash} />}
       {pubAsk && <PublishAsk unpubCount={unpubCount} onPick={publish} onClose={() => setPubAsk(false)} />}
       {modal && <ShiftModal key={(modal.shift && modal.shift.id) || 'new'} modal={modal} offices={offices} weekShifts={allWeekShifts} timeOff={timeOff} regIndex={regIndex} onSave={saveShift} onDelete={deleteShift} onClose={() => setModal(null)} />}
+        {card && <SchedPersonCard card={card} weekKey={weekKey} hours={hoursOf(card.p.id)} count={shifts.filter(x => x.empId === card.p.id && !x.open).length} profile={regHoursFor(regIndex, card.p)} focused={focusEmp === card.p.id} onFocus={() => { setFocusEmp(f => f === card.p.id ? null : card.p.id); setCard(null); }} onOpen={() => openRecord(card.p)} onClose={() => setCard(null)} />}
       {impOpen && <ScheduleImportModal offices={OFFICES} flash={flash} onDone={() => { setImpOpen(false); load(true); }} onClose={() => setImpOpen(false)} />}
       {regOpen && <RegularHoursModal roster={allRoster} profiles={regHours} offices={OFFICES} flash={flash}
         onSaved={p => { setRegHours(list => [...list.filter(x => x.id !== p.id), p]); }}
@@ -1259,6 +1265,58 @@ function SchedPortal({ children }) { return ReactDOM.createPortal(children, docu
 
 /* ---- the shift form (§2.1, §2.2, §2.3): presets + typed times, repeats,
         conflict warning that never blocks ---- */
+/* the small card a name opens: this week's hours against the regular hours, and availability */
+function SchedPersonCard({ card, weekKey, hours, count, profile, focused, onFocus, onOpen, onClose }) {
+  const { p, rect } = card;
+  useEffect(() => { const k = (e) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
+  const W = 340;
+  const left = rect.right + 10 + W > window.innerWidth ? Math.max(8, rect.left - W - 10) : rect.right + 10;
+  const top = Math.max(8, Math.min(rect.top - 10, window.innerHeight - 420));
+  const reg = profile ? regHoursWeekTotal(profile) : 0;
+  const ot = profile && Number(profile.overtimeThreshold) > 0 ? Number(profile.overtimeThreshold) : DEFAULT_OT_THRESHOLD;
+  const h = Math.round(hours * 10) / 10;
+  const over = h > ot;
+  const sec = { padding: '11px 16px', borderTop: '1px solid var(--line-soft)' };
+  const lab = { fontSize: 12, fontWeight: 700, color: 'var(--ink)', marginBottom: 6 };
+  const line = (k, v, tone) => <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 13, padding: '2px 0' }}><span style={{ color: 'var(--ink-2)' }}>{k}</span><span style={{ fontWeight: 600, color: tone || 'var(--ink)' }}>{v}</span></div>;
+  return ReactDOM.createPortal((
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 95 }}>
+      <div onClick={e => e.stopPropagation()} className="card fade-in" style={{ position: 'fixed', left, top, width: W, maxHeight: '86vh', overflowY: 'auto', padding: 0, boxShadow: 'var(--shadow-lg)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px' }}>
+          <Avatar name={p.name} size={40} style={{ background: `linear-gradient(150deg, oklch(0.7 0.1 ${deptHue(p.dept)}), oklch(0.55 0.12 ${deptHue(p.dept)}))` }} />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontWeight: 700, fontSize: 15 }}>{p.name}</div>
+            <button onClick={onOpen} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', color: 'var(--accent-strong)', fontSize: 12.5, fontWeight: 600, textDecoration: 'underline' }}>View profile</button>
+          </div>
+          <button className="btn btn-quiet" style={{ padding: 5 }} onClick={onClose} title="Close"><Icon name="x" style={{ width: 14, height: 14 }} /></button>
+        </div>
+        <div style={sec}>
+          {line('Department', p.dept)}
+          {line('Overtime after', `${ot} hours${ot === DEFAULT_OT_THRESHOLD ? ' (standard)' : ''}`)}
+        </div>
+        <div style={sec}>
+          <div style={lab}>Scheduled this week</div>
+          {line('Shifts', count)}
+          {line('Hours', `${h}h`, over ? 'oklch(0.52 0.18 25)' : null)}
+        </div>
+        <div style={sec}>
+          <div style={lab}>Weekly regular hours</div>
+          {line(weekLabel(weekKey), profile ? `${h}h / ${reg}h` : `${h}h`, over ? 'oklch(0.52 0.18 25)' : null)}
+          {!profile && <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 2 }}>No regular hours set yet.</div>}
+        </div>
+        <div style={sec}>
+          <div style={lab}>Availability</div>
+          <div style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 7 }}><span style={{ width: 7, height: 7, borderRadius: '50%', background: 'oklch(0.62 0.15 150)', flex: 'none' }} />{availSummary(profile)}</div>
+        </div>
+        <div style={{ ...sec, display: 'flex', gap: 8 }}>
+          <button className="btn btn-ghost" style={{ flex: 1, justifyContent: 'center', fontSize: 12.5 }} onClick={onFocus}>{focused ? 'Show everyone' : 'Show only this person'}</button>
+          <button className="btn btn-primary" style={{ flex: 1, justifyContent: 'center', fontSize: 12.5 }} onClick={onOpen}>Open employment</button>
+        </div>
+      </div>
+    </div>
+  ), document.body);
+}
+
 function ShiftModal({ modal, offices, weekShifts, timeOff, regIndex, onSave, onDelete, onClose }) {
   const s = modal.shift;
   const [office, setOffice] = useState(modal.office);
@@ -1282,6 +1340,7 @@ function ShiftModal({ modal, offices, weekShifts, timeOff, regIndex, onSave, onD
     shiftConflicts({ shifts: weekShifts, timeOff, empId, date, start, end, excludeId: s && s.id }),
     [empId, date, start, end, open]);
   const hasConflict = conflict.shifts.length > 0 || !!conflict.timeOff;
+  const availWarn = !open && emp && date ? availConflictText(regIndex, emp, date, start, end) : '';
   /* an open shift is valid with nobody on it — being unassigned is the point */
   const valid = date && start && end && timeMins(end) > timeMins(start) && (empId || open);
 
@@ -1394,6 +1453,7 @@ function ShiftModal({ modal, offices, weekShifts, timeOff, regIndex, onSave, onD
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="chat" style={{ width: 13, height: 13 }} /> Note for this shift <span style={{ fontWeight: 600, color: 'var(--ink-3)' }}>— the employee sees it once published</span></span>
             <textarea value={note} onChange={e => setNote(e.target.value.slice(0, 280))} rows="2" placeholder="e.g. Lab case manager — cover front desk at lunch" style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', border: '1px solid var(--line)', borderRadius: 'var(--r-sm)', fontSize: 13.5, background: 'var(--surface)', resize: 'vertical', fontFamily: 'inherit' }}></textarea>
           </label>
+          {availWarn && <div style={{ border: '1.5px solid var(--warn)', background: 'var(--warn-soft)', borderRadius: 'var(--r-md)', padding: '9px 13px', fontSize: 12.5, color: 'oklch(0.42 0.11 60)' }}><b>Outside availability.</b> {availWarn} You can still save.</div>}
           {hasConflict && (
             <div style={{ border: '1.5px solid var(--warn)', background: 'var(--warn-soft)', borderRadius: 'var(--r-md)', padding: '10px 13px', fontSize: 12.5, lineHeight: 1.5, color: 'oklch(0.42 0.11 60)' }}>
               <b style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="bell" style={{ width: 14, height: 14 }} /> Conflict</b>

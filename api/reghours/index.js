@@ -46,6 +46,24 @@ function cleanProfile(p) {
   };
 }
 
+/* recurring availability: { days: { mon: { type: 'all' | 'off' | 'hours', start?, end? }, ... }, note }.
+   A day left out is available all day. It rides on the same document as the regular hours. */
+function cleanAvailability(a) {
+  const src = a && typeof a === 'object' ? a : {};
+  const time = v => /^\d{1,2}:\d{2}$/.test(String(v || '')) ? String(v) : null;
+  const mins = v => { const [h, m] = String(v).split(':').map(Number); return h * 60 + m; };
+  const days = {};
+  DOW.forEach(d => {
+    const x = src.days && src.days[d];
+    if (!x || x.type === 'all' || !x.type) { days[d] = { type: 'all' }; return; }
+    if (x.type === 'off') { days[d] = { type: 'off' }; return; }
+    const start = time(x.start), end = time(x.end);
+    if (x.type !== 'hours' || !start || !end || mins(end) <= mins(start)) throw new HttpError(400, 'Availability hours need a start and an end, with the end after the start');
+    days[d] = { type: 'hours', start, end };
+  });
+  return { days, note: String(src.note || '').slice(0, 200) };
+}
+
 module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
   const c = await resolveCaller(req);
   const { flags, caps } = c.access;
@@ -65,6 +83,25 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
 
   const input = body || {};
   if (!input.action) throw new HttpError(400, 'action is required');
+
+  /* availability: a person sets their own; managers, HR and admins set it for others (a manager only in their office) */
+  if (input.action === 'availability') {
+    const id = String(input.id || '').toLowerCase();
+    const person = personFor(id);
+    if (!person) throw new HttpError(404, 'That person is not on the roster');
+    if (id !== email) {
+      if (!canEdit) throw new HttpError(403, 'You can only set your own availability');
+      if (!caps.viewAll && officeOf(person) !== myOffice) throw new HttpError(403, 'You can only set availability for ' + myOffice);
+    }
+    const availability = { ...cleanAvailability(input.availability), updatedBy: email, updatedAt: new Date().toISOString() };
+    const got = await cosmos({ verb: 'GET', resId: `${REGHOURS}/docs/${id}`, path: `/${REGHOURS}/docs/${id}`, partitionKey: id });
+    if (got.status !== 200 && got.status !== 404) throw new Error('regular hours read failed: ' + got.status);
+    const base = got.status === 200 ? strip(got.body) : { id, empId: person.id, office: officeOf(person), role: person.department || person.jobTitle || '', periodType: 'weekly', overtimeThreshold: 40, days: Object.fromEntries(DOW.map(d => [d, null])) };
+    const up = await cosmos({ verb: 'POST', resId: REGHOURS, path: `/${REGHOURS}/docs`, body: { ...base, availability }, partitionKey: id, upsert: true });
+    if (up.status !== 200 && up.status !== 201) throw new Error('availability write failed: ' + up.status);
+    return { status: 200, body: { ok: true, profile: strip(up.body) } };
+  }
+
   if (!canEdit) throw new HttpError(403, 'Managers, HR and admins set regular hours');
 
   if (input.action === 'save') {
@@ -79,6 +116,9 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
     if (!caps.viewAll && (officeOf(person) !== myOffice || doc.office !== myOffice)) throw new HttpError(403, 'You can only set regular hours for ' + myOffice);
     doc.updatedBy = email;
     doc.updatedAt = new Date().toISOString();
+    /* saving the regular hours keeps the availability already on the document */
+    const prior = await cosmos({ verb: 'GET', resId: `${REGHOURS}/docs/${doc.id}`, path: `/${REGHOURS}/docs/${doc.id}`, partitionKey: doc.id });
+    if (prior.status === 200 && prior.body.availability) doc.availability = prior.body.availability;
     const up = await cosmos({ verb: 'POST', resId: REGHOURS, path: `/${REGHOURS}/docs`, body: doc, partitionKey: doc.id, upsert: true });
     if (up.status !== 200 && up.status !== 201) throw new Error('regular hours write failed: ' + up.status);
     return { status: 200, body: { ok: true, profile: strip(up.body) } };

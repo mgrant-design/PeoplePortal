@@ -47,7 +47,7 @@ function Dashboard({ me, access, employees, onNav, onOpenEmp }) {
       { id: 'resources', icon: 'bell', t: 'Ask Riley', d: 'Instant answers, any time' },
       ...(scrubReady ? [{ id: 'scrubs', icon: 'shirt', t: 'Order uniforms', d: 'Your uniform allowance is ready' }] : []),
       { id: 'profile', icon: 'users', t: 'My profile', d: 'Add a photo & review details' },
-      { id: 'people', icon: 'users', t: 'Directory', d: 'Find a colleague’s contact info' },
+      { id: 'people', icon: 'users', t: 'People', d: 'Find a colleague’s contact info' },
     ];
     return (
       <div className="fade-in">

@@ -2,7 +2,7 @@
 
 const HELP_PAGES = [
   { id: 'dashboard', label: 'Dashboard', icon: 'grid', desc: 'Your role-aware home. Employees see quick actions; managers & leadership see team stats, headcount by office, and shortcuts.' },
-  { id: 'people', label: 'Directory', icon: 'users', desc: 'Find any colleague’s photo, role, office and work contact. Managers & HR can open a full record (Overview, Employee relations, Performance, Documents, Offboarding).' },
+  { id: 'people', label: 'People', icon: 'users', desc: 'Find any colleague’s photo, role, office and work contact. Managers & HR can open a full record (Overview, Personal, Employment with regular hours, Availability, Employee relations, Performance, Documents, Offboarding).' },
   { id: 'ask', label: 'Ask Riley', icon: 'sparkle', desc: 'The onboarding assistant. Ask about first day, pay, benefits, logins or time off — it answers instantly and routes anything else to the right person.' },
   { id: 'askhr', label: 'Ask HR', icon: 'shield', desc: 'Management only. Your on-call HR advisor (Harper) for employee relations, discipline, leaves, and wage & hour — plus guides & templates, webinars, and NY/NJ compliance alerts.' },
   { id: 'timeclock', label: 'Time clock', icon: 'clock', desc: 'Clock in/out by location, take breaks, and view your timesheet. Clock-ins are matched to your scheduled shift. Managers approve & export to Paychex.' },
