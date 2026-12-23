@@ -363,8 +363,8 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
   );
 }
 
-function OnboardingStatus({ me, access, employees, onApplicants, onNewHire, onOpenEmp, onOutbox, link, flash }) {
-  const [data, setData] = useState(null);   // { runs, testMode, canCheck, notStarted }
+function OnboardingStatus({ me, access, employees, onApplicants, onNewHire, onOpenEmp, link, flash }) {
+  const [data, setData] = useState(null);   // { runs, canCheck, notStarted }
   const [error, setError] = useState('');
   const [openId, setOpenId] = useState(link ? link.run : '');
   const [focus, setFocus] = useState(link ? link.step : '');
@@ -386,12 +386,6 @@ function OnboardingStatus({ me, access, employees, onApplicants, onNewHire, onOp
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
         <h1 style={{ fontSize: 'clamp(22px,3vw,28px)' }}>Onboarding</h1>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          {data && data.testMode && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--warn-soft)', border: '1px solid var(--warn)', color: 'oklch(0.42 0.1 70)', borderRadius: 'var(--r-pill)', padding: '7px 14px', fontSize: 13.5, fontWeight: 600 }}>
-              <Icon name="bolt" style={{ width: 16, height: 16 }} />
-              <span>Test mode is on: messages go to IT only; Setup in {onOutbox ? <a href="#" onClick={e => { e.preventDefault(); onOutbox(); }} style={{ color: 'inherit', fontWeight: 700 }}>Admin &gt; Outbox</a> : 'Admin > Outbox'}</span>
-            </div>
-          )}
           {onApplicants && <button className="btn btn-ghost" onClick={onApplicants}><Icon name="users" /> Applicants</button>}
           {onNewHire && <button className="btn btn-primary" onClick={onNewHire}><Icon name="plus" /> New Hire</button>}
         </div>

@@ -1,6 +1,6 @@
 /* api/onboarding/index.js — the Onboarding page's runs.
 
-   GET  → { runs, testMode, canCheck, notStarted: [{ empId, name }] }
+   GET  → { runs, canCheck, notStarted: [{ empId, name }] }
           runs the caller may see: everyone's for company-wide view or See Everyone on the
           Onboarding page, otherwise the hires in the caller's reporting tree.
    POST (IT/HR: administrators and HR)
@@ -15,7 +15,6 @@ const { handler, resolveCaller, HttpError } = require('../_shared/caller');
 const db = require('../_shared/cosmos');
 const { reportingTree, seesAllOn, normLoc } = require('../_shared/access-rules');
 const ob = require('../_shared/onboarding');
-const outbound = require('../_shared/outbound');
 const { broadcast } = require('../_shared/push');
 
 const nameOf = (e) => e.name || `${e.first || ''} ${e.last || ''}`.trim();
@@ -37,7 +36,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const notStarted = canCheck(c)
       ? c.employees.filter(e => e.hiredFromApplicantId && e.status !== 'Terminated' && !have.has(e.id)).map(e => ({ empId: e.id, name: nameOf(e) }))
       : [];
-    return { body: { runs, testMode: Object.values(await outbound.modes()).some(live => !live), canCheck: canCheck(c), notStarted } };
+    return { body: { runs, canCheck: canCheck(c), notStarted } };
   }
 
   const input = body || {};
