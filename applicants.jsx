@@ -591,7 +591,7 @@ function OfferFacts({ o, manager }) {
   return <dl className="ats-facts">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '—'}</dd></div>)}</dl>;
 }
 function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, onSendBack, onSign, onDecline, onRevise, onClose }) {
-  const at = atsAt(a), again = ['sent', 'signed', 'declined'].includes((a.offer || {}).status) && (at === 'offer' || (a.test && at === 'sent'));   // written again: it starts from what was sent
+  const at = atsAt(a), again = ['sent', 'signed', 'declined'].includes((a.offer || {}).status) && (at === 'offer' || (a.test && (at === 'approve' || at === 'sent')));   // written again: it starts from what was sent
   const [stored] = useState(() => (again ? offerAsDraft(a.offer) : a.offer || draftOffer(a)));
   const [o, setO] = useState(stored);
   const [sig, setSig] = useState('');
