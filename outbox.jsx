@@ -182,7 +182,8 @@ function msgSpeakers(mark, entry) {
   return { riley: riley || { name: 'Riley', self: true }, them: { ...(said.them || (m ? staff(m[1]) : { name: two ? two[2] : '' })), staff: !!m } };
 }
 /* One bubble with its author's name under it, the time beside the name, and Delete for an
-   administrator. Whoever is signed in is on the right, everyone else on the left. */
+   administrator. Between two people, whoever spoke first is on the left and the other on the
+   right; with three or more, whoever is signed in is on the right and everyone else on the left. */
 function MsgSaid({ side, tone, name, call, at, onDelete, children }) {
   const when = at ? msgClock(new Date(at)) : '';
   return (
@@ -191,6 +192,23 @@ function MsgSaid({ side, tone, name, call, at, onDelete, children }) {
       {(name || when) && <div className="msg-by">{[name, when].filter(Boolean).join(' · ')}{onDelete && <button type="button" className="msg-del" onClick={onDelete}>Delete</button>}</div>}
     </div>
   );
+}
+
+/* Everyone who speaks in one person's calls, in the order they first spoke. The person is 'them'
+   and Riley 'riley'; anyone else goes by email or name. */
+function msgCallVoices(items) {
+  const low = (v) => String(v || '').trim().toLowerCase(), word = (v) => low(v).split(/\s+/)[0];
+  const base = items.length ? msgSpeakers(null, items[0]).them : {};
+  const same = (p) => (p.email && base.email && low(base.email).includes('@') ? low(p.email) === low(base.email) : !p.staff && (!p.email || !low(base.email).includes('@')) || (!!word(p.name) && word(p.name) === word(base.name)));
+  const keyOf = (p) => (p.self ? 'riley' : same(p) ? 'them' : low(p.email) || low(p.name));
+  const spoke = [];
+  items.forEach(e => {
+    let on = msgSpeakers(null, e);
+    (e.turns || []).forEach(t => { if (t.who === 'mark') on = msgSpeakers(t, e); else spoke.push({ at: t.at || e.at, k: keyOf(t.who === 'riley' ? on.riley : on.them) }); });
+    const a = e.info && e.info.answer;
+    if (a && a.how !== 'call') spoke.push({ at: a.at || e.at, k: keyOf({ email: a.by, name: a.byName, staff: true }) });
+  });
+  return { keyOf, order: [...new Set(spoke.map(x => x.k))] };
 }
 
 function MsgPhoneMark({ side, tone }) {
@@ -358,7 +376,9 @@ function MsgCalls({ items, me, myNumber, onChanged, dropOf, say }) {
     setAnswering(''); setCalling(''); onChanged(next);
     setTimeout(() => { const el = all.current && all.current.querySelector(`[data-a="${next.id}"]`); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60);
   };
-  const sideOf = (p) => (p && p.email && me && p.email.toLowerCase() === me.emailLower ? 'r' : 'l');
+  const voices = useMemo(() => msgCallVoices(items), [items]);
+  const sideOf = (p) => (voices.order.length < 3 ? (voices.order.length && voices.keyOf(p) !== voices.order[0] ? 'r' : 'l')
+    : p && p.email && me && p.email.toLowerCase() === me.emailLower ? 'r' : 'l');
   const start = (e) => () => (e.info.answerBy === 'email' ? setAnswering(e.id) : setCalling(e.id));
   const copy = (e) => () => {
     const text = [...msgSummaryLines(e), e.info.question ? 'Question: ' + e.info.question : ''].filter(Boolean).join('\n');
@@ -367,7 +387,7 @@ function MsgCalls({ items, me, myNumber, onChanged, dropOf, say }) {
   const answerOf = (e) => {
     const a = e.info.answer;
     return a.how === 'call' ? <div className="msg-answered" data-a={e.id}>Answered by {a.byName} · {msgReadWhen(a.at)}</div>
-      : <div className="msg-reply" data-a={e.id}><MsgSaid side={sideOf({ email: a.by })} tone="staff" name={[a.byName, msgReadWhen(a.at)].filter(Boolean).join(' · ')}>{a.text}</MsgSaid></div>;
+      : <div className="msg-reply" data-a={e.id}><MsgSaid side={sideOf({ email: a.by, name: a.byName, staff: true })} tone="staff" name={[a.byName, msgReadWhen(a.at)].filter(Boolean).join(' · ')}>{a.text}</MsgSaid></div>;
   };
   /* under a question nobody has answered: how the last try went, and the box to answer in */
   const under = (e) => {
@@ -451,7 +471,6 @@ function MsgReader({ conv, me, myNumber, onChanged, onDelete, say, atQuestion })
   const { items, channel, name } = conv, last = items[items.length - 1], f = last.folk;
   const sub = [channel === 'call' ? msgPhone(last.number || f.to) : channel === 'text' ? msgPhone(f.to) : f.to, channel === 'email' ? items[0].subject : ''].filter(Boolean).join(' · ');
   const drop = (e, extra) => (onDelete ? () => onDelete({ id: e.id, who: f.key, ...extra }) : null);
-  const mine = me && f.key === me.emailLower;
   let body, day = '';
   if (channel === 'email') {
     body = items.map(e => (
@@ -468,13 +487,14 @@ function MsgReader({ conv, me, myNumber, onChanged, onDelete, say, atQuestion })
       ...(e.body && !e.folk.gone ? [{ k: e.id, at: e.at, e }] : []),
       ...e.replies.map((r, i) => ({ k: e.id + '-' + (r.id || i), at: r.at, e, r })),
     ]).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const theyBegan = !!(said[0] && said[0].r), two = !f.space;   // a space is a group
     body = <div className="msg-bubs">{said.map(({ k, at, e, r }) => {
       const first = msgDayKey(at) !== day; day = msgDayKey(at);
       return (
         <React.Fragment key={k}>
           {first && <div className="msg-part">{msgDayName(at)}</div>}
-          {r ? <MsgSaid side={mine ? 'r' : 'l'} tone="them" name={name} at={at} onDelete={r.id ? drop(e, { reply: r.id }) : null}>{r.text}</MsgSaid>
-            : <MsgSaid side="l" tone={channel === 'chat' ? 'card' : 'riley'} name="People Portal" at={at} onDelete={drop(e)}>
+          {r ? <MsgSaid side={two ? (theyBegan ? 'l' : 'r') : 'l'} tone="them" name={name} at={at} onDelete={r.id ? drop(e, { reply: r.id }) : null}>{r.text}</MsgSaid>
+            : <MsgSaid side={two && theyBegan ? 'r' : 'l'} tone={channel === 'chat' ? 'card' : 'riley'} name="People Portal" at={at} onDelete={drop(e)}>
               {e.todo ? <><b>{e.body.split('\n')[0]}</b>{'\n' + e.body.split('\n').slice(1).join('\n') + '\n'}<button type="button" className="msg-todo" onClick={() => window.dispatchEvent(new Event('pd-open-todo'))}>Open To Do</button></> : e.body}
             </MsgSaid>}
         </React.Fragment>

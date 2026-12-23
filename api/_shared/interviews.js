@@ -76,7 +76,7 @@ async function arrange({ rec, stored, staff, offices, origin, log = () => {}, no
     const other = r === 'wi' ? null : roundOf(next, r === 'ip' ? 'vi' : 'ip'), title = r === 'wi' ? 'Second Round Interview' : `First Round Interview · ${ATS_KINDS[r]}`;
     let kept = v;
     try {
-      const event = await outbound.putEvent({ id: v.eventId, title: `${title} · ${rec.name || 'Applicant'}`, notes: portal(origin, rec), where: address, day, time: v.time, guests: people.map(p => lower(p.workEmail)), meet: r === 'vi' });
+      const event = await outbound.putEvent({ id: v.eventId, title: `${title} · ${rec.name || 'Applicant'}`, notes: portal(origin, rec), where: address, day, time: v.time, ...(v.minutes ? { minutes: v.minutes } : {}), guests: people.map(p => lower(p.workEmail)), meet: r === 'vi' });
       if (event) kept = { ...kept, eventId: event.id, ...(r === 'vi' ? { meet: event.meet } : {}) };
     } catch (e) { log('interview not put on the calendar', e.message); }
     if (!rec.email) result = { sent: false, reason: 'no email on file' };

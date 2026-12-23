@@ -56,6 +56,40 @@ function Field2({ k, v }) {
   return <div><div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', fontWeight: 700 }}>{k}</div><div style={{ fontSize: 14, fontWeight: 600, marginTop: 3 }}>{v || '—'}</div></div>;
 }
 
+/* A person's Google Calendar booking page, for people who work with applicants: their screening
+   emails get a button to choose a time from it. `also`: who else is in those interviews. */
+function BookingCard({ emp }) {
+  const [link, setLink] = useState(''), [also, setAlso] = useState([]), [say, setSay] = useState(''), [bad, setBad] = useState(false), [busy, setBusy] = useState(false);
+  useEffect(() => { pdApi('/api/settings', { query: { booking: 1 } }).then(r => { if (r.booking) { setLink(r.booking.link); setAlso(r.booking.also); } }).catch(() => {}); }, []);
+  const people = (window.EMPLOYEES || []).filter(e => e.status === 'Active' && e.workEmail && e.id !== emp.id).sort((a, b) => a.name.localeCompare(b.name));
+  const mail = (e) => String(e.workEmail).toLowerCase();
+  const save = () => {
+    if (busy) return;
+    setBusy(true); setBad(false); setSay('Saving');
+    pdApi('/api/settings', { method: 'POST', query: { booking: 1 }, body: { link, also } })
+      .then(r => { setLink(r.booking.link); setAlso(r.booking.also); setSay('Saved'); }).catch(e => { setBad(true); setSay((e && e.message) || 'Not saved'); }).finally(() => setBusy(false));
+  };
+  const cap = { fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', fontWeight: 700, marginBottom: 5 };
+  const box = { width: '100%', borderRadius: 'var(--r-md)', border: '1.5px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 14, fontFamily: 'var(--font-body)' };
+  return (
+    <div className="card" style={{ padding: 'var(--pad)' }}>
+      <h3 style={{ fontSize: 15, marginBottom: 16 }}>Interview Booking</h3>
+      <label style={{ display: 'block', marginBottom: 14 }}><div style={cap}>Google Booking Page Link</div>
+        <input value={link} onChange={e => { setLink(e.target.value); setSay(''); }} style={{ ...box, padding: '9px 11px', outline: 'none' }} /></label>
+      <div style={cap}>Also Invite</div>
+      <div style={{ ...box, height: 132, overflowY: 'auto', padding: 4 }}>{people.map(p => (
+        <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '6px 8px', cursor: 'pointer' }}>
+          <input type="checkbox" checked={also.includes(mail(p))} onChange={e => { const on = e.target.checked; setSay(''); setAlso(l => on ? [...l, mail(p)] : l.filter(x => x !== mail(p))); }} style={{ margin: 0, flex: 'none' }} />{p.name}
+        </label>
+      ))}</div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 14 }}>
+        <button className="btn btn-primary" onClick={save}>Save</button>
+        {say && <span role="status" style={{ fontSize: 13, fontWeight: 600, color: bad ? 'var(--danger, #b3261e)' : 'var(--ink-2)' }}>{say}</span>}
+      </div>
+    </div>
+  );
+}
+
 /* Read-only by design: employees don't edit their own roster record. Changes go
    through HR/managers via the directory, which writes /api/roster. */
 function Profile({ emp, access, onNav }) {
@@ -124,6 +158,7 @@ function Profile({ emp, access, onNav }) {
             {systemRows(emp).map(([k, v]) => <Field2 key={k} k={k} v={v} />)}
           </div>
         </div>
+        {access.caps.recruiting && <BookingCard emp={emp} />}
       </div>
 
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 'var(--gap)' }}>

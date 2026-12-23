@@ -23,6 +23,7 @@ const blobs = require('../_shared/blobs');
 const testPerson = require('../_shared/testperson');
 const screener = require('../_shared/screening-email');
 const interviews = require('../_shared/interviews');
+const bookingPage = require('../_shared/booking-page');
 const { offerEmail } = require('../_shared/hiring-mail');
 const { offerNews, hoursNews } = require('../_shared/hiring-news');
 const { atsReached, letterSaysPay, withoutAmounts } = require('../_shared/hiring-rules');
@@ -224,7 +225,9 @@ function withStoredTextAsk(rec, stored) {
   return stored && stored.textAsk ? { ...rest, textAsk: stored.textAsk } : rest;
 }
 /* the key in the candidate's link stays out of what browsers receive */
-function withoutTextKey(rec) {
+function withoutTextKey(whole) {
+  const pick = (whole.screening || {}).pick;   // and so does the one in the link for choosing an interview time
+  const rec = pick ? { ...whole, screening: { ...whole.screening, pick: { host: pick.host } } } : whole;
   if (!rec.textAsk || !rec.textAsk.key) return rec;
   const { key, ...textAsk } = rec.textAsk;
   return { ...rec, textAsk };
@@ -348,9 +351,10 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
         catch (e) { return { status: 409, body: { error: e.message } }; }
         return { status: 200, body: { ok: true, applicant: await saved(next, 'Screening call scheduled') } };
       }
-      if (body.action === 'screeningDraft') return { status: 200, body: { ok: true, ...screener.draft(rec, sender) } };
+      const booking = !!((await bookingPage.load(me.id)) || {}).link;   // the sender's own booking page: the applicant chooses a time on it
+      if (body.action === 'screeningDraft') return { status: 200, body: { ok: true, booking, ...screener.draft(rec, sender, booking) } };
       const told = { ...(rec.told || {}) }, next = { ...rec, told };
-      const screeningResult = await screener.send({ rec: next, told, sender, subject: body.subject, message: body.message });
+      const screeningResult = await screener.send({ rec: next, told, sender, subject: body.subject, message: body.message, booking, origin: siteOrigin(req) });
       if (!screeningResult.sent) return { status: 409, body: { error: 'Not sent: ' + (screeningResult.reason || 'unknown') } };
       return { status: 200, body: { ok: true, applicant: await saved(await interviews.dropCall(next, context.log.warn), 'Screening email sent'), screeningResult } };
     }

@@ -1091,6 +1091,7 @@ div:has(> .sched-aside.nar){flex-wrap:wrap}
 .ats-pop.narrow{width:360px}.ats-pop.narrow .ats-ph{border-bottom:0}
 .ats-pf{flex-wrap:wrap}.ats-pf .ats-fld{width:200px}.ats-sp{flex:1}
 .ats-pre{white-space:pre-wrap;line-height:1.6}
+.ats-pick{text-align:center}.ats-pick span{display:inline-block;padding:7px 20px;border-radius:99px;background:#2e7bb0;color:#fff;font-size:13px;font-weight:600}.ats-read .ats-pick{margin-top:14px}
 .ats-err{margin-top:10px;font-size:13px;color:var(--danger)}
 .ats-status{min-height:40px;display:grid;place-items:center;font-size:17px;font-weight:600}
 .ats-fm textarea.ats-fld{height:84px;resize:none}

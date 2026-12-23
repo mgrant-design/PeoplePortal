@@ -435,10 +435,10 @@ function AtsReach({ a, me, post, onConnected, onSent, onClose }) {
   const [email, setEmail] = useState(!!sc.emailedAt && !sc.connectedAt);
   const [number, setNumber] = useState(me.mobile || me.phone || '');
   const old = (a.before || {}).screening || {};
-  const [mail, setMail] = useState({ subject: sc.subject || '', message: sc.message || '' });
+  const [mail, setMail] = useState({ subject: sc.subject || '', message: sc.message || '' }), [picks, setPicks] = useState(!!sc.pick);   // picks: the email has a button to choose a time
   const [plan, setPlan] = useState(false), [day, setDay] = useState(ahead ? sc.callAt.day : ''), [time, setTime] = useState(ahead ? sc.callAt.time : '');
   const [step, setStep] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  useEffect(() => { if (email && open && !sc.emailedAt) post({ action: 'screeningDraft', id: a.id }).then(d => setMail({ subject: old.subject || d.subject || '', message: old.message || d.message || '' })).catch(e => setError((e && e.message) || 'No draft')); }, [email]);
+  useEffect(() => { if (email && open && !sc.emailedAt) post({ action: 'screeningDraft', id: a.id }).then(d => { setPicks(!!d.booking); setMail({ subject: old.subject || d.subject || '', message: old.message || d.message || '' }); }).catch(e => setError((e && e.message) || 'No draft')); }, [email]);
   const over = ['cant', 'noanswer', 'ended'].includes(step);
   useEffect(() => {
     if (!step || over) return;
@@ -460,12 +460,13 @@ function AtsReach({ a, me, post, onConnected, onSent, onClose }) {
   return (
     <AtsPop title={email ? 'Screening Email' : plan ? 'Schedule Call' : 'Screening Call'} a={a} size={email ? 'mid' : 'small'} onClose={onClose}
       footer={<>{open && !email && !plan && (!step || over) && <AtsBtn onClick={() => { setError(''); setStep(''); setEmail(true); }}>Email Instead</AtsBtn>}<span className={'ats-say' + (error ? ' bad' : '')} role="status">{error || (email ? (sc.emailedAt ? 'Emailed · ' + atsStamp(sc.emailedAt) : '') : status || (plan || !ahead ? '' : atsCallAt(sc)))}</span>{button}</>}>
-      {email && (sc.emailedAt || !open) ? <div className="ats-read"><b>{mail.subject}</b><i>To {a.email}</i><div className="ats-pre">{mail.message}</div></div>
+      {email && (sc.emailedAt || !open) ? <div className="ats-read"><b>{mail.subject}</b><i>To {a.email}</i><div className="ats-pre">{mail.message}</div>{picks && <div className="ats-pick"><span>Choose a Time</span></div>}</div>
         : <div className="ats-fm ats-scr">
           {email ? <>
             <div className="w ats-to"><span>To</span>{a.email || '—'}</div>
             <AtsField label="Subject" wide><input className="ats-fld" value={mail.subject} onChange={set('subject')} /></AtsField>
             <AtsField label="Message" wide><textarea className="ats-fld" value={mail.message} onChange={set('message')} /></AtsField>
+            {picks && <div className="w ats-pick"><span>Choose a Time</span></div>}
           </> : <>{plan && <><AtsField label="Call Date"><input type="date" className="ats-fld" value={day} onChange={e => setDay(e.target.value)} /></AtsField><AtsField label="Call Time"><input type="time" className="ats-fld" value={time} onChange={e => setTime(e.target.value)} /></AtsField></>}<AtsField label="Your Phone Number" wide hint={`Riley will call you first, then ${name}, when you’re ready. ${name} will only see Riley’s number on their Caller ID.`}><input className="ats-fld ats-tel" value={number} readOnly={!open || (!!step && !over)} onChange={e => setNumber(e.target.value)} /></AtsField></>}
         </div>}
     </AtsPop>

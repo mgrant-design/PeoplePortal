@@ -17,14 +17,14 @@ function auth() {
   cachedAuth = new google.auth.JWT({ email: key.client_email, key: key.private_key, scopes: ['https://www.googleapis.com/auth/calendar.events'], subject: process.env.GMAIL_SEND_AS });
   return cachedAuth;
 }
-/* 'YYYY-MM-DD' and 'HH:MM', an hour later: the clock time, whatever the zone */
-const hourLater = (day, time) => new Date(Date.parse(`${day}T${time}:00Z`) + 3600000).toISOString().slice(0, 19);
+/* 'YYYY-MM-DD' and 'HH:MM', so many minutes later: the clock time, whatever the zone */
+const later = (day, time, minutes) => new Date(Date.parse(`${day}T${time}:00Z`) + minutes * 60000).toISOString().slice(0, 19);
 
-/* Make an event, or change the one with this id. day and time are Eastern; an event lasts an hour.
+/* Make an event, or change the one with this id. day and time are Eastern; an event lasts an hour unless told.
    meet: give it a Google Meet link. → { id, meet }. Throws when Google refuses it. */
-async function put({ id, title, notes, where, day, time, guests, meet }) {
+async function put({ id, title, notes, where, day, time, minutes = 60, guests, meet }) {
   const data = { summary: title, description: notes || '', location: where || '', attendees: (guests || []).map(email => ({ email })), guestsCanInviteOthers: true,
-    start: { dateTime: `${day}T${time}:00`, timeZone: ZONE }, end: { dateTime: hourLater(day, time), timeZone: ZONE } };
+    start: { dateTime: `${day}T${time}:00`, timeZone: ZONE }, end: { dateTime: later(day, time, minutes), timeZone: ZONE } };
   const want = (e) => { if (meet && !(e && e.hangoutLink)) data.conferenceData = { createRequest: { requestId: 'pd' + Date.now() + Math.random().toString(36).slice(2, 8), conferenceSolutionKey: { type: 'hangoutsMeet' } } }; };
   const q = '?conferenceDataVersion=1&sendUpdates=none';
   if (id) {
