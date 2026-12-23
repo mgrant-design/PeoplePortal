@@ -1,10 +1,11 @@
-/* api/outbox/index.js — the Messages page (administrators): the four Test/Live switches,
-   the test destinations, and every message the portal has sent.
+/* api/outbox/index.js — the Messages page. Managers and above open it: a manager reads what went
+   to their own team and applicants and may answer their questions; leadership, HR and administrators
+   read everyone's. The four Test/Live switches, the tests and the text pop-up are administrators'.
 
-   GET  /api/outbox        → { status, entries, people, me }
+   GET  /api/outbox        → { entries, me } and, for administrators, { status, people }
         status   the switches ({ live: { email, text, call, chat } }), the test destinations,
                  and the Chat spaces the app is in
-        entries  every message, newest first, each with who it was for. A long body is left
+        entries  the messages they may read, newest first, each with who it was for. A long body is left
                  out here (long: true) and read with ?id=
         people   every active employee, A to Z: the picker
         me       the number Riley rings the signed-in person on for a call back
@@ -27,7 +28,8 @@ const { handler, resolveCaller, HttpError, requireApp } = require('../_shared/ca
 const db = require('../_shared/cosmos');
 const outbound = require('../_shared/outbound');
 const onboarding = require('../_shared/onboarding');
-const { shape } = require('../_shared/messages');
+const { shape, onlyFor } = require('../_shared/messages');
+const interviews = require('../_shared/interviews');
 const optin = require('../_shared/textoptin');
 const rules = require('../_shared/access-rules');
 const texts = require('../_shared/texts');
@@ -58,15 +60,20 @@ const signature = (me, email) => { const f = (me && me.first) || String(email).s
 module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
   const c = await resolveCaller(req);
   requireApp(c, 'outbox');
-  if (!c.access.caps.manageUsers) throw new HttpError(403, 'Only an administrator can open Messages');
-  const myEmail = lower(c.identity.email);
+  if (!c.access.caps.outbox) throw new HttpError(403, 'The Outbox is for managers and above');
+  const myEmail = lower(c.identity.email), admin = c.access.caps.manageUsers, seesPay = c.access.caps.payroll;
+  /* a manager reads what went to their own team and to the applicants they work with */
+  const theirs = c.access.caps.viewAll ? (e) => e : onlyFor({ employees: c.employees, team: rules.reportingTree(c.me, c.employees).filter(e => e.id !== c.me.id),
+    applicants: (await db.listAll(db.collPath('applicants'))).map(db.strip).filter(interviews.ownApplicant(c.me, myEmail)) });
+  const one = async (id) => { const e = await outbound.getEntry(String(id || '')); return e && theirs(e); };
+  const show = (e, full) => shape(theirs(e), c.employees, { full, seesPay });
 
   if (req.method === 'GET') {
     const id = req.query && req.query.id;
     if (id) {
-      const entry = await outbound.getEntry(String(id));
+      const entry = await one(id);
       if (!entry) throw new HttpError(404, 'Message not found');
-      return { status: 200, body: { entry: shape(entry, c.employees, { full: true }) } };
+      return { status: 200, body: { entry: show(entry, true) } };
     }
     await outbound.collectReplies();
     let listed = await outbound.listOutbox();
@@ -76,16 +83,17 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
       try { const next = await outbound.pullCallText(e); if (next) listed = listed.map(x => x.id === e.id ? next : x); }
       catch (err) { console.log('call text', e.id, err.message); }
     }
-    const entries = listed.map(db.strip).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    const entries = listed.map(db.strip).map(theirs).filter(Boolean).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
     const saved = (await numbers()).numbers[myEmail];
     return { status: 200, body: {
-      status: await outbound.status(), entries: entries.slice(0, SHOWN).map(e => shape(e, c.employees)),
-      people: (await activePeople(c.employees)).map(p => ({ email: p.email, name: p.name })),
+      entries: entries.slice(0, SHOWN).map(e => show(e)),
+      ...(admin ? { status: await outbound.status(), people: (await activePeople(c.employees)).map(p => ({ email: p.email, name: p.name })) } : {}),
       me: { number: saved || outbound.normPhone(texts.mobileOf(c.me)) || '' },
     } };
   }
 
   const input = body || {};
+  if (!admin && !['answer', 'callback', 'answered'].includes(input.action)) throw new HttpError(403, 'Only an administrator can do this');
   if (input.action === 'setMode') {
     if (typeof input.live !== 'boolean') throw new HttpError(400, 'live must be true or false');
     try { await outbound.setLive(String(input.channel || ''), input.live, c.identity.email); }
@@ -107,7 +115,7 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
   if (input.action === 'answer') {
     const text = String(input.text || '').trim();
     if (!text) throw new HttpError(400, 'Type the answer');
-    const entry = await outbound.getEntry(String(input.id || ''));
+    const entry = await one(input.id);
     if (!entry || !entry.info || !entry.info.question) throw new HttpError(404, 'Question not found');
     if (!entry.info.email) throw new HttpError(400, 'No email address was recorded on this call');
     const by = signature(c.me, myEmail);
@@ -116,12 +124,12 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
       subject: 'Your question for Pure Dental', html: `<p>${esc(entry.info.question)}</p><p>${esc(signed).replace(/\n/g, '<br>')}</p>` });
     if (!(sent.sent || sent.recorded)) throw new HttpError(502, 'Not sent: ' + (sent.reason || 'the email service did not take it'));
     const saved = await outbound.updateEntry(entry.id, (e) => ({ ...e, info: { ...e.info, answer: { how: 'email', text: signed, by: myEmail, byName: by, at: new Date().toISOString() } } }));
-    return { status: 200, body: { ok: true, entry: shape(saved, c.employees, { full: true }) } };
+    return { status: 200, body: { ok: true, entry: show(saved, true) } };
   }
   if (input.action === 'callback') {
     const number = outbound.normPhone(input.number);
     if (!number) throw new HttpError(400, 'That is not a US phone number');
-    const entry = await outbound.getEntry(String(input.id || ''));
+    const entry = await one(input.id);
     if (!entry || !entry.info || !entry.info.question) throw new HttpError(404, 'Question not found');
     const doc = await numbers();
     doc.numbers = { ...doc.numbers, [myEmail]: number };
@@ -136,12 +144,12 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
     return { status: 200, body: { ok: true } };
   }
   if (input.action === 'answered') {
-    const entry = await outbound.getEntry(String(input.id || ''));
+    const entry = await one(input.id);
     if (!entry || !entry.info || !entry.info.question) throw new HttpError(404, 'Question not found');
-    if (input.answered !== true) return { status: 200, body: { ok: true, entry: shape(entry, c.employees, { full: true }) } };
+    if (input.answered !== true) return { status: 200, body: { ok: true, entry: show(entry, true) } };
     const by = signature(c.me, myEmail);
     const saved = await outbound.updateEntry(entry.id, (e) => ({ ...e, info: { ...e.info, answer: { how: 'call', by: myEmail, byName: by, at: new Date().toISOString() } } }));
-    return { status: 200, body: { ok: true, entry: shape(saved, c.employees, { full: true }) } };
+    return { status: 200, body: { ok: true, entry: show(saved, true) } };
   }
   if (input.action === 'textAskList') return { status: 200, body: { people: await activePeople(c.employees) } };
   if (input.action === 'askAgain') {

@@ -3,32 +3,41 @@
    who it stands under in the list; a Google Chat space's posts have none and stand under the space. */
 const outbound = require('./outbound');
 const texts = require('./texts');
+const { withoutAmounts } = require('./hiring-rules');
 
 const LONG = 4000;                 // a body longer than this is read on its own, by id
 const lower = (v) => String(v || '').trim().toLowerCase();
 const nameOf = (e) => `${e.first || ''} ${e.last || ''}`.trim() || e.name || e.workEmail || '';
 
-/* Who a saved message was for: the names to show, and the staff it belongs to in the picker. */
-function forWhom(entry, employees) {
+/* how to find an employee: by address, by phone, by name */
+function lookup(employees) {
   const byEmail = {}, byPhone = {}, byName = {};
   (employees || []).forEach(e => {
     [e.workEmail, e.personalEmail].forEach(a => { if (lower(a)) byEmail[lower(a)] = e; });
     const p = outbound.normPhone(texts.mobileOf(e)); if (p) byPhone[p] = e;
     if (nameOf(e)) byName[lower(nameOf(e))] = e;
   });
+  return { byEmail, byPhone, byName };
+}
+/* The people a message went to. One saved before messages named their people is read from who
+   it was addressed to. */
+function peopleOf(entry) {
+  if (entry.people) return { people: entry.people, space: entry.space || '' };
+  let space = entry.space || ''; const people = [];
+  (entry.intended || []).forEach(t => {
+    const sp = /^(.+) space\b/.exec(t), m = /^(.*?) \((.+)\)$/.exec(t);
+    if (entry.channel === 'chat') { if (sp) space = sp[1]; return; }
+    if (/^cc /.test(t)) return;
+    const addr = m ? m[2] : t;
+    people.push({ name: m ? m[1] : '', email: /@/.test(addr) ? lower(addr) : '', phone: /@/.test(addr) ? '' : outbound.normPhone(addr) || '' });
+  });
+  return { people, space };
+}
+/* Who a saved message was for: the names to show, and the staff it belongs to in the picker. */
+function forWhom(entry, employees) {
+  const { byEmail, byPhone, byName } = lookup(employees);
   const names = [], keys = [], folks = [];
-  /* a message saved before each one named its people: read them from who it was addressed to */
-  let people = entry.people, space = entry.space || '';
-  if (!people) {
-    people = [];
-    (entry.intended || []).forEach(t => {
-      const sp = /^(.+) space\b/.exec(t), m = /^(.*?) \((.+)\)$/.exec(t);
-      if (entry.channel === 'chat') { if (sp) space = sp[1]; return; }
-      if (/^cc /.test(t)) return;
-      const addr = m ? m[2] : t;
-      people.push({ name: m ? m[1] : '', email: /@/.test(addr) ? lower(addr) : '', phone: /@/.test(addr) ? '' : outbound.normPhone(addr) || '' });
-    });
-  }
+  const { people, space } = peopleOf(entry);
   people.forEach(p => {
     const e = byEmail[lower(p.email)] || byPhone[p.phone] || byName[lower(p.name)];
     names.push(p.name || (e ? nameOf(e) : '') || p.email || p.phone || '');
@@ -44,9 +53,33 @@ function forWhom(entry, employees) {
   return { who: shown.length > 1 ? `${shown.length} people` : shown[0] || space || (entry.intended || [])[0] || '', space, folks: space ? [] : folks, keys: [...new Set(keys)] };
 }
 
-function shape(entry, employees, { full } = {}) {
+/* An applicant's signing and sign-up links and a new hire's starting password are theirs alone,
+   so nobody reads them here. Pay in an offer is for those with pay rights. */
+const OWN_LINK = /https?:\/\/[^\s"'<>]*[?&;](?:t|token)=[^\s"'<>]*/g;
+const withoutOwnLinks = (body) => String(body || '').replace(/ href="([^"]*)"/g, (all, url) => (url.match(OWN_LINK) ? '' : all)).replace(OWN_LINK, '');
+const readable = (entry, seesPay) => {
+  const body = withoutOwnLinks(outbound.withoutPassword(entry.body));
+  return !seesPay && /^Offer sent/.test(entry.why || '') ? withoutAmounts(body) : body;
+};
+
+/* What someone who does not see everyone may read → fn(entry): the entry, the entry with only
+   their own people on it, or null. `team` is their employees, `applicants` the ones they work with. */
+function onlyFor({ team, applicants, employees }) {
+  const ids = new Set(team.map(e => e.id)), { byEmail, byPhone, byName } = lookup(employees);
+  return (entry) => {
+    if (applicants.some(rec => isAbout(entry, rec))) return entry;
+    const { people } = peopleOf(entry);
+    const kept = people.filter(p => { const e = p.email || p.phone ? byEmail[lower(p.email)] || byPhone[p.phone] : byName[lower(p.name)]; return e && ids.has(e.id); });
+    if (!kept.length) return null;
+    if (kept.length === people.length) return entry;
+    const phones = kept.map(p => p.phone).filter(Boolean);
+    return { ...entry, people: kept, intended: kept.map(p => p.name ? `${p.name} (${p.email || p.phone})` : p.email || p.phone), sentTo: [], replies: (entry.replies || []).filter(r => phones.includes(r.from)) };
+  };
+}
+
+function shape(entry, employees, { full, seesPay } = {}) {
   const { who, keys, space, folks } = forWhom(entry, employees);
-  const body = String(entry.body || '');
+  const body = readable(entry, seesPay);
   const long = !full && body.length > LONG;
   return {
     id: entry.id, at: entry.at, channel: entry.channel, live: entry.mode === 'live', who, keys, folks, ...(entry.todo ? { todo: true } : {}),
@@ -68,14 +101,11 @@ function isAbout(entry, rec) {
   const mail = lower(rec.email), phones = [rec.phone, (rec.textAsk || {}).phone].map(outbound.normPhone).filter(Boolean);
   return (entry.people || []).some(p => (mail && lower(p.email) === mail) || (p.phone && phones.includes(p.phone)));
 }
-/* the applicant's own signing and sign-up links are theirs alone */
-const OWN_LINK = /https?:\/\/[^\s"'<>]*[?&;](?:t|token)=[^\s"'<>]*/g;
-const withoutOwnLinks = (body) => String(body || '').replace(/ href="([^"]*)"/g, (all, url) => (url.match(OWN_LINK) ? '' : all)).replace(OWN_LINK, '');
 /* one applicant's messages, newest first, in full */
-async function forApplicant(rec) {
+async function forApplicant(rec, { seesPay } = {}) {
   await outbound.collectReplies();
   return (await outbound.listOutbox()).filter(e => isAbout(e, rec)).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
-    .map(e => ({ ...shape({ ...e, body: withoutOwnLinks(e.body) }, [], { full: true }), who: rec.name || rec.email || '', folks: [{ key: 'them', name: rec.name || rec.email || '' }], info: null }));
+    .map(e => ({ ...shape(e, [], { full: true, seesPay }), who: rec.name || rec.email || '', folks: [{ key: 'them', name: rec.name || rec.email || '' }], info: null }));
 }
 
-module.exports = { shape, forApplicant };
+module.exports = { shape, forApplicant, onlyFor };

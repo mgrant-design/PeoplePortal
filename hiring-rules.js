@@ -88,6 +88,8 @@
   }
   /* an amount typed in by hand, in words the markers don't cover */
   const letterSaysPay = (letter) => /\$\s*\d|\b\d[\d,.]*\s*(?:k\b|dollars|(?:\/|per|an|a)\s*(?:hour|hr|year|yr|week|month))/i.test(String(letter || ''));
+  /* words with every amount in them taken out */
+  const withoutAmounts = (t) => String(t).replace(/\$\s*\d[\d,.]*k?|\b\d[\d,.]*(?=\s*(?:k\b|dollars|(?:\/|per|an|a)\s*(?:hour|hr|year|yr|week|month)))/gi, '(on file)');
   /* the letter as it reads: `text` is every paragraph from the greeting down; `by` is whoever signs it */
   function offerLetterText(a, o, by) {
     const f = letterFacts(a, o), sent = o.sentAt || o.approvedAt || Date.now(), own = paras(o.letter);
@@ -100,7 +102,7 @@
     };
   }
 
-  const api = { ATS_KINDS: KINDS, ATS_ROUND_KEYS: ROUND_KEYS, atsKind, atsSecond, atsRounds, atsSeq, atsAt, atsReached, offerLetterText, letterWords, letterFollow, letterSaysPay };
+  const api = { ATS_KINDS: KINDS, ATS_ROUND_KEYS: ROUND_KEYS, atsKind, atsSecond, atsRounds, atsSeq, atsAt, atsReached, offerLetterText, letterWords, letterFollow, letterSaysPay, withoutAmounts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_HIRING_RULES = api;
 })();

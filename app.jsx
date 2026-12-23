@@ -62,7 +62,7 @@ const NAV = [
   { id: 'security', label: 'Permissions', show: a => a.caps.manageUsers },
   { id: 'appaccess', label: 'App & report security', show: a => a.caps.manageUsers },
   { id: 'modules', label: 'Modules', show: a => a.caps.manageUsers },
-  { id: 'outbox', label: 'Outbox', show: a => a.caps.manageUsers },
+  { id: 'outbox', label: 'Outbox', show: a => a.caps.outbox },
   { id: 'feedback', label: 'Roadmap', show: a => a.caps.feedbackView },
   { id: 'ask', label: 'Ask Riley', show: () => true, flag: 'ask' },
   { id: 'askhr', label: 'Ask HR', show: a => a.caps.askHR, flag: 'askhr' },
@@ -102,7 +102,7 @@ const NAV_GROUPS = [
   { id: 'appaccess', label: 'App & report security', show: a => a.caps.manageUsers },
     { id: 'modules', label: 'Modules', show: a => a.caps.manageUsers },
     { id: 'rileysettings', label: 'Riley settings', show: a => a.flags.isAdmin, flag: 'ask' },
-    { id: 'outbox', label: 'Outbox', show: a => a.caps.manageUsers },
+    { id: 'outbox', label: 'Outbox', show: a => a.caps.outbox },
   ] },
 ];
 /* Assistants live in a floating launcher, not the nav bar. */
@@ -611,7 +611,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
     // a person the admin named for this page gets it even where their role would not
     if (view === 'onboarding' && !access.caps.onboardStatus && appRule(view) !== true && onboardingLink(linkPage)) return <div className="card fade-in" style={{ padding: 'clamp(28px,5vw,44px)', textAlign: 'center' }}><Icon name="lock" style={{ width: 28, height: 28, color: 'var(--ink-3)' }} /><h3 style={{ fontSize: 17, marginTop: 8 }}>No Access</h3></div>;
     let view2 = view === 'applicantmail' ? (mailOf && (access.caps.recruiting || appRule('applicants') === true) ? view : 'dashboard') : appRule(view) === true ? view : (!access.flags.isAdmin && view === 'rileysettings') ? 'dashboard'
-      : (!access.caps.manageUsers && view === 'outbox') ? 'dashboard'
+      : (!access.caps.outbox && view === 'outbox') ? 'dashboard'
       : (!access.caps.recruiting && view === 'applicants') ? 'dashboard'
       : (!access.caps.onboardStatus && (view === 'onboarding' || view === 'onboardingstatus')) ? 'dashboard'
       : (view === 'newhire' && !(access.caps.recruiting && flagOn('applicants'))) ? 'dashboard' : view;
@@ -634,7 +634,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
       case 'applicantmail': return <Outbox key={mailOf.id} me={me} flash={flash} applicant={mailOf} />;
       case 'organization': return <OrgEditor access={access} />;
       case 'rileysettings': return <RileySettings knowledge={knowledge} routing={routing} onKnowledge={saveKnowledge} onRouting={saveRouting} canEdit={access.flags.isAdmin} status={agentCfg.status} />;
-      case 'applicants': return <Applicants me={me} access={access} paychexOn={flagOn('paychex')} flash={flash} openApplicantId={openApplicantId} onOpenedApplicant={() => setOpenApplicantId(null)} onOpenOutbox={(a) => { setOpenApplicantId(a.id); if (access.caps.manageUsers && appRule('outbox') !== false) { go('outbox'); setOutboxFor(outboxKey(a.email)); } else { setMailOf({ id: a.id, name: a.name }); go('applicantmail'); } }} />;
+      case 'applicants': return <Applicants me={me} access={access} paychexOn={flagOn('paychex')} flash={flash} openApplicantId={openApplicantId} onOpenedApplicant={() => setOpenApplicantId(null)} onOpenOutbox={(a) => { setOpenApplicantId(a.id); if (access.caps.outbox && appRule('outbox') !== false) { go('outbox'); setOutboxFor(outboxKey(a.email)); } else { setMailOf({ id: a.id, name: a.name }); go('applicantmail'); } }} />;
       case 'reports': return <Reports access={access} scope={seesAll(access, 'reports') ? EMPLOYEES : pageEmployees(me, access, 'reports')} paychexOn={flagOn('paychex')} me={me} flash={flash} />;
       case 'diredit': return <DirectoryPage canEdit={canEditDir} startOn="editor" me={me} access={access} directory={<Directory employees={DIRECTORY} access={access} me={me} onRecord={openEmp} canRecord={canRecord} canSeeInactive={access.caps.seeInactive} title="Directory" />} />;
       case 'appaccess': return <AppAccessPage me={me} access={access} />;
@@ -645,7 +645,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
       case 'scheduler':
       case 'myschedule': return <SchedulePage me={me} access={access} />;
       case 'onboarding':
-      case 'onboardingstatus': return <OnboardingStatus me={me} access={access} employees={pageEmployees(me, access, 'onboardingstatus')} onApplicants={access.caps.recruiting && flagOn('applicants') ? () => go('applicants') : null} onNewHire={access.caps.recruiting && flagOn('applicants') ? () => go('newhire') : null} onOpenEmp={(e) => { if (canRecord(e)) openEmp(e); }} onOutbox={access.caps.manageUsers ? () => go('outbox') : null} link={onboardingLink(linkPage)} flash={flash} />;
+      case 'onboardingstatus': return <OnboardingStatus me={me} access={access} employees={pageEmployees(me, access, 'onboardingstatus')} onApplicants={access.caps.recruiting && flagOn('applicants') ? () => go('applicants') : null} onNewHire={access.caps.recruiting && flagOn('applicants') ? () => go('newhire') : null} onOpenEmp={(e) => { if (canRecord(e)) openEmp(e); }} onOutbox={access.caps.outbox ? () => go('outbox') : null} link={onboardingLink(linkPage)} flash={flash} />;
       case 'newhire': return <NewHireForm me={me} access={access} offices={(window.HR.offices || []).map(o => o.name)} onBack={() => go('onboarding')} onOpenApplicant={(id) => { setOpenApplicantId(id); go('applicants'); }} />;
       default: return <Dashboard me={me} access={access} employees={dashPeople} onNav={dashNav} onOpenEmp={openEmp} />;
     }
@@ -694,6 +694,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
           const visible = (n) => n && showNav(n) && (!n.flag || flagOn(n.flag));
           const mainItems = FLAT_MAIN_IDS.map(byId).filter(visible);
           const adminItems = FLAT_ADMIN_IDS.map(byId).filter(visible);
+          if (adminItems.length === 1) mainItems.push(adminItems.pop());   // one page needs no menu
           const showAdmin = (access.caps.viewTeam || access.caps.viewAll) && adminItems.length > 0;
           const adminOpen = navMenu === 'admin';
           const adminActive = adminItems.some(c => navActive(c.id));
@@ -785,6 +786,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
             const visible = (n) => n && showNav(n) && (!n.flag || flagOn(n.flag));
             const mainItems = FLAT_MAIN_IDS.map(byId).filter(visible);
             const adminItems = FLAT_ADMIN_IDS.map(byId).filter(visible);
+            if (adminItems.length === 1) mainItems.push(adminItems.pop());   // one page needs no menu
             const showAdmin = (access.caps.viewTeam || access.caps.viewAll) && adminItems.length > 0;
             const adminOpen = mobileGroup === 'admin';
             const adminActive = adminItems.some(c => navActive(c.id));

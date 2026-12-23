@@ -1,6 +1,6 @@
-/* outbox.jsx — the Messages page (administrators): every email, text, call and Google Chat
-   post the portal has sent, a Test/Live switch for each of the four, Send test, and the test
-   destinations. Server: /api/outbox. */
+/* outbox.jsx — the Messages page (managers and above; a manager has their own team and applicants):
+   the emails, texts, calls and Google Chat posts the portal has sent. Administrators also have a
+   Test/Live switch for each of the four, Send test, and the test destinations. Server: /api/outbox. */
 
 const MSG_CHANNELS = [['email', 'Email'], ['text', 'Text'], ['call', 'Call'], ['chat', 'Google Chat']];
 const MSG_LABEL = { email: 'Email', text: 'Text', call: 'Call', chat: 'Google Chat' };
@@ -530,7 +530,7 @@ function MsgStyles() {
 .msg-field{font:inherit;font-size:13.5px;color:var(--ink);background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r-sm);padding:7px 10px;outline:none;min-width:0}
 .msg-field:focus-visible,.msg-answer textarea:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
 .msg-one .msg-head{grid-column:1 / 3}
-.msg-one .msg-reader{grid-row:2 / 4}
+.msg-one .msg-reader,.msg-read .msg-reader{grid-row:2 / 4}
 .msg-todo{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--accent-strong);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .msg-search{flex:1;max-width:260px}:is([data-font=terminal],[data-font=bold])[data-textsize=l] .msg-head{gap:8px}:is([data-font=terminal],[data-font=bold])[data-textsize=l] .msg-search{padding-inline:7px;font-size:12.5px}
 .msg-p{border-bottom:1px solid var(--line-soft)}
@@ -733,7 +733,7 @@ function Outbox({ me, flash, applicant, openPerson }) {
   if (error && !data) return <div className="fade-in">{title}<p style={{ color: 'var(--ink-2)', marginTop: 10 }}>{error}</p></div>;
   if (!data) return <div className="fade-in">{title}<p style={{ color: 'var(--ink-3)', marginTop: 10 }}>Loading…</p></div>;
 
-  const st = data.status || {};
+  const st = data.status || {}, admin = !applicant && !!data.status;   // the switches and tests are the administrators'
   const live = st.live || {};
   const staff = data.people || [];
   const setSwitch = (channel, on) => {
@@ -761,7 +761,7 @@ function Outbox({ me, flash, applicant, openPerson }) {
   const pressSend = (channel) => (who ? sendTest(channel, [who]) : setConfirm({ channel }));
 
   return (
-    <div className={'fade-in msg' + (applicant ? ' msg-one' : '')} ref={root} style={{ height }}>
+    <div className={'fade-in msg' + (applicant ? ' msg-one' : admin ? '' : ' msg-read')} ref={root} style={{ height }}>
       <MsgStyles />
       <div className="msg-head">
         {title}
@@ -804,7 +804,7 @@ function Outbox({ me, flash, applicant, openPerson }) {
       </div>
 
       <MsgReader entry={shown} me={me} myNumber={(data.me || {}).number} onChanged={changed} say={say} />
-      {!applicant && <><button type="button" className="card msg-strip" aria-expanded={open} aria-controls="msg-drawer" onClick={() => setOpen(o => !o)}>
+      {admin && <><button type="button" className="card msg-strip" aria-expanded={open} aria-controls="msg-drawer" onClick={() => setOpen(o => !o)}>
         {MSG_CHANNELS.map(([id, label]) => <span className="msg-si" key={id}><b>{label}</b><i className={'msg-chip ' + (live[id] ? 'msg-chip-live' : 'msg-chip-test')}>{live[id] ? 'Live' : 'Test'}</i></span>)}
         <span className={'msg-chev' + (open ? ' up' : '')} aria-hidden="true"><Icon name="chevron" style={{ width: 16, height: 16 }} /></span>
       </button>

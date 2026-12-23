@@ -15,6 +15,7 @@
    A screening call for later is `screening.callAt`: { day, time, planId, eventId, by, byEmail }. */
 
 const db = require('./cosmos');
+const { normLoc } = require('./access-rules');
 const outbound = require('./outbound');
 const retell = require('./retell');
 const { interviewEmail } = require('./hiring-mail');
@@ -26,6 +27,10 @@ const lower = (v) => String(v || '').trim().toLowerCase();
 const nameOf = (e) => e.name || `${e.first || ''} ${e.last || ''}`.trim();
 const staffBy = (staff, email) => staff.find(e => lower(e.workEmail) === lower(email)) || null;
 const roundOf = (rec, r) => (r === 'wi' ? rec.workingInterview : (rec.interviews || {})[r]) || null;
+/* does this person interview them */
+const interviewedBy = (rec, email) => ROUNDS.some(r => ((roundOf(rec, r) || {}).interviewers || []).some(e => lower(e) === email));
+/* the applicants someone at the team level works with: at their office, or ones they submitted or interview */
+const ownApplicant = (me, email) => { const at = normLoc(me.location), mail = lower(email); return (d) => normLoc(d.office) === at || lower(d.requestedByEmail) === mail || interviewedBy(d, mail); };
 const withRound = (rec, r, v) => (r === 'wi' ? { ...rec, workingInterview: v } : { ...rec, interviews: { ...(rec.interviews || {}), [r]: v } });
 const without = (v, keys) => { const out = { ...v }; keys.forEach(k => { delete out[k]; }); return out; };
 const bothTimes = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v.day || v.date || '') && /^\d{2}:\d{2}$/.test(v.time || '');
@@ -159,4 +164,4 @@ function readReplies(rec, now = Date.now()) {
   return next === rec ? null : next;
 }
 
-module.exports = { ROUNDS, roundOf, withRound, stands, keepOwned, arrange, planCall, dropCall, callStands, callRang, answered, readReplies, save };
+module.exports = { ROUNDS, roundOf, ownApplicant, withRound, stands, keepOwned, arrange, planCall, dropCall, callStands, callRang, answered, readReplies, save };

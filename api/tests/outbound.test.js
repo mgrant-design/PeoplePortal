@@ -234,8 +234,8 @@ const outboxPage = (email, extra = {}) => loadEndpoint('outbox', { identity: { e
     return undefined;
   } });
 
-test('only an administrator opens Messages', async () => {
-  assert.equal((await outboxPage(sam.workEmail).call({ method: 'GET' })).status, 403);
+test('someone below a manager does not open Messages, and only an administrator changes a switch', async () => {
+  assert.equal((await outboxPage(eli.workEmail).call({ method: 'GET' })).status, 403);
   assert.equal((await outboxPage(hal.workEmail).call({ method: 'POST', body: { action: 'setMode', channel: 'email', live: true } })).status, 403);
 });
 test('Messages lists emails, texts, calls and Chat posts newest first, says who each was for, and holds a long body back',
@@ -465,4 +465,47 @@ test('Messages shows the replies under a text', async () => {
     cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/notices') && c.partitionKey === '~outbox' ? { status: 200, body: { Documents: docs } } : undefined) });
   const r = await ep.call({ method: 'GET' });
   assert.deepEqual(r.body.entries[0].replies, [{ at: incoming.at, text: 'Thanks! See you then.', who: 'Eli Emp' }]);
+});
+
+/* ---- who reads what on the Messages page ---- */
+const boss = { ...eli, id: 'mg1', first: 'Mia', last: 'Mgr', workEmail: 'mia@puredental.com', personalEmail: '', mobile: '', department: 'Front Desk', jobTitle: 'Office Manager', managerEmail: '' };
+const mine = { ...eli, id: 'tm1', first: 'Tia', last: 'Team', workEmail: 'tia@puredental.com', personalEmail: 'tia@example.com', mobile: '', managerEmail: 'mia@puredental.com' };
+const other = { ...eli, id: 'ot1', first: 'Otto', last: 'Other', workEmail: 'otto@puredental.com', personalEmail: '', mobile: '', managerEmail: '' };
+const to = (...es) => es.map(e => ({ name: `${e.first} ${e.last}`, email: e.workEmail }));
+const link = 'https://portal.test/offersign.html?id=ap1&amp;token=abc123';
+const mixed = [
+  { id: 'm1', channel: 'email', why: 'Shift changed', people: to(mine, other), intended: ['tia@puredental.com', 'otto@puredental.com'], subject: 'Shift', body: 'both' },
+  { id: 'm2', channel: 'email', why: 'Shift changed', people: to(other), intended: ['otto@puredental.com'], subject: 'Shift', body: 'other' },
+  { id: 'm3', channel: 'email', why: 'Google sign-in for Tia Team', people: [{ name: '', email: 'tia@example.com' }], intended: ['tia@example.com'], subject: 'Sign-in', body: '<td>Temporary Password</td><td style="x">Zebra-4417</td>' },
+  { id: 'm4', channel: 'email', why: 'Offer sent to the candidate', applicantId: 'ap1', people: [{ name: '', email: 'rae@example.com' }], intended: ['rae@example.com'], subject: 'Your offer', body: `<p>your hourly rate will be $52.00 per hour.</p><a href="${link}">Sign Offer</a>` },
+  { id: 'm5', channel: 'email', why: 'Interview email', applicantId: 'ap2', people: [{ name: '', email: 'zed@example.com' }], intended: ['zed@example.com'], subject: 'Interview', body: 'elsewhere' },
+  { id: 'm6', channel: 'chat', why: '', space: 'Hiring', people: [], intended: ['Hiring space'], body: 'space' },
+  { id: 'm7', channel: 'call', why: '', people: to(other), intended: ['Otto Other'], body: '', info: { question: 'Can I switch offices?', email: 'otto@example.com', answerBy: 'email' } },
+].map((d, i) => ({ kind: 'outbox', mode: 'live', outcome: 'sent', at: `2026-12-0${i + 1}T10:00:00.000Z`, ...d }));
+const readAs = (who) => loadEndpoint('outbox', { identity: { email: who.workEmail }, employees: [dev, hal, ada, eli, boss, mine, other], support, cosmos: async (c) => {
+  if (c.verb === 'GET' && c.resId.endsWith('/applicants')) return { status: 200, body: { Documents: [{ id: 'ap1', name: 'Rae Ng', email: 'rae@example.com', office: boss.location }, { id: 'ap2', name: 'Zed Oh', email: 'zed@example.com', office: 'Another Office' }] } };
+  if (c.verb === 'GET' && c.resId.endsWith('/notices') && c.partitionKey === '~outbox') return { status: 200, body: { Documents: mixed } };
+  const one = c.verb === 'GET' && /\/notices\/docs\/(.+)$/.exec(c.resId);
+  return one ? (mixed.find(d => d.id === one[1]) ? { status: 200, body: mixed.find(d => d.id === one[1]) } : { status: 404, body: {} }) : undefined;
+} });
+const byId = (r, id) => r.body.entries.find(e => e.id === id);
+test('a manager reads only their own team and applicants, and nothing of the switches', async () => {
+  const ep = readAs(boss), r = await ep.call({ method: 'GET' });
+  assert.equal(r.status, 200); assert.deepEqual(r.body.entries.map(e => e.id), ['m4', 'm3', 'm1']);
+  assert.equal(r.body.status, undefined); assert.equal(r.body.people, undefined);
+  assert.doesNotMatch(JSON.stringify(r.body), /otto/i);
+  assert.equal((await ep.call({ method: 'GET', query: { id: 'm2' } })).status, 404);
+  for (const action of ['setMode', 'saveTest', 'sendTest', 'textAskList', 'askAgain']) assert.equal((await ep.call({ method: 'POST', body: { action, channel: 'email', live: true } })).status, 403);
+  for (const action of ['answer', 'callback', 'answered']) assert.equal((await ep.call({ method: 'POST', body: { action, id: 'm7', text: 'x', number: '631-555-0100', answered: true } })).status, 404);
+});
+test('a starting password and a signing link are shown to nobody, and offer pay only to those with pay rights', async () => {
+  for (const who of [boss, ada, hal, dev]) {
+    const r = await readAs(who).call({ method: 'GET' });
+    assert.doesNotMatch(JSON.stringify(r.body), /Zebra|abc123/); assert.match(byId(r, 'm3').body, /Temporary Password.*Hidden/);
+    if ([hal, dev].includes(who)) assert.match(byId(r, 'm4').body, /\$52\.00 per hour/); else assert.doesNotMatch(byId(r, 'm4').body, /52/);
+  }
+});
+test('HR reads everyone and still has no switches', async () => {
+  const r = await readAs(hal).call({ method: 'GET' });
+  assert.equal(r.body.entries.length, 7); assert.equal(r.body.status, undefined);
 });

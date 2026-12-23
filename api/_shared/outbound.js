@@ -137,6 +137,8 @@ async function saveTestTargets({ emails, phones, callPhones, chatSpace }, by) {
   saved = { at: Date.now(), doc: next };
 }
 
+/* a new hire's starting password is never kept or shown: only they get it */
+const withoutPassword = (body) => String(body || '').replace(/(Temporary Password<\/td>\s*<td[^>]*>)[^<]*/gi, '$1Hidden');
 /* Save one message for the Messages page. `live` says which way its channel's switch
    pointed. `id` is given for a call, so its transcript can be added to the same entry.
    Never throws: a message is never lost or sent wrong because it could not be saved. */
@@ -146,7 +148,7 @@ async function record({ id, live, ...entry }) {
     at: new Date().toISOString(), mode: live ? 'live' : 'redirect',
     ...entry,
     subject: String(entry.subject || '').slice(0, 300),
-    body: String(entry.body || '').slice(0, BODY_MAX),
+    body: withoutPassword(entry.body).slice(0, BODY_MAX),
   };
   try {
     const r = await db.cosmos({ verb: 'POST', resId: NOTICES, path: `/${NOTICES}/docs`, body: doc, partitionKey: OUTBOX_KEY, upsert: true });
@@ -696,4 +698,4 @@ async function status() {
   };
 }
 
-module.exports = { chatPerson, putEvent, removeEvent, joinRang, callOff, canReadReplies, collectReplies, mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, placeJoinCall, callStep, wantCallText, pullCallText, threadCall, recordCall, callHow, blocked, blockNumber, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };
+module.exports = { withoutPassword, chatPerson, putEvent, removeEvent, joinRang, callOff, canReadReplies, collectReplies, mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, placeJoinCall, callStep, wantCallText, pullCallText, threadCall, recordCall, callHow, blocked, blockNumber, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };

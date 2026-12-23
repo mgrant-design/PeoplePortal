@@ -25,7 +25,7 @@ const screener = require('../_shared/screening-email');
 const interviews = require('../_shared/interviews');
 const { offerEmail } = require('../_shared/hiring-mail');
 const { offerNews, hoursNews } = require('../_shared/hiring-news');
-const { atsReached, letterSaysPay } = require('../_shared/hiring-rules');
+const { atsReached, letterSaysPay, withoutAmounts } = require('../_shared/hiring-rules');
 const { broadcast } = require('../_shared/push');
 const messages = require('../_shared/messages');
 
@@ -128,7 +128,6 @@ function withoutPay(rec) {
   if (out.offer && letterSaysPay(out.offer.letter)) out.offer = { ...out.offer, letter: withoutAmounts(out.offer.letter), letterHeld: true };
   return out;
 }
-const withoutAmounts = (t) => String(t).replace(/\$\s*\d[\d,.]*k?|\b\d[\d,.]*(?=\s*(?:k\b|dollars|(?:\/|per|an|a)\s*(?:hour|hr|year|yr|week|month)))/gi, '(on file)');
 /* the on-file marker is for the screen only and never stored */
 function withoutPayMarker(rec) {
   const out = { ...rec };
@@ -261,9 +260,6 @@ function withoutSignatureImage(rec) {
   return { ...rec, offer };
 }
 
-/* does this person interview them */
-const interviewedBy = (rec, email) => interviews.ROUNDS.some(r => ((interviews.roundOf(rec, r) || {}).interviewers || []).some(e => String(e).toLowerCase() === email));
-
 /* a record as a browser may have it: no pay without pay rights, no signing link, drawn signature or text key */
 async function forBrowser(stored, seesPay) {
   const out = withoutTextKey(withoutSignatureImage(seesPay ? stored : withoutPay(stored)));
@@ -280,9 +276,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   if (!c.access.caps.recruiting) return { status: 403, body: { error: 'Not allowed to view applicants' } };
   const coll = collPath('applicants');
     const myLoc = normLoc(me.location);
-    /* an applicant a team-level caller may see and save: one at their office, or one they submitted or interview */
-    const mine = (d) => normLoc(d.office) === myLoc || String(d.requestedByEmail || '').toLowerCase() === String(identity.email || '').toLowerCase()
-      || interviewedBy(d, String(identity.email || '').toLowerCase());
+    /* the applicants a team-level caller may see and save */
+    const mine = interviews.ownApplicant(me, identity.email);
 
     /* ---------- READ ---------- */
     if (req.method === 'GET') {
@@ -295,7 +290,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
         const rec = docs.find(d => d.id === about);
         if (!rec) return { status: 404, body: { error: 'Applicant not found' } };
         logAudit({ subjectType: 'applicant', subjectId: rec.id, action: 'viewed', actorEmail: identity.email, detail: 'Viewed messages' });
-        return { status: 200, body: { name: rec.name || '', entries: await messages.forApplicant(rec) } };
+        return { status: 200, body: { name: rec.name || '', entries: await messages.forApplicant(rec, { seesPay }) } };
       }
       docs = await settleCalls(docs, coll);
       if (!(req.query && req.query.call)) {

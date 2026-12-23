@@ -232,6 +232,7 @@
       relations: isAdmin || isHR || isManager,
       askHR: isAdmin || isHR || isExec || isManager || isSupervisor,
       recruiting: isAdmin || isHR || isExec || isManager,
+      outbox: isAdmin || isHR || isExec || isManager,
       feedbackView: isAdmin || isHR || isExec || isManager,
     };
     return { level, label: LEVEL_LABELS[level], seeAll, flags: { isExec, isHR, isAccounting, isManager, isSupervisor, isAdmin, isDeveloper: developer }, previewing: !!viewAs, caps, perms };
@@ -287,7 +288,7 @@
     { id: 'security', label: 'Permissions', group: 'Settings', roles: ['admin'] },
     { id: 'modules', label: 'Modules', group: 'Settings', roles: ['admin'] },
     { id: 'rileysettings', label: 'Riley settings', group: 'Settings', roles: ['admin'] },
-    { id: 'outbox', label: 'Outbox', group: 'Settings', roles: ['admin'] },
+    { id: 'outbox', label: 'Outbox', group: 'Management', roles: ['admin', 'hr', 'leadership', 'manager'] },
     { id: 'appaccess', label: 'App and report security', group: 'Settings', roles: ['admin'] },
   ];
   const APP_IDS = APP_REGISTRY.map(a => a.id);
