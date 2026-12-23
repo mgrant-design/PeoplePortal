@@ -127,7 +127,7 @@ function ObCheckOff({ run, item, onClose, onSaved, flash }) {
         </ul>
       </div>
       <div style={{ padding: '20px 30px 0', textAlign: 'left' }}>
-        <label htmlFor="ob-user" style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 6 }}>{item.label} User Name (Optional)</label>
+        <label className="pd-lab" htmlFor="ob-user" style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 6 }}>{item.label} User Name (Optional)</label>
         <input id="ob-user" value={username} onChange={e => setUsername(e.target.value)} style={obField} />
         <label style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10, padding: '13px 14px', border: '1.5px solid ' + (nudge ? 'var(--danger)' : 'var(--line)'), borderRadius: 12, fontSize: 15, fontWeight: 600, lineHeight: 1.3, cursor: 'pointer' }}>
           <input type="checkbox" checked={agreed} onChange={e => { setAgreed(e.target.checked); setNudge(false); }} style={{ width: 20, height: 20, margin: 0, flex: 'none', accentColor: 'var(--accent)' }} />
@@ -247,10 +247,10 @@ function ObNpi({ run, canCheck, onClose, onSaved, flash }) {
       </div>
       {n.number && (
         <div style={{ margin: '18px 30px 0', border: '1px solid var(--line)', borderRadius: 14, textAlign: 'left', fontSize: 14, overflow: 'hidden' }}>
-          <div style={{ ...cols, padding: '9px 14px', background: 'var(--surface-2)', fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)' }}><span>Checked</span><span>Our Record</span><span>Registry</span></div>
+          <div style={{ ...cols, padding: '9px 14px', background: 'var(--surface-2)', fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)' }} className="pd-lab"><span>Checked</span><span>Our Record</span><span>Registry</span></div>
           {rows.map(([f, o, r]) => {
             const bad = diff.has(f) || (f === 'Name' && diff.has('NPI'));
-            return <div key={f} style={{ ...cols, borderTop: '1px solid var(--line)', background: bad ? 'var(--warn-soft)' : 'transparent' }}><span style={{ fontWeight: 600 }}>{f}</span><span>{o || '—'}</span><span style={{ fontWeight: bad ? 700 : 600, color: bad ? 'oklch(0.45 0.11 70)' : 'var(--ok)' }}>{r || '—'}</span></div>;
+            return <div key={f} style={{ ...cols, borderTop: '1px solid var(--line)', background: bad ? 'var(--warn-soft)' : 'transparent' }}><span className="pd-lab" style={{ fontWeight: 600 }}>{f}</span><span>{o || '—'}</span><span style={{ fontWeight: bad ? 700 : 600, color: bad ? 'oklch(0.45 0.11 70)' : 'var(--ok)' }}>{r || '—'}</span></div>;
           })}
         </div>
       )}
@@ -319,7 +319,7 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
                 <ObDot step={s} line={i < steps.length - 1} />
                 <div style={{ flex: 1, minWidth: 0, paddingBottom: 18 }}>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between' }}>
-                    <div style={{ fontWeight: 700, color: s.state === 'error' ? 'var(--ink-2)' : 'var(--ink)' }}>{s.label}</div>
+                    <div className="pd-lab" style={{ fontWeight: 700, color: s.state === 'error' ? 'var(--ink-2)' : 'var(--ink)' }}>{s.label}</div>
                     {obChip(s.chip, s.key === 'accounts' ? 'neutral' : obTone(s))}
                   </div>
                   {s.text && <div style={s.mono ? { fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: 13, color: 'var(--danger)', marginTop: 2 } : { color: 'var(--ink-2)', fontSize: 14 }}>{s.text}{action(s)}</div>}
@@ -333,7 +333,7 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
                           {a.doneAt
                             ? (a.auto
                                 ? <span style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600 }}>{[a.doneByName, OB().stamp(a.doneAt)].filter(Boolean).join(' · ')}</span>
-                                : <button className="btn btn-quiet" onClick={() => setChecking(a)} style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600, padding: '4px 6px' }}>{[a.doneByName, OB().stamp(a.doneAt)].filter(Boolean).join(' · ')}</button>)
+                                : <button className="btn btn-quiet pd-read" onClick={() => setChecking(a)} style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600, padding: '4px 6px' }}>{[a.doneByName, OB().stamp(a.doneAt)].filter(Boolean).join(' · ')}</button>)
                             : a.test
                               ? obChip('Would Create · Test', 'warn')
                               : a.auto

@@ -222,7 +222,7 @@ function DirectoryEditor({ me, access }) {
         <select value={office} onChange={e => setOffice(e.target.value)} style={{ ...inp, width: 'auto', appearance: 'auto' }}>
           <option value="">All offices</option>{offices.map(d => <option key={d}>{d}</option>)}
         </select>
-        <label style={{ fontSize: 13, color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 6 }}>
+        <label className="pd-lab" style={{ fontSize: 13, color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 6 }}>
           <input type="checkbox" checked={showInactive} onChange={e => setShowInactive(e.target.checked)} /> Include people who have left
         </label>
         <button className="btn btn-ghost" onClick={() => setImporting(true)} style={{ marginLeft: 'auto' }}><Icon name="plus" /> Import a CSV</button>
@@ -239,10 +239,10 @@ function DirectoryEditor({ me, access }) {
       </div>
 
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10, fontSize: 12.5 }}>
-        <span style={{ color: 'var(--ink-3)', fontWeight: 700 }}>Columns:</span>
+        <span className="pd-lab" style={{ color: 'var(--ink-3)', fontWeight: 700 }}>Columns:</span>
         <button className="btn btn-quiet" onClick={resetOrder} style={{ fontSize: 12, padding: '3px 9px' }} title="Put the columns back in their standard order">Reset order</button>
         {DE_FIELDS.map(f => (
-          <label key={f.k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 'var(--r-pill)', border: '1px solid var(--line)', background: hidden[f.k] ? 'var(--surface)' : 'var(--accent-soft)', cursor: 'pointer' }}>
+          <label key={f.k} className="pd-lab" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 'var(--r-pill)', border: '1px solid var(--line)', background: hidden[f.k] ? 'var(--surface)' : 'var(--accent-soft)', cursor: 'pointer' }}>
             <input type="checkbox" checked={!hidden[f.k]} onChange={() => setHidden(h => ({ ...h, [f.k]: !h[f.k] }))} /> {f.label}
           </label>
         ))}

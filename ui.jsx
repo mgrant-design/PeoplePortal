@@ -132,7 +132,7 @@ Object.assign(window, { Icon, ICON, Avatar, PhotoAvatar, empPhoto, usePhoto, Pro
 /* The Test mark, the same switch on an applicant and on their directory profile. */
 function PdTestToggle({ on, onChange }) {
   return (
-    <span className="pd-test">
+    <span className="pd-test pd-lab">
       Test
       <button type="button" role="switch" aria-checked={!!on} aria-label="Test" className={'ats-sw' + (on ? ' on' : '')} onClick={() => onChange(!on)}><i /></button>
     </span>

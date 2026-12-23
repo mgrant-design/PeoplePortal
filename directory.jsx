@@ -2,7 +2,7 @@
 
 function Pill({ active, onClick, children }) {
   return (
-    <button onClick={onClick} style={{ border: '1px solid', borderColor: active ? 'var(--accent)' : 'var(--line)', background: active ? 'var(--accent-soft)' : 'var(--surface)',
+    <button className="pd-lab" onClick={onClick} style={{ border: '1px solid', borderColor: active ? 'var(--accent)' : 'var(--line)', background: active ? 'var(--accent-soft)' : 'var(--surface)',
       color: active ? 'var(--accent-strong)' : 'var(--ink-2)', borderRadius: 'var(--r-pill)', padding: '6px 13px', fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap' }}>{children}</button>
   );
 }
@@ -10,7 +10,7 @@ function Pill({ active, onClick, children }) {
 function ContactCard({ emp, onClose, canRecord, onRecord }) {
   const DRow = ({ k, v, href }) => {
     if (!v) return null;
-    const inner = <><span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{k}</span><span style={{ fontSize: 13.5, fontWeight: 600, textAlign: 'right', wordBreak: 'break-word' }}>{v}</span></>;
+    const inner = <><span className="pd-lab" style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{k}</span><span style={{ fontSize: 13.5, fontWeight: 600, textAlign: 'right', wordBreak: 'break-word' }}>{v}</span></>;
     return href
       ? <a href={href} style={{ display: 'flex', justifyContent: 'space-between', gap: 16, padding: '9px 0', borderBottom: '1px solid var(--line-soft)', textDecoration: 'none', color: 'var(--accent-strong)' }}>{inner}</a>
       : <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, padding: '9px 0', borderBottom: '1px solid var(--line-soft)' }}>{inner}</div>;

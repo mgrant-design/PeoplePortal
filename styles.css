@@ -328,13 +328,20 @@ button { font-family: inherit; cursor: pointer; }
    don't reliably inherit text-transform, which left them lowercase). */
 [data-font="bold"] :is(.app, .msg-pop), [data-font="bold"] :is(.app, .msg-pop) *:not(.pd-plain, .pd-plain *) { text-transform: uppercase; }
 
-/* Pages people must be able to read whatever font they picked (Applicants, Onboarding, the Directory):
-   everything is in one standard face, and only the titles keep the chosen one. A heading that is
-   someone's name (.pd-name) is information, so it is in the standard face too. */
-.pd-plain { --font-body: 'Atkinson Hyperlegible Next', system-ui, sans-serif; font-family: var(--font-body); font-size-adjust: none; text-transform: none; }
-.pd-plain .avatar { font-family: var(--font-body); }
-.pd-plain :is(h1, h2, h3, h4).pd-name.pd-name { width: auto; margin-inline: 0; padding-inline: 0; background: none; font-family: var(--font-body); font-weight: 700; letter-spacing: normal; font-size-adjust: none; }
-[data-font="bold"] .pd-plain :is(h1, h2, h3, h4, .ats-tabs button, .ats-ti b):not(.pd-name) { text-transform: uppercase; }
+/* Pages people must be able to read whatever font they picked (Applicants, Onboarding, the Directory).
+   The information (names, contact details, dates, statuses, what is typed in a box, the letter) is in
+   one standard face. Everything that only names it (titles, tabs, buttons, labels, column headings,
+   stage names) keeps the chosen fonts; .pd-lab marks a label the list below would miss. */
+.pd-plain { --font-read: 'Atkinson Hyperlegible Next', system-ui, sans-serif; font-family: var(--font-read); font-size-adjust: none; text-transform: none; }
+.pd-plain .avatar { font-family: var(--font-read); }
+.pd-plain :is(input, select:not(.dir-select), textarea) { font-family: var(--font-read) !important; font-size-adjust: none; }
+.pd-plain :is(h1, h2, h3, h4).pd-name.pd-name { width: auto; margin-inline: 0; padding-inline: 0; background: none; font-family: var(--font-read); font-weight: 700; letter-spacing: normal; font-size-adjust: none; }
+.pd-plain :is(.btn:not(.pd-read), .pd-lab, .dir-select, .ats-nb, .ats-sortb, .ats-sortm button, .ats-cols, .ats-nm, .ats-hired, .ats-fm label > span, .ats-gp > span, .ats-ck, .mx-h, .mx-strip strong, th, [style*="uppercase"], button[style*="--font-body"]), .pd-plain ::placeholder { font-family: var(--font-body); }
+[data-font="noir"] .pd-plain :is(.btn:not(.pd-read), .pd-lab, .dir-select, .ats-nb, .ats-sortb, .ats-sortm button, .ats-cols, .ats-nm, .ats-hired, .ats-fm label > span, .ats-gp > span, .ats-ck, .mx-h, .mx-strip strong, th, [style*="uppercase"], button[style*="--font-body"]), [data-font="noir"] .pd-plain ::placeholder { font-size-adjust: 0.6; }
+[data-font="noir"] .pd-plain .dir-select { font-size-adjust: 0.48; }
+[data-font="noir"] .pd-plain :is(.btn, .ats-nb, .ats-sortb) { line-height: 1.3; }
+[data-font="terminal"] .pd-plain ::placeholder { letter-spacing: -0.06em; font-size: 0.92em; }
+[data-font="bold"] .pd-plain :is(.btn:not(.pd-read), .pd-lab, .dir-select, .ats-nb, .ats-sortb, .ats-sortm button, .ats-cols, .ats-nm, .ats-hired, .ats-fm label > span, .ats-gp > span, .ats-ck, .mx-h, .mx-strip strong, th, [style*="uppercase"], button[style*="--font-body"]), [data-font="bold"] .pd-plain :is(h1, h2, h3, h4, .ats-tabs button, .ats-ti b):not(.pd-name), [data-font="bold"] .pd-plain ::placeholder { text-transform: uppercase; }
 /* Sekuya is an all-caps display face — a hair of tracking opens the caps. */
 [data-font="bold"] :is(h1, h2, h3, h4, .brand) { letter-spacing: 0.012em; }
 
@@ -1051,7 +1058,7 @@ div:has(> .sched-aside.nar){flex-wrap:wrap}
 .ats-nb{width:88px;box-sizing:border-box;font:inherit;font-size:13px;font-weight:700;line-height:1.3;padding:6px 0;border-radius:var(--r-pill);border:1.5px solid var(--accent);background:var(--accent);color:var(--on-accent);box-shadow:var(--shadow-sm);cursor:pointer;text-align:center}
 .ats-sn{grid-column:1;grid-row:1;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:15px;font-weight:600}
 .later .ats-sn{color:var(--ink-3);font-weight:500}
-.ats-chip{font-family:var(--font-body);font-size:12px;font-weight:700;line-height:1.3;padding:3px 10px;border-radius:var(--r-pill);background:var(--surface-2);color:var(--ink-2);box-shadow:inset 0 0 0 1px var(--line)}
+.ats-chip{font-family:var(--font-read);font-size:12px;font-weight:700;line-height:1.3;padding:3px 10px;border-radius:var(--r-pill);background:var(--surface-2);color:var(--ink-2);box-shadow:inset 0 0 0 1px var(--line)}
 .ats-chip.ok{background:var(--ok-soft);color:var(--ok);box-shadow:none}
 [data-theme=dark] .ats-chip.ok{color:oklch(.82 .12 155)}
 .ats-chip.warn{background:var(--warn-soft);color:var(--warn);box-shadow:none}
@@ -1143,7 +1150,7 @@ div:has(> .sched-aside.nar){flex-wrap:wrap}
 .ats-tabs button::after{content:attr(data-t);height:0;overflow:hidden;visibility:hidden;font-size:calc(28px*var(--dk,1));font-weight:var(--dw,700)}
 .ats-pg.mx{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);row-gap:12px}.mx .ats-hd .ats-fld{width:auto}
 .mx-strip{display:grid;grid-template-columns:repeat(6,1fr);padding:7px 0 8px;text-align:center;line-height:1.25}
-.mx-strip>div{display:grid;justify-items:center}.mx-strip b{font-size:22px;font-weight:700;line-height:25.3px}.mx-strip b small{margin-left:7px;font:400 12.5px var(--font-body, inherit);color:var(--ink-2)}.mx-strip strong{font-size:13px;font-weight:600}.mx-strip>div>span{font-size:12.5px;color:var(--ink-2)}
+.mx-strip>div{display:grid;justify-items:center}.mx-strip b{font-size:22px;font-weight:700;line-height:25.3px}.mx-strip b small{margin-left:7px;font:400 12.5px var(--font-read);color:var(--ink-2)}.mx-strip strong{font-size:13px;font-weight:600}.mx-strip>div>span{font-size:12.5px;color:var(--ink-2)}
 .mx-strip i{position:relative;width:100%;height:14px;display:grid;place-items:center}.mx-strip i::before{content:"";position:absolute;left:0;right:0;top:6px;height:2px;background:var(--accent)}
 .mx-strip .first i::before{left:50%}.mx-strip .last i::before{right:50%}.mx-strip .ats-dot{width:10px;height:10px;background:var(--accent);border-color:var(--accent)}
 .mx-cols{min-height:0;display:grid;grid-template-columns:1.3fr 1.25fr 1.1fr;gap:12px}
@@ -1157,7 +1164,7 @@ div:has(> .sched-aside.nar){flex-wrap:wrap}
 .mx-open>*>:nth-child(2){text-align:left}.mx-r.two{line-height:16px;padding:1px 0}.mx-r.two b,.mx-r.two i{display:block;font-style:normal}.mx-r.two i{font-size:12px;color:var(--ink-2)}
 .mx-r button{padding:0;border:0;background:none;font:inherit;font-weight:600;color:var(--accent-text);text-align:left;cursor:pointer}.mx-r button:hover{text-decoration:underline}
 .ats-pop.small{width:540px}.ats-pop.mid{width:620px}.ats-pop.wide{width:820px}.ats-pop{max-width:100%}
-.ats-ph{padding:14px 20px}.ats-ph .ats-ti{flex:1;min-width:0}.ats-ti b{display:block;font-size:20px;font-weight:700;line-height:26px}.ats-ti i{display:block;font:400 14px/20px var(--font-body);color:var(--ink-2)}
+.ats-ph{padding:14px 20px}.ats-ph .ats-ti{flex:1;min-width:0}.ats-ti b{display:block;font-size:20px;font-weight:700;line-height:26px}.ats-ti i{display:block;font:400 14px/20px var(--font-read);color:var(--ink-2)}
 .ats-pb,.ats-pop:has(.ats-scr) .ats-pb{padding:16px 20px}
 .ats-fm{gap:14px 16px}.ats-fm.c3{grid-template-columns:repeat(3,minmax(0,1fr))}.ats-fm .s2{grid-column:span 2}
 .ats-fm label>span,.ats-gp>span{display:block;margin-bottom:5px;font-size:13.5px;line-height:18px;font-weight:600;color:var(--ink)}
