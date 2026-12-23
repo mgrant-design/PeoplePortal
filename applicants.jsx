@@ -584,6 +584,12 @@ function OfferLetterPage({ a, o, me, onWords }) {
     </article>
   );
 }
+/* the offer itself, above a letter that can no longer be changed */
+function OfferFacts({ o, manager }) {
+  const time = /^\d{2}:\d{2}$/.test(o.arrival || '') ? new Date('2027-01-04T' + o.arrival).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : o.arrival;
+  const rows = [['Job Title', o.role], ['Employment Type', o.employmentType], ['Manager', manager ? atsPersonName(manager) : ''], ['Start Date', o.startDate ? atsFmt(o.startDate) : ''], ['Arrival Time', time], [o.payType === 'Salary' ? 'Salary' : 'Hourly Rate', o.pay ? (/^\d/.test(String(o.pay).trim()) ? '$' : '') + o.pay : o.payOnFile ? 'On File' : '']];
+  return <dl className="ats-facts">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '—'}</dd></div>)}</dl>;
+}
 function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, onSendBack, onSign, onDecline, onRevise, onClose }) {
   const saved = a.offer || draftOffer(a);
   const stored = saved;
@@ -595,8 +601,7 @@ function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, o
   const [err, setErr] = useState('');
   const [blank, setBlank] = useState(false);   // every word was deleted
   const at = atsAt(a);
-  const whole = stored.role && stored.employmentType && stored.startDate && (stored.pay || stored.payOnFile);
-  const [reading, setReading] = useState(at === 'approve' && !!whole);   // the approver starts on the letter itself
+  const [reading, setReading] = useState(false);   // the offer itself comes first, then the letter written from it
   const editable = (at === 'offer' || at === 'approve') && o.status !== 'declined' && (isApprover || !['sent', 'signed'].includes(stored.status));
   // the offer can't go out without pay: an amount typed here, or one on file that this person may not see
   const noPay = !o || !(o.pay || o.payOnFile);
@@ -621,7 +626,7 @@ function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, o
   const close = () => { if (editable && JSON.stringify(o) !== JSON.stringify(stored)) onSave(o); onClose(); };
   const approver = offerApprover();
   let footer = null;
-  if (editable && !reading) footer = <><span className="ats-say bad" role="alert">{err}</span><AtsBtn main onClick={go(() => setReading(true))}>Review</AtsBtn></>;
+  if (editable && !reading) footer = <><span className="ats-say bad" role="alert">{err}</span>{at === 'approve' && isApprover && <AtsBtn onClick={() => onSendBack(o)}>Send Back</AtsBtn>}<AtsBtn main onClick={go(() => setReading(true))}>Review</AtsBtn></>;
   else if (editable) footer = <>
     <AtsBtn onClick={() => { setBlank(false); setErr(''); setReading(false); }}>Edit</AtsBtn>
     {at === 'approve' && isApprover && <AtsBtn onClick={() => onSendBack(o)}>Send Back</AtsBtn>}
@@ -639,7 +644,7 @@ function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, o
   </>;
   else if (o.status === 'declined' && isApprover) footer = <AtsBtn main onClick={onRevise}>Revise</AtsBtn>;
   return (
-    <AtsPop title="Offer Letter" a={a} size={editable && !reading ? 'wide' : 'wide paper'} onClose={close} footer={footer}>
+    <AtsPop title={editable && !reading ? 'Offer' : 'Offer Letter'} a={a} size={editable && !reading ? 'wide' : 'wide paper'} onClose={close} footer={footer}>
       {editable && !reading ? (
         <div className="ats-fm c3 ats-offer">
           <h3 className="w"><span>Position</span></h3>
@@ -650,10 +655,10 @@ function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, o
           <AtsField label="Arrival Time"><input className="ats-fld" value={o.arrival || ''} onChange={e => set('arrival', e.target.value)} /></AtsField>
           <h3 className="w"><span>Pay</span></h3>
           <AtsField label="Pay Type"><select className="ats-fld" value={o.payType || 'Hourly'} onChange={e => set('payType', e.target.value)}><option>Hourly</option><option>Salary</option></select></AtsField>
-          <AtsField label="Pay"><input className="ats-fld" value={o.pay || ''} onChange={e => set('pay', e.target.value)} placeholder={!o.pay && o.payOnFile ? 'On file' : ''} /></AtsField>
+          <AtsField label={o.payType === 'Salary' ? 'Salary' : 'Hourly Rate'}><input className="ats-fld" value={o.pay || ''} onChange={e => set('pay', e.target.value)} placeholder={!o.pay && o.payOnFile ? 'On file' : ''} /></AtsField>
         </div>
       ) : (
-        !declining && <OfferLetterPage a={a} o={o} me={me} onWords={editable && !o.letterHeld ? (typed) => { setBlank(!typed.trim()); set('letter', letterWords(a, o, typed)); } : null} />
+        !declining && <>{!editable && <OfferFacts o={o} manager={managerEmail} />}<OfferLetterPage a={a} o={o} me={me} onWords={editable && !o.letterHeld ? (typed) => { setBlank(!typed.trim()); set('letter', letterWords(a, o, typed)); } : null} /></>
       )}
       {declining && <div className="ats-fm">
         <AtsField label="Reason" wide><select className="ats-fld" value={dReason} onChange={e => setDReason(e.target.value)}><option value="">—</option>{OFFER_DECLINE_REASONS.map(r => <option key={r} value={r}>{r}</option>)}</select></AtsField>
