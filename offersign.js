@@ -33,7 +33,7 @@
     return { clear() { ctx.clearRect(0, 0, canvas.width, canvas.height); inked = false; }, image() { return inked ? canvas.toDataURL('image/png') : undefined; } };
   }
 
-  const head = (title) => '<header><div class="of-mark"><b>P</b>PURE DENTAL</div><h1>' + esc(title) + '</h1></header>';
+  const head = (title) => '<header><div class="of-mark"><b><svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 2.2c-2.2 0-3.7 1.7-3.7 4 0 1.4.4 2.6.6 4 .3 1.9.2 4 .9 6.2.3 1 .8 1.9 1.6 1.9 1 0 1.1-1.2 1.3-2.4.2-1.1.4-2.3 1.3-2.3s1.1 1.2 1.3 2.3c.2 1.2.3 2.4 1.3 2.4.8 0 1.3-.9 1.6-1.9.7-2.2.6-4.3.9-6.2.2-1.4.6-2.6.6-4 0-2.3-1.5-4-3.7-4-1 0-1.8.4-2 .4s-1-.4-2-.4Z"/></svg></b>PURE DENTAL</div><h1>' + esc(title) + '</h1></header>';
   const done = (title, text) => { card.innerHTML = head(title) + '<div class="of-done">' + esc(text) + '</div>'; };
 
   function offer({ offer: o, declineReasons }) {

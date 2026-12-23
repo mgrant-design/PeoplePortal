@@ -7,6 +7,7 @@
      start: '2027-01-05'; arrival: '8:00 AM' or '' when nobody has set one
    → { subject, html, text } */
 
+const { mailLogo } = require('./mail-logo');
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const nb = (s) => esc(s).replace(/ /g, '&nbsp;');
@@ -73,7 +74,7 @@ function build(h, { base = 'https://peopleportal.puredental.com' } = {}) {
 
 <tr><td align="center" bgcolor="#2775aa" style="text-align:center;background-color:#2775aa;background-image:repeating-linear-gradient(135deg,transparent 0,transparent 18px,rgba(255,255,255,.07) 18px,rgba(255,255,255,.07) 36px),linear-gradient(150deg,#2f80b6,#1d6191);padding:22px 28px 24px;font-family:${FONT};color:#ffffff">
 <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;border-collapse:collapse"><tr>
-<td style="vertical-align:middle;padding-right:9px"><div style="width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.2);font-size:15px;line-height:30px;font-weight:700;text-align:center;color:#ffffff">P</div></td>
+<td style="vertical-align:middle;padding-right:9px">${mailLogo(base)}</td>
 <td style="vertical-align:middle;font-size:13px;line-height:16px;font-weight:600;letter-spacing:0.08em;color:#e1eef8">PURE DENTAL</td>
 </tr></table>
 <div style="font-size:31px;line-height:37px;font-weight:650;letter-spacing:-0.022em;margin-top:14px;color:#ffffff">Welcome to the team, ${esc(h.first)}.</div>
@@ -143,7 +144,7 @@ function signin(h, { base = 'https://peopleportal.puredental.com' } = {}) {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff;border-radius:20px;border-collapse:separate;overflow:hidden;box-shadow:0 2px 6px rgba(30,50,80,.06),0 14px 36px rgba(30,50,80,.10)">
 <tr><td align="center" bgcolor="#2775aa" style="text-align:center;background-color:#2775aa;background-image:repeating-linear-gradient(135deg,transparent 0,transparent 18px,rgba(255,255,255,.07) 18px,rgba(255,255,255,.07) 36px),linear-gradient(150deg,#2f80b6,#1d6191);padding:22px 28px 24px;font-family:${FONT};color:#ffffff">
 <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;border-collapse:collapse"><tr>
-<td style="vertical-align:middle;padding-right:9px"><div style="width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.2);font-size:15px;line-height:30px;font-weight:700;text-align:center;color:#ffffff">P</div></td>
+<td style="vertical-align:middle;padding-right:9px">${mailLogo(base)}</td>
 <td style="vertical-align:middle;font-size:13px;line-height:16px;font-weight:600;letter-spacing:0.08em;color:#e1eef8">PURE DENTAL</td>
 </tr></table>
 <div style="font-size:31px;line-height:37px;font-weight:650;letter-spacing:-0.022em;margin-top:14px;color:#ffffff">Your sign-in is ready, ${esc(h.first)}.</div>
