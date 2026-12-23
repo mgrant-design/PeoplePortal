@@ -1,0 +1,21 @@
+name: Daily Systems Read
+# Google, Denticon and Paychex, for the Systems card. Denticon's own data loads around 05:20 UTC.
+on:
+  schedule:
+    - cron: '20 9 * * *'
+  workflow_dispatch:
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call systems until every system is read
+        run: |
+          for i in $(seq 1 8); do
+            code=$(curl -s -o answer.json -w "%{http_code}" -X POST "https://nice-mud-064dd7610.7.azurestaticapps.net/api/systems" \
+              -H "X-Retention-Secret: ${{ secrets.RETENTION_JOB_SECRET }}")
+            echo "Answered HTTP $code"
+            head -c 300 answer.json; echo
+            if [ "$code" -lt 400 ] && ! grep -q '"again":true' answer.json; then exit 0; fi
+            sleep 90
+          done
+          [ "$code" -lt 400 ]

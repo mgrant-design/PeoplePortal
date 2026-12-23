@@ -184,6 +184,22 @@ function EventCard({ ev, onEdit, onRemove }) {
 }
 
 const STATUS_TONE = { Active: ['badge-ok', 'check'], Terminated: ['badge-todo', 'x'], Suspended: ['badge-warn', 'lock'], Pending: ['badge-prog', 'clock'] };
+/* '2026-12-22' → 'Dec 22, 2026' */
+const sysDay = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+/* what each system says about a person, for the Systems and Credentials cards. [label, value] */
+function systemRows(emp) {
+  const s = emp.systems || {}, g = s.google, d = s.denticon, p = s.paychex;
+  const both = (id, state) => [id, state].filter(Boolean).join(' · ');
+  return [
+    ['Google Account', g && g.status],
+    ['Google Last Used', g && (g.last ? sysDay(g.last) : 'Never')],
+    ['Denticon ID', d ? both(d.id, d.active ? 'Active' : 'Inactive') : emp.denticonId],
+    ['Denticon Last Used', d && (d.last ? sysDay(d.last) : 'Never')],
+    ['Paychex ID', p ? both(p.id, p.status) : emp.paychexId],
+    ['Windows Login', emp.windowsLogin],
+  ].filter(r => r[1]);
+}
+
 function Row({ k, v }) {
   if (!v) return null;
   return <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, padding: '9px 0', borderBottom: '1px solid var(--line-soft)' }}><span style={{ fontSize: 13, color: 'var(--ink-3)' }}>{k}</span><span style={{ fontSize: 13.5, fontWeight: 600, textAlign: 'right' }}>{v}</span></div>;
@@ -290,7 +306,7 @@ function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack, backLab
   useEffect(() => { setEvents([]); setPay(null); if (mayRead) loadRelations(); }, [rawEmp.id]);
   const saveEvent = async (event, id) => {
     const r = await pdApi('/api/relations', { method: 'POST', body: { action: id ? 'change' : 'log', empId: emp.id, ...(id ? { id } : {}), event } });
-    if (r.employee) { const next = deriveEmp(r.employee); applyEmpToRoster(next); setEmp(next); }
+    if (r.employee) { const next = deriveEmp({ ...emp, ...r.employee }); applyEmpToRoster(next); setEmp(next); }
     setLogging(null); loadRelations();
   };
   const removeEvent = (ev) => pdApi('/api/relations', { method: 'POST', body: { action: 'remove', empId: emp.id, id: ev.id } }).then(loadRelations).catch(e => { setRelErr(e.message || 'Could not remove it'); });
@@ -370,10 +386,7 @@ function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack, backLab
               <Row k="NPI" v={emp.npi} />
               <Row k="DEA" v={emp.dea} />
             </>}
-            <Row k="Account status" v={emp.accountStatus} />
-            <Row k="Denticon ID" v={emp.denticonId} />
-            <Row k="Windows login" v={emp.windowsLogin} />
-            <Row k="Paychex ID" v={emp.paychexId} />
+            {systemRows(emp).map(([k, v]) => <Row key={k} k={k} v={v} />)}
           </div>
         </div>
       )}
@@ -452,4 +465,4 @@ function EmployeeRecord({ emp: rawEmp, access, me, canRelations, onBack, backLab
   );
 }
 
-Object.assign(window, { EmployeeRecord });
+Object.assign(window, { systemRows, EmployeeRecord });

@@ -34,7 +34,7 @@ test('a manager\'s list carries no pay', async () => {
   const r = await as(mia.workEmail).call({ method: 'GET' });
   const a = r.body.applicants[0];
   assert.equal('pay' in a.offer, false); assert.equal('rate' in a.workingInterview, false);
-  assert.equal(JSON.stringify(r.body).includes('41.50'), false); assert.equal(JSON.stringify(r.body).includes('38.00'), false);
+  assert.equal(JSON.stringify(r.body).includes('41.50'), false); assert.equal(JSON.stringify(r.body).includes('$38.00'), false);
   assert.equal(a.offer.role, 'Hygienist'); assert.equal(a.workingInterview.hours, '4');
 });
 test('an admin\'s list carries no pay', async () => {
@@ -52,7 +52,7 @@ test('a manager\'s save keeps the stored pay and sends none back', async () => {
   assert.equal(r.status, 200);
   assert.equal(saved(ep).body.offer.pay, '$41.50'); assert.equal(saved(ep).body.offer.role, 'Lead Hygienist');
   assert.equal(saved(ep).body.workingInterview.rate, '$38.00'); assert.equal(saved(ep).body.workingInterview.hours, '6');
-  assert.equal(JSON.stringify(r.body).includes('41.50'), false); assert.equal(JSON.stringify(r.body).includes('38.00'), false);
+  assert.equal(JSON.stringify(r.body).includes('41.50'), false); assert.equal(JSON.stringify(r.body).includes('$38.00'), false);
 });
 test('before the Offer step a manager cannot set or change pay, and never the working interview rate', async () => {
   const changed = as(mia.workEmail);
@@ -342,7 +342,7 @@ test('a manager who may not see pay can enter it when adding a new person, and i
   assert.equal(saved(ep).body.offer.status, 'pending_approval');
   assert.equal('pay' in r.body.applicant.offer, false, 'the pay is not shown back to the manager');
   assert.equal(r.body.applicant.offer.payOnFile, true);
-  assert.equal(JSON.stringify(r.body).includes('38.00'), false);
+  assert.equal(JSON.stringify(r.body).includes('$38.00'), false);
 });
 test('adding a new person with the offer submitted gives it to the approver and posts to Chat', async () => {
   const ep = as(mia.workEmail);

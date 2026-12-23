@@ -9,8 +9,9 @@
      https://www.googleapis.com/auth/admin.directory.group.member
      https://www.googleapis.com/auth/apps.licensing
 
-   Only the onboarding run calls this, and only on the live site: in Test mode nothing is
-   created (api/_shared/onboarding.js). */
+   Only the onboarding run makes accounts, and only on the live site: in Test mode nothing is
+   created (api/_shared/onboarding.js). The daily read of the Systems card (_shared/systems.js)
+   lists them. */
 
 const crypto = require('crypto');
 
@@ -74,4 +75,21 @@ async function createAccount(plan) {
   return { outcome: 'created', password, problems };
 }
 
-module.exports = { configured, createAccount, SKU };
+/* every account → [{ emails: [main address, aliases], status: 'Active' | 'Suspended' | 'Archived',
+   last: the day of the last sign-in, or '' for never }] */
+async function listAccounts() {
+  const out = [], day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
+  let page = '';
+  do {
+    const r = await auth().request({ url: DIRECTORY + 'users', method: 'GET', params: { customer: 'my_customer', maxResults: 500, fields: 'nextPageToken,users(primaryEmail,aliases,suspended,archived,lastLoginTime)', ...(page ? { pageToken: page } : {}) } })
+      .catch(e => { throw new Error(why(e)); });
+    (r.data.users || []).forEach(u => {
+      const at = Date.parse(u.lastLoginTime || '');
+      out.push({ emails: [u.primaryEmail, ...(u.aliases || [])], status: u.archived ? 'Archived' : u.suspended ? 'Suspended' : 'Active', last: at > 0 ? day.format(new Date(at)) : '' });
+    });
+    page = r.data.nextPageToken || '';
+  } while (page);
+  return out;
+}
+
+module.exports = { configured, createAccount, listAccounts, SKU };

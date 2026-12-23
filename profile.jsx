@@ -121,8 +121,7 @@ function Profile({ emp, access, onNav }) {
             {emp.provider && <Field2 k="Provider type" v={emp.providerType} />}
             {emp.provider && <Field2 k="NPI" v={emp.npi} />}
             {emp.provider && <Field2 k="License" v={emp.license} />}
-            <Field2 k="Denticon ID" v={emp.denticonId} />
-            <Field2 k="Account status" v={emp.accountStatus} />
+            {systemRows(emp).map(([k, v]) => <Field2 key={k} k={k} v={v} />)}
           </div>
         </div>
       </div>

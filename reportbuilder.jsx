@@ -13,7 +13,7 @@ const RB_FIELDS = [
   { id: 'level', label: 'Access level' },
   { id: 'tenure', label: 'Tenure' },
   { id: 'hireYear', label: 'Hire year' },
-  { id: 'accountStatus', label: 'Account status' },
+  { id: 'accountStatus', label: 'Google account' },
 ];
 const RB_LABEL = Object.fromEntries(RB_FIELDS.map(f => [f.id, f.label]));
 function rbVal(e, f) {
@@ -23,7 +23,7 @@ function rbVal(e, f) {
   if (f === 'level') return (typeof deriveAccess === 'function') ? deriveAccess(e).label : '—';
   if (f === 'hireYear') return (e.startDate || '').match(/\d{4}/) ? (e.startDate.match(/\d{4}/)[0]) : '—';
   if (f === 'tenure') return tenureBucket(e);
-  if (f === 'accountStatus') return e.accountStatus || 'Complete';
+  if (f === 'accountStatus') return (e.systems && e.systems.google && e.systems.google.status) || 'None';
   return e[f] || '—';
 }
 function tenureBucket(e) {

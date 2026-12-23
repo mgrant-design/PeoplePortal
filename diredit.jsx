@@ -97,6 +97,9 @@ function DirectoryEditor({ me, access }) {
     ['dept', 'No department', e => !e.department],
     ['title', 'No job title', e => !e.jobTitle],
     ['noterm', 'Terminated with no term date', e => e.status === 'Terminated' && !e.termDate],
+    ...[['google', 'No Google account'], ['denticon', 'Not matched in Denticon'], ['paychex', 'Not matched in Paychex']]
+      .filter(([k]) => ((window.HRDATA || {}).systemsRead || []).includes(k))
+      .map(([k, label]) => [k, label, e => e.status !== 'Terminated' && !(e.systems && e.systems[k])]),
     ['offlist', 'Department or title not on the lists', e => !onList('department', e.department) || !onList('jobTitle', e.jobTitle)],
   ];
   const needFn = (NEEDS.find(n => n[0] === need) || [])[2];

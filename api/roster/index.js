@@ -4,6 +4,7 @@ const { cosmos, collPath } = require('../_shared/cosmos');
 const { domainAllowed, deriveAccessCore, reportingTree: reportingTreeOf, offboardingInTree, seesAllOn, monthDay, skillCatalog, timeoffTypeList } = require('../_shared/access-rules');
 const { broadcast } = require('../_shared/push');
 const blobs = require('../_shared/blobs');
+const systems = require('../_shared/systems');
 
 /* ---- roster writes (POST) ----
    The roster in Cosmos is the source of truth: nothing external regenerates it, so a
@@ -288,11 +289,13 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
       return send(400, { error: 'unknown action — expected create, update or skills' });
     }
 
+    /* what Google, Denticon and Paychex say about each person; the roster still opens without it */
+    const read = await systems.load().catch(e => { context.log.warn('systems', e.message); return {}; });
     let visible = scopedEmployees(me, access, allEmployees);
     if (!caps.viewAll && access.seeAll && !seesAllOn(c.access, 'emprecord')) {
       const tree = new Set([me.id, ...reportingTree(me, access, allEmployees).map(e => e.id)]);
-      visible = visible.map(e => tree.has(e.id) ? e : withoutPersonal(e));
-    }
+      visible = visible.map(e => tree.has(e.id) ? systems.onto(e, read) : withoutPersonal(e));
+    } else visible = visible.map(e => systems.onto(e, read));
 
     /* The Directory is company-wide for every access level. Anyone who is not already
        receiving the full roster gets this alongside it: every active employee, work
@@ -301,7 +304,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
     /* other people's permission grants and the offboarding records stay with those who need them */
     const myEmail = identity.email;
     const body = {
-      employees: visible.map(shown), ...ref,
+      employees: visible.map(shown), ...ref, systemsRead: Object.keys(read.checked || {}),
       users: access.viewAll ? ref.users : ref.users.filter(u => (u.email || '').toLowerCase() === myEmail),
       offboarding: !caps.offboardView ? [] : seesAllOn(c.access, 'offboarding') ? ref.offboarding : offboardingInTree(ref.offboarding, me, allEmployees),
     };

@@ -10,6 +10,7 @@
    reads, so the first request on that day changes the record before anyone's access is worked out. */
 
 const db = require('./cosmos');
+const systems = require('./systems');
 
 const NOTICES = db.collPath('notices'), APP = db.collPath('appState'), ROSTER = db.collPath('roster');
 const WAITING = 'scheduled-transfers';
@@ -109,9 +110,12 @@ function amount(v) {
   return n > 0 && n < 1e7 ? String(n) : null;
 }
 const payWords = (p) => (p && p.amount ? '$' + Number(p.amount).toLocaleString('en-US', { minimumFractionDigits: p.type === 'Salary' && Number.isInteger(Number(p.amount)) ? 0 : 2, maximumFractionDigits: 2 }) + (p.type === 'Salary' ? ' per year' : ' per hour') : '');
-/* what a person is paid: the pay on their record, or the pay in the offer they signed */
+/* what a person is paid: the newer of Paychex and the last pay change made here, or the pay in
+   the offer they signed */
 async function payOf(emp, docs) {
   const kept = docs.find(d => d.kind === 'pay');
+  const paychex = await systems.payOf(emp.id).catch(e => { console.warn('paychex pay', e.message); return null; });
+  if (paychex && !(kept && kept.since >= paychex.since)) return paychex;
   if (kept) return { amount: kept.amount, type: kept.type, since: kept.since };
   if (!emp.hiredFromApplicantId) return null;
   const rec = (await db.queryAll(db.collPath('applicants'), [['id', '=', emp.hiredFromApplicantId]]))[0], o = (rec && rec.offer) || {};
