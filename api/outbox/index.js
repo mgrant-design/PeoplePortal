@@ -27,12 +27,12 @@ const { handler, resolveCaller, HttpError, requireApp } = require('../_shared/ca
 const db = require('../_shared/cosmos');
 const outbound = require('../_shared/outbound');
 const onboarding = require('../_shared/onboarding');
+const { shape } = require('../_shared/messages');
 const optin = require('../_shared/textoptin');
 const rules = require('../_shared/access-rules');
 const texts = require('../_shared/texts');
 
 const SHOWN = 300;
-const LONG = 4000;
 const APP = db.collPath('appState');
 const NUMBERS_DOC = 'callback-numbers';     // appState document: the number each person is rung on for a call back
 const lower = (v) => String(v || '').trim().toLowerCase();
@@ -46,50 +46,6 @@ async function activePeople(employees) {
   return (employees || []).filter(e => rules.isActive(e) && e.workEmail)
     .map(e => ({ email: e.workEmail.toLowerCase(), name: nameOf(e), signedUp: !!agreed({ email: e.workEmail, to: texts.mobileOf(e) }) }))
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.email.localeCompare(b.email));
-}
-
-/* Who a saved message was for: the names to show, and the staff it belongs to in the picker. */
-function forWhom(entry, employees) {
-  const byEmail = {}, byPhone = {}, byName = {};
-  (employees || []).forEach(e => {
-    [e.workEmail, e.personalEmail].forEach(a => { if (lower(a)) byEmail[lower(a)] = e; });
-    const p = outbound.normPhone(texts.mobileOf(e)); if (p) byPhone[p] = e;
-    if (nameOf(e)) byName[lower(nameOf(e))] = e;
-  });
-  const names = [], keys = [];
-  /* a message saved before each one named its people: read them from who it was addressed to */
-  let people = entry.people, space = entry.space || '';
-  if (!people) {
-    people = [];
-    (entry.intended || []).forEach(t => {
-      const sp = /^(.+) space\b/.exec(t), m = /^(.*?) \((.+)\)$/.exec(t);
-      if (entry.channel === 'chat') { if (sp) space = sp[1]; return; }
-      if (/^cc /.test(t)) return;
-      const addr = m ? m[2] : t;
-      people.push({ name: m ? m[1] : '', email: /@/.test(addr) ? lower(addr) : '', phone: /@/.test(addr) ? '' : outbound.normPhone(addr) || '' });
-    });
-  }
-  people.forEach(p => {
-    const e = byEmail[lower(p.email)] || byPhone[p.phone] || byName[lower(p.name)];
-    names.push(p.name || (e ? nameOf(e) : '') || p.email || p.phone || '');
-    if (e && e.workEmail) keys.push(lower(e.workEmail));
-  });
-  const shown = names.filter(Boolean);
-  return { who: shown.length > 1 ? `${shown.length} people` : shown[0] || space || (entry.intended || [])[0] || '', space, keys: [...new Set(keys)] };
-}
-
-function shape(entry, employees, { full } = {}) {
-  const { who, keys, space } = forWhom(entry, employees);
-  const body = String(entry.body || '');
-  const long = !full && body.length > LONG;
-  return {
-    id: entry.id, at: entry.at, channel: entry.channel, live: entry.mode === 'live', who, keys,
-    names: (entry.people || []).map(p => p.name).filter(Boolean), to: (entry.intended || []),
-    space, subject: entry.subject || '', outcome: entry.outcome || '', reason: entry.reason || '', sentTo: entry.sentTo || [],
-    body: long ? '' : body, long,
-    direction: entry.direction || '', number: entry.number || '', how: entry.how || '', seconds: entry.seconds || 0,
-    turns: entry.turns || null, info: entry.info || null, replies: (entry.replies || []).map(r => ({ at: r.at, text: r.text })),
-  };
 }
 
 async function numbers() {
@@ -112,6 +68,7 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
       if (!entry) throw new HttpError(404, 'Message not found');
       return { status: 200, body: { entry: shape(entry, c.employees, { full: true }) } };
     }
+    await outbound.collectReplies();
     let listed = await outbound.listOutbox();
     /* a connected call's words, once the recording is text; a failure here must not stop the page */
     const waiting = listed.filter(e => e.info && e.info.recording).slice(0, 3);

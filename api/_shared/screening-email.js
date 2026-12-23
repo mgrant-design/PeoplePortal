@@ -27,17 +27,29 @@ const toHtml = (message) => String(message).split(/\n{2,}/).map(p => '<p>' + esc
 async function send({ rec, told, sender, subject, message }) {
   if (!rec.email) return { sent: false, reason: 'no email on file' };
   const d = draft(rec, sender);
-  const result = await outbound.sendEmail({ to: rec.email, toName: rec.name, test: !!told.screening, why: 'Screening email',
+  // the answer comes to the portal's mailbox, and so to the Outbox; to the sender only while the portal cannot read it
+  const reads = await outbound.canReadReplies();
+  const result = await outbound.sendEmail({ to: rec.email, toName: rec.name, applicantId: rec.id, test: !!told.screening, why: 'Screening email',
     subject: String(subject || '').trim() || d.subject, html: toHtml(String(message || '').trim() || d.message),
-    fromName: sender.name, replyTo: sender.email });
+    fromName: sender.name, replyTo: reads ? undefined : sender.email });
   if (result.sent) {
     const at = Date.now();
     told.screening = told.screening || at;
-    rec.screening = { ...(rec.screening || {}), emailedAt: at, by: sender.name, byEmail: sender.email, test: !!result.redirected };
+    const { reply: _earlier, threadId: _thread, ...had } = rec.screening || {};
+    rec.screening = { ...had, ...(result.threadId ? { threadId: result.threadId } : {}), emailedAt: at, by: sender.name, byEmail: sender.email, test: !!result.redirected };
     rec.at = 'note';
     rec.stage = 'screening';
   }
   return result;
 }
 
-module.exports = { isRemote, sendMode, draft, send };
+/* marks applicants whose answer has reached the Outbox → those that changed */
+async function answered(docs) {
+  const waiting = docs.filter(d => d.screening && d.screening.threadId && !d.screening.reply);
+  if (!waiting.length) return [];
+  await outbound.collectReplies();
+  const got = (await outbound.listOutbox()).filter(e => e.direction === 'inbound' && e.threadId).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  return waiting.map(d => { const e = got.find(x => x.threadId === d.screening.threadId); return e && { ...d, screening: { ...d.screening, reply: { at: Date.parse(e.at), id: e.id } } }; }).filter(Boolean);
+}
+
+module.exports = { isRemote, sendMode, draft, send, answered };

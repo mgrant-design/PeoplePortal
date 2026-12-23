@@ -406,7 +406,7 @@ function atsWaiting(a) {
   if (atsIsRejected(a)) return ['Rejected', a.rejectedAt ? atsStamp(a.rejectedAt) : ''];
   if (at === 'review') return ['Résumé', by];
   if (at === 'call') return [atsRemote(a) ? 'Email' : 'Call', by];
-  if (at === 'note') return ['Note', by];
+  if (at === 'note') { const s = a.screening || {}; return !atsRemote(a) || !s.emailedAt || s.note ? ['Note', by] : ['Reply', s.reply ? by : a.name]; }
   if (/_s$/.test(at)) return ['Schedule', by];
   if (m) { const n = atsInterviewers(a, m[1]).length; return ['Feedback', n ? n + (n === 1 ? ' interviewer' : ' interviewers') : by]; }
   if (at === 'wi_h') return ['Hours', by];
@@ -712,11 +712,12 @@ function atsRows(a) {
     () => ({ chip: ['Reviewed', 'ok'], text: [by, atsFmt(a.applied)].filter(Boolean).join(' · '), pop: 'resume' }));
   const reached = remote ? s.emailedAt : s.placedAt;
   const called = [s.by || by, reached ? atsStamp(reached) : ''].filter(Boolean).join(' · ');
+  const reply = s.reply ? 'Replied ' + atsStamp(s.reply.at) : '';
   add(remote ? 'Screening Email' : 'Screening Call', ['call', 'note'],
     () => at === 'call'
       ? { text: [by, remote ? a.email : a.phone].filter(Boolean).join(' · '), button: [remote ? 'Email' : 'Call', remote ? 'email' : 'call'] }
-      : { chip: [s.note ? 'Noted' : remote ? (s.emailedAt ? (s.test ? 'Sent · Test' : 'Sent') : 'Not Sent') : s.connectedAt ? 'Called' : 'No Note', s.note || s.connectedAt || s.emailedAt ? 'ok' : ''], text: called, pop: 'note', button: ['Note', 'note'] },
-    () => ({ chip: [remote ? 'Answered' : 'Called', 'ok'], text: called || by, pop: 'note' }));
+      : { chip: [s.note ? 'Noted' : remote ? (s.emailedAt ? (s.test ? 'Sent · Test' : 'Sent') : 'Not Sent') : s.connectedAt ? 'Called' : 'No Note', s.note || s.connectedAt || s.emailedAt ? 'ok' : ''], text: called, reply, pop: 'note', button: ['Note', 'note'] },
+    () => ({ chip: [!remote ? 'Called' : s.reply ? 'Answered' : s.emailedAt ? 'Sent' : 'Done', 'ok'], text: called || by, reply, pop: 'note' }));
   const kind = atsKind(a), iv = (a.interviews || {})[kind] || {}, got = atsFeedbackFor(a, kind), n = atsInterviewers(a, kind).length;
   const when = [ATS_KINDS[kind], iv.day ? atsFmt(iv.day) : '', iv.time].filter(Boolean).join(' · ');
   const avg = got.filter(f => f.rating);
@@ -750,7 +751,7 @@ function atsRows(a) {
   return rows;
 }
 
-function AtsPerson({ a, onPop, onBack, onAdvance, onReject, onReopen, onSecond, admin, onTest, onReset }) {
+function AtsPerson({ a, onPop, onBack, onAdvance, onReject, onReopen, onSecond, onMessages, admin, onTest, onReset }) {
   const at = atsAt(a), rejected = atsIsRejected(a);
   const signed = !!(a.offer && a.offer.status === 'signed');
   const initials = String(a.name || '').split(' ').map(x => x[0]).slice(0, 2).join('');
@@ -776,7 +777,7 @@ function AtsPerson({ a, onPop, onBack, onAdvance, onReject, onReopen, onSecond, 
         {rows.map(r => (
           <div key={r.key} className={'ats-sr ' + r.state + (r.pop ? ' op' : '') + (r.off ? ' off' : '')} onClick={r.pop ? () => onPop(r.pop) : undefined}>
             <div className="ats-sn"><span className="ats-nm">{r.name}{r.second && <button type="button" role="switch" aria-checked={!r.off} aria-label="Second Round" className={'ats-sw' + (r.off ? '' : ' on')} onClick={e => { e.stopPropagation(); if (!rejected && at !== 'signed') onSecond(); }}><i /></button>}</span>{r.chip && <span className={'ats-chip ' + (r.chip[1] || '')}>{r.chip[0]}</span>}</div>
-            <div className="ats-tx">{r.text || '\u00a0'}</div>
+            <div className="ats-tx">{r.text || '\u00a0'}{r.reply && <> · <a href="#" className="ats-ln" onClick={e => { e.preventDefault(); e.stopPropagation(); onMessages(); }}>{r.reply}</a></>}</div>
             <div className="ats-nd">
               {r.button && !rejected
                 ? <button type="button" className="ats-nb" onClick={e => { e.stopPropagation(); onPop(r.button[1]); }}>{r.button[0]}</button>
@@ -797,7 +798,7 @@ function AtsPerson({ a, onPop, onBack, onAdvance, onReject, onReopen, onSecond, 
 }
 
 /* ------- the page ------- */
-function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
+function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onMessages }) {
   const offices = useMemo(() => Array.from(new Set([...(window.HR.offices || []).map(o => o.name), me.loc, 'Remote'].filter(Boolean))), [me]);
   const [list, setList] = useState(null);
   const [sel, setSel] = useState(null);
@@ -1009,7 +1010,7 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant }) {
         </div>
       </div>
       {person ? <AtsPerson a={person} onPop={openPop} onBack={() => atsAt(person) === 'signed' ? testAction({ action: 'testBack', id: person.id }) : back(person)} onAdvance={() => advance(person)} onReject={() => setPop('surerj')}
-        admin={!!(access.flags && access.flags.isAdmin)} onTest={(on) => testAction({ action: 'setTest', id: person.id, on })} onReset={() => setPop('surereset')}
+        admin={!!(access.flags && access.flags.isAdmin)} onTest={(on) => testAction({ action: 'setTest', id: person.id, on })} onReset={() => setPop('surereset')} onMessages={() => onMessages(person)}
         onSecond={() => { if (atsSecond(person) && (person.workingInterview || {}).status === 'scheduled') setPop('suresec'); else setSecond(person, !atsSecond(person)); }}
         onReopen={() => { commitOne({ ...person, offer: offerAsDraft(person.offer), rejected: false, rejectedAt: null, rejectedFrom: null, stage: 'applied', at: 'review', _offerAction: 'reopen' }); }} />
         : <div className="card ats-box ats-one" />}

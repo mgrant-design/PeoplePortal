@@ -31,7 +31,7 @@ const FLAG_DEFS = [
   { id: 'paychex', label: 'Paychex integration — payroll sync, export & pay rules', group: 'Integrations', note: 'Phase 2 · enable when Paychex API is live' },
 ];
 const FLAG_DEFAULTS = window.PD_ACCESS_RULES.FEATURE_DEFAULTS;
-const VIEW_FLAG = { ask: 'ask', askhr: 'askhr', library: 'library', scrubs: 'scrubs', timeclock: 'timeclock', reviews: 'reviews', rileysettings: 'ask', scheduler: 'scheduler', offboarding: 'offboarding', offices: 'offices', reports: 'reports', applicants: 'applicants' };
+const VIEW_FLAG = { ask: 'ask', askhr: 'askhr', library: 'library', scrubs: 'scrubs', timeclock: 'timeclock', reviews: 'reviews', rileysettings: 'ask', scheduler: 'scheduler', offboarding: 'offboarding', offices: 'offices', reports: 'reports', applicants: 'applicants', applicantmail: 'applicants' };
 
 function ComingSoon({ label }) {
   return (
@@ -279,6 +279,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
     pdApi('/api/textprefs').then(r => { if (r && r.ask) window.PD_TEXT_POPUP.open({ mobile: r.mobile }); }).catch(() => {});
   }, []);
   const [openApplicantId, setOpenApplicantId] = useState(null);
+  const [mailOf, setMailOf] = useState(null);   // the applicant whose messages are open
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [viewSwitchOpen, setViewSwitchOpen] = useState(false);
   // Tier 3 modules stream in after the dashboard. Until they're ready, any view other
@@ -538,7 +539,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
 
   /* these pages use the full width of the screen instead of the standard column */
   useEffect(() => {
-    const wide = ['applicants', 'reports', 'scrubs', 'outbox', 'dashboard'].includes(view);
+    const wide = ['applicants', 'applicantmail', 'reports', 'scrubs', 'outbox', 'dashboard'].includes(view);
     document.documentElement.classList.toggle('pd-page-wide', wide);
     return () => document.documentElement.classList.remove('pd-page-wide');
   }, [view]);
@@ -548,12 +549,12 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
   const canEditDir = (() => { const r = appRule('diredit'); return r === null ? !!(access.flags.isAdmin || access.flags.isHR) : r; })();
   const showNav = (n) => { const r = appRule(n.id); return r === null ? n.show(access) : r; };
   const renderView = () => {
-    if (appRule(view) === false) return <div className="card fade-in" style={{ padding: 24 }}><b>You do not have access to this page.</b><div style={{ color: 'var(--ink-2)', fontSize: 14, marginTop: 4 }}>Ask an administrator if you need it.</div></div>;
+    if (appRule(view === 'applicantmail' ? 'applicants' : view) === false) return <div className="card fade-in" style={{ padding: 24 }}><b>You do not have access to this page.</b><div style={{ color: 'var(--ink-2)', fontSize: 14, marginTop: 4 }}>Ask an administrator if you need it.</div></div>;
     if (VIEW_FLAG[view] && !flagOn(VIEW_FLAG[view])) return <ComingSoon label={(NAV.find(n => n.id === VIEW_FLAG[view]) || {}).label || 'This feature'} />;
     // Riley settings is admin-only; Applicants needs the recruiting capability; Onboarding its own.
     // a person the admin named for this page gets it even where their role would not
     if (view === 'onboarding' && !access.caps.onboardStatus && appRule(view) !== true && onboardingLink(linkPage)) return <div className="card fade-in" style={{ padding: 'clamp(28px,5vw,44px)', textAlign: 'center' }}><Icon name="lock" style={{ width: 28, height: 28, color: 'var(--ink-3)' }} /><h3 style={{ fontSize: 17, marginTop: 8 }}>No Access</h3></div>;
-    let view2 = appRule(view) === true ? view : (!access.flags.isAdmin && view === 'rileysettings') ? 'dashboard'
+    let view2 = view === 'applicantmail' ? (mailOf && (access.caps.recruiting || appRule('applicants') === true) ? view : 'dashboard') : appRule(view) === true ? view : (!access.flags.isAdmin && view === 'rileysettings') ? 'dashboard'
       : (!access.caps.manageUsers && view === 'outbox') ? 'dashboard'
       : (!access.caps.recruiting && view === 'applicants') ? 'dashboard'
       : (!access.caps.onboardStatus && (view === 'onboarding' || view === 'onboardingstatus')) ? 'dashboard'
@@ -573,10 +574,11 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
       case 'timeclock': return <TimeClock me={me} access={access} offices={tcOffices} teamList={tcTeam} flash={flash} />;
       case 'offboarding': return <Offboarding me={me} access={access} viewOnly={!access.caps.offboard && access.caps.offboardView} onOpenEmp={openEmp} />;
       case 'offices': return <Offices access={access} />;
-      case 'outbox': return <Outbox flash={flash} />;
+      case 'outbox': return <Outbox key="all" flash={flash} />;
+      case 'applicantmail': return <Outbox key={mailOf.id} flash={flash} applicant={mailOf} />;
       case 'organization': return <OrgEditor access={access} />;
       case 'rileysettings': return <RileySettings knowledge={knowledge} routing={routing} onKnowledge={saveKnowledge} onRouting={saveRouting} canEdit={access.flags.isAdmin} status={agentCfg.status} />;
-      case 'applicants': return <Applicants me={me} access={access} paychexOn={flagOn('paychex')} flash={flash} openApplicantId={openApplicantId} onOpenedApplicant={() => setOpenApplicantId(null)} />;
+      case 'applicants': return <Applicants me={me} access={access} paychexOn={flagOn('paychex')} flash={flash} openApplicantId={openApplicantId} onOpenedApplicant={() => setOpenApplicantId(null)} onMessages={(a) => { setMailOf({ id: a.id, name: a.name }); setOpenApplicantId(a.id); go('applicantmail'); }} />;
       case 'reports': return <Reports access={access} scope={seesAll(access, 'reports') ? EMPLOYEES : pageEmployees(me, access, 'reports')} paychexOn={flagOn('paychex')} me={me} flash={flash} />;
       case 'diredit': return <DirectoryPage canEdit={canEditDir} startOn="editor" me={me} access={access} directory={<Directory employees={DIRECTORY} access={access} me={me} onRecord={openEmp} canRecord={canRecord} canSeeInactive={access.caps.seeInactive} title="Directory" />} />;
       case 'appaccess': return <AppAccessPage me={me} access={access} />;
@@ -613,6 +615,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
   const navActive = (id) => {
     if (id === 'onboarding') return view === 'onboarding' || view === 'onboardingstatus' || view === 'newhire';
     if (id === 'people') return view === 'people' || view === 'emprecord';
+    if (id === 'applicants') return view === 'applicants' || view === 'applicantmail';
     return view === id;
   };
   // Which grouped category contains the current view — used to auto-open it in the mobile

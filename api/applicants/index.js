@@ -1,5 +1,7 @@
 /* api/applicants/index.js — read & write the hiring pipeline (Cosmos `applicants` container).
    GET  /api/applicants  → { applicants: [...] } — scoped to what the caller may see.
+   GET  /api/applicants?messages=ID → { name, entries }: what the portal sent that applicant and
+        what they answered, for anyone who may see the applicant.
    POST /api/applicants  → upsert ONE applicant record (body = the record). Returns { ok, applicant }.
 
    The record IS the applicant (parsed name/contact/address, résumé text, stage, feedback,
@@ -22,6 +24,7 @@ const { hireSigned } = require('../_shared/hire');
 const blobs = require('../_shared/blobs');
 const testPerson = require('../_shared/testperson');
 const screener = require('../_shared/screening-email');
+const messages = require('../_shared/messages');
 
 /* The offer approvers are the approvers.offer setting (Organization page, Approvers tab),
    checked here on the server. It is a list — any one person on it may approve and send an
@@ -120,7 +123,7 @@ async function emailOfferToCandidate(rec, req, approver, test) {
   // CC the manager who requested this hire, so they see the offer go out without being
   // on the candidate-facing thread's reply-all by default.
   const cc = rec.requestedByEmail && rec.requestedByEmail !== approver.email ? rec.requestedByEmail : undefined;
-  return outbound.sendEmail({ to: rec.email, cc, test, why: 'Offer sent to the candidate', subject: `Your offer from Pure Dental — ${rec.offer.role || rec.role || ''}`, html, fromName: approver.name });
+  return outbound.sendEmail({ to: rec.email, cc, test, applicantId: rec.id, why: 'Offer sent to the candidate', subject: `Your offer from Pure Dental — ${rec.offer.role || rec.role || ''}`, html, fromName: approver.name });
 }
 
 /* Pay is for HR and Accounting only (caps.payroll): the offer's pay and the working
@@ -156,7 +159,7 @@ function withStoredPay(rec, stored) {
 async function screeningCall({ rec, coll, me, identity, number }) {
   const first = me.first || String(identity.email || '').split('@')[0];
   const threadId = 'call-screen-' + crypto.randomBytes(8).toString('hex');
-  const placed = await outbound.placeJoinCall({ kind: 'screening', threadId, about: { name: rec.name || 'Applicant' },
+  const placed = await outbound.placeJoinCall({ kind: 'screening', threadId, applicantId: rec.id, about: { name: rec.name || 'Applicant' },
     employee: { number, first, name: nameOf(me) || first, email: identity.email },
     other: { number: rec.phone, name: rec.name, email: rec.email }, role: rec.role,
     why: 'Screening call: ' + (rec.name || 'Applicant') });
@@ -266,7 +269,7 @@ function emailTextQuestion(rec, req) {
     <p><a href="${link}" style="display:inline-block;padding:10px 18px;background:#3f82b4;color:#fff;border-radius:6px;text-decoration:none;font-weight:600;">Yes or no, answer here</a></p>
     <p>Texts are optional. You do not have to sign up for them to apply.</p>
     <p>Pure Dental</p>`;
-  return outbound.sendEmail({ to: rec.email, why: 'New applicant asked about texts', subject: 'Text updates on your Pure Dental application', html, fromName: 'Pure Dental' });
+  return outbound.sendEmail({ to: rec.email, applicantId: rec.id, why: 'New applicant asked about texts', subject: 'Text updates on your Pure Dental application', html, fromName: 'Pure Dental' });
 }
 const LOCKED = ['sent', 'signed', 'declined'];
 /* an earlier offer as a fresh draft: the letter without anything that happened to it */
@@ -303,7 +306,22 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       try { docs = (await listAll(coll)).map(strip); }
       catch (e) { throw new Error('applicants read failed: ' + e.message); }
       if (!viewAll) docs = docs.filter(mine);
+      const about = req.query && req.query.messages;
+      if (about) {
+        const rec = docs.find(d => d.id === about);
+        if (!rec) return { status: 404, body: { error: 'Applicant not found' } };
+        logAudit({ subjectType: 'applicant', subjectId: rec.id, action: 'viewed', actorEmail: identity.email, detail: 'Viewed messages' });
+        return { status: 200, body: { name: rec.name || '', entries: await messages.forApplicant(rec) } };
+      }
       docs = await settleCalls(docs, coll);
+      if (!(req.query && req.query.call)) {
+        try {
+          for (const next of await screener.answered(docs)) {
+            const up = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: next, partitionKey: next.office, upsert: true });
+            if (up.status === 200 || up.status === 201) docs = docs.map(d => (d.id === next.id && d.office === next.office ? next : d));
+          }
+        } catch (e) { context.log.warn('applicant replies not read', e); }
+      }
       // Never hand the candidate's self-service sign token to anyone browsing the pipeline —
       // it's effectively a bearer credential for accepting/declining that one offer.
       docs = docs.map(d => d.offer && d.offer.signToken ? { ...d, offer: { ...d.offer, signToken: undefined, signTokenExpires: undefined } } : d);

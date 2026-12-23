@@ -555,3 +555,67 @@ test('set to wait, review sends nothing and Send from the pop-up sends what was 
   assert.equal(r.body.screeningResult.sent, true); assert.equal(sent.length, 1);
   assert.equal(sent[0].subject, 'Hello'); assert.match(sent[0].html, /Typed &lt;b&gt; text/);
 });
+
+/* ---- answers to the screening email: they reach the portal's mailbox, the Outbox and the applicant ---- */
+const path = require('path');
+const boxed = (email, docs, box, { reads = true, mail = [] } = {}) => {
+  const ep = loadEndpoint('applicants', { identity: { email }, employees: [...employees, acc], support,
+    cosmos: async (c) => {
+      if (c.verb === 'GET' && c.resId.endsWith('/applicants')) return { status: 200, body: { Documents: docs } };
+      if (c.verb === 'GET' && c.resId.endsWith('/notices')) return { status: 200, body: { Documents: box } };
+      if (c.verb === 'POST' && c.resId.endsWith('/notices') && c.body.kind === 'outbox') { box.push(c.body); return { status: 201, body: c.body }; }
+      return undefined;
+    } });
+  Object.assign(require(path.join(__dirname, '..', '_shared', 'email.js')), { canRead: async () => reads,
+    sendEmail: async (m) => { ep.mail = m; return { sent: true, threadId: 't1' }; },
+    readReplies: async ({ threads, known }) => mail.filter(m => threads.has(m.threadId) && !known.has(m.id)) });
+  return ep;
+};
+const sentBox = () => [{ id: 'ob-1', kind: 'outbox', channel: 'email', at: new Date(Date.now() - 864e5).toISOString(), mode: 'live', why: 'Screening email', applicantId: 's1', threadId: 't1', people: [{ name: 'Rae Ng', email: 'rae@example.com' }], intended: ['rae@example.com'], subject: 'Your application', body: '<p>Hi Rae</p>' }];
+const emailed = (extra) => fresh({ at: 'note', stage: 'screening', screening: { emailedAt: Date.now() - 864e5, threadId: 't1' }, ...extra });
+const answer = { id: 'm1', threadId: 't1', at: Date.now() - 36e5, from: 'Rae Ng <rae@example.com>', subject: 'Re: Your application', text: 'Tuesday <b>works', files: ['License.pdf'] };
+
+test('the screening email is answered to the portal, and to the sender only while the portal cannot read', async () => {
+  for (const reads of [true, false]) {
+    const docs = fresh(); const ep = boxed(hal.workEmail, docs, [], { reads });
+    await reviewed(ep, docs);
+    assert.equal(ep.mail.replyTo, reads ? undefined : hal.workEmail);
+    assert.equal(saved(ep).body.screening.threadId, 't1');
+  }
+});
+test('an answer becomes one Outbox message and marks the applicant, once', async () => {
+  const box = sentBox(), docs = emailed(); const ep = boxed(hal.workEmail, docs, box, { mail: [answer, { ...answer, id: 'm9', threadId: 'other' }] });
+  const r = await ep.call({ method: 'GET' });
+  assert.equal(box.length, 2);
+  assert.equal(box[1].id, 'ob-mail-m1'); assert.equal(box[1].direction, 'inbound'); assert.equal(box[1].applicantId, 's1');
+  assert.match(box[1].body, /Tuesday &lt;b&gt;works/); assert.match(box[1].body, /Attached: License\.pdf/);
+  assert.deepEqual(r.body.applicants[0].screening.reply, { at: Date.parse(box[1].at), id: 'ob-mail-m1' });
+  assert.equal(saved(ep).body.screening.reply.id, 'ob-mail-m1');
+  await boxed(hal.workEmail, [saved(ep).body], box, { mail: [answer] }).call({ method: 'GET', query: { messages: 's1' } });
+  assert.equal(box.length, 2);
+});
+test('while the portal cannot read its mailbox, nothing is saved and the list still opens', async () => {
+  const box = sentBox(); const ep = boxed(hal.workEmail, emailed(), box, { reads: false, mail: [answer] });
+  const r = await ep.call({ method: 'GET' });
+  assert.equal(r.status, 200); assert.equal(box.length, 1); assert.equal(saved(ep), undefined);
+});
+test('whoever sees an applicant reads only that application\'s messages, without the private links', async () => {
+  const mail = (id, x) => ({ id, kind: 'outbox', channel: 'email', at: '2026-12-01T00:00:00Z', why: '', people: [{ name: '', email: 'rae@example.com' }], intended: ['rae@example.com'], subject: id, body: '', ...x });
+  const box = [...sentBox(),
+    mail('offer', { why: 'Offer sent to the candidate', body: '<a href="https://x.test/offersign.html?id=s1&token=SECRET" style="a">Review</a> https://x.test/offersign.html?id=s1&token=SECRET' }),
+    mail('signin', { why: 'Google sign-in for Rae Ng', body: 'PASSWORD' }), mail('else', { why: 'Screening email', applicantId: 's2' }),
+    { ...mail('question'), channel: 'call', why: 'Call', people: [] }];
+  const docs = emailed({ office: 'Manorville', screening: { entryId: 'question' } });
+  const r = await boxed(mia.workEmail, docs, box).call({ method: 'GET', query: { messages: 's1' } });
+  assert.equal(r.status, 200); assert.deepEqual(r.body.entries.map(e => e.id).sort(), ['ob-1', 'offer']);
+  assert.equal(/SECRET|PASSWORD/.test(JSON.stringify(r.body)), false); assert.match(r.body.entries.find(e => e.id === 'offer').body, /<a style="a">Review<\/a>/);
+  const other = await boxed(ned.workEmail, docs, box).call({ method: 'GET', query: { messages: 's1' } });
+  assert.equal(other.status, 404);
+});
+test('the words of an answer leave out the mail quoted under them', () => {
+  const { plainText } = require(path.join(__dirname, '..', '_shared', 'email.js'));
+  const part = (mimeType, t) => ({ mimeType, body: { data: Buffer.from(t).toString('base64url') } });
+  assert.equal(plainText({ mimeType: 'multipart/alternative', parts: [part('text/plain', 'Yes\r\n\r\nOn Tue, Dec 22, 2026 at 9:00 AM Pure Dental\r\n<p@x.com> wrote:\r\n> Hi'), part('text/html', '<p>x</p>')] }), 'Yes');
+  assert.equal(plainText(part('text/html', '<div>Yes &amp; no<br>ok</div><div class="gmail_quote">On x wrote</div>')), 'Yes & no\nok');
+  assert.equal(plainText(part('text/plain', 'On Tuesday I can talk')), 'On Tuesday I can talk');
+});

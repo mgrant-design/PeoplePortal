@@ -36,7 +36,7 @@ function msgSubline(e) {
   if (e.channel === 'call') return [msgPhone(e.number || (e.to[0] || '').replace(/^.*\(|\)$/g, '')), e.how, e.seconds ? msgLength(e.seconds) : '', ...notSent].filter(Boolean).join(' · ');
   if (e.channel === 'chat') return [e.space ? e.space + ' space' : '', ...notSent].filter(Boolean).join(' · ');
   if (e.channel === 'text') return [e.to.map(t => { const m = /\(([^)]+)\)$/.exec(t); return msgPhone(m ? m[1] : t); }).slice(0, 3).join(', ') + (e.to.length > 3 ? ', …' : ''), ...notSent].filter(Boolean).join(' · ');
-  return [e.to.filter(t => !/^cc /.test(t)).join(', '), e.subject, ...notSent].filter(Boolean).join(' · ');
+  return [(e.direction === 'inbound' ? 'From ' : '') + e.to.filter(t => !/^cc /.test(t)).join(', '), e.subject, ...notSent].filter(Boolean).join(' · ');
 }
 
 /* The second line of a row in the list: what the message was. */
@@ -492,6 +492,8 @@ function MsgStyles() {
   --msg-test:oklch(0.5 calc(var(--accent-chroma) * 0.3) var(--accent-hue))}
 .msg{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) 46px;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--gap);font-size:14px;color:var(--ink)}
 .msg-head{grid-column:1;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+.msg-one .msg-head{grid-column:1 / 3}
+.msg-one .msg-reader{grid-row:2 / 4}
 .msg-box{min-height:0;min-width:0;overflow:auto}
 .msg-list{grid-column:1;grid-row:2 / 4;padding:0;display:flex;flex-direction:column;overflow:hidden;container-type:inline-size}
 .msg-tools{flex:none;display:grid;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
@@ -635,7 +637,8 @@ function MsgStyles() {
 `}</style>;
 }
 
-function Outbox({ flash }) {
+/* `applicant` ({ id, name }): the page shows only that applicant's messages, for anyone who may see them */
+function Outbox({ flash, applicant }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [who, setWho] = useState('');            // the picker: '' is Everyone, else a person's email
@@ -654,7 +657,7 @@ function Outbox({ flash }) {
   const [compact, setCompact] = useState(false);   // a narrow drawer draws the diagram at a size that stays readable
   const say = (m) => { if (typeof flash === 'function') flash(m); };
 
-  const load = () => pdApi('/api/outbox').then(d => { setData(d); setError(''); }).catch(e => setError(e.message || 'Could not load Messages'));
+  const load = () => (applicant ? pdApi('/api/applicants', { query: { messages: applicant.id } }) : pdApi('/api/outbox')).then(d => { setData(d); setError(''); }).catch(e => setError(e.message || 'Could not load Messages'));
   useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, []);
 
   /* the page fills the window below the portal's bar and never scrolls as a whole */
@@ -690,7 +693,7 @@ function Outbox({ flash }) {
     setData(d => ({ ...d, entries: d.entries.map(e => (e.id === entry.id ? { ...e, info: entry.info } : e)) }));
   };
 
-  const title = <h1 style={{ fontSize: 'clamp(22px,3vw,28px)' }}>Messages</h1>;
+  const title = <h1 style={{ fontSize: 'clamp(22px,3vw,28px)' }}>{applicant ? 'Messages · ' + applicant.name : 'Messages'}</h1>;
   if (error && !data) return <div className="fade-in">{title}<p style={{ color: 'var(--ink-2)', marginTop: 10 }}>{error}</p></div>;
   if (!data) return <div className="fade-in">{title}<p style={{ color: 'var(--ink-3)', marginTop: 10 }}>Loading…</p></div>;
 
@@ -722,11 +725,11 @@ function Outbox({ flash }) {
   const pressSend = (channel) => (who ? sendTest(channel, [who]) : setConfirm({ channel }));
 
   return (
-    <div className="fade-in msg" ref={root} style={{ height }}>
+    <div className={'fade-in msg' + (applicant ? ' msg-one' : '')} ref={root} style={{ height }}>
       <MsgStyles />
       <div className="msg-head">
         {title}
-        <MsgPerson people={people} value={who} onChange={(v) => { setWho(v); setPicked(''); }} />
+        {!applicant && <MsgPerson people={people} value={who} onChange={(v) => { setWho(v); setPicked(''); }} />}
       </div>
 
       <div className="card msg-box msg-list">
@@ -735,7 +738,7 @@ function Outbox({ flash }) {
             {[['', 'All'], ...MSG_CHANNELS].map(([id, label]) => <button type="button" key={id || 'all'} className={'msg-fb' + (kind === id ? ' on' : '')} aria-pressed={kind === id} onClick={() => { setKind(id); setPicked(''); }}>{label}</button>)}
           </div>
           <div className="msg-tools-row">
-            <button type="button" className={'msg-fb' + (onlyQ ? ' on' : '')} aria-pressed={onlyQ} onClick={() => { setOnlyQ(v => !v); setPicked(''); }}><i className="msg-dot" aria-hidden="true" />Questions</button>
+            {!applicant && <button type="button" className={'msg-fb' + (onlyQ ? ' on' : '')} aria-pressed={onlyQ} onClick={() => { setOnlyQ(v => !v); setPicked(''); }}><i className="msg-dot" aria-hidden="true" />Questions</button>}
             <select className="msg-field msg-sort" aria-label="Sort" value={sort} onChange={e => setSort(e.target.value)}>
               {MSG_SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
@@ -762,7 +765,7 @@ function Outbox({ flash }) {
       </div>
 
       <MsgReader entry={shown} myNumber={(data.me || {}).number} onChanged={changed} say={say} />
-      <button type="button" className="card msg-strip" aria-expanded={open} aria-controls="msg-drawer" onClick={() => setOpen(o => !o)}>
+      {!applicant && <><button type="button" className="card msg-strip" aria-expanded={open} aria-controls="msg-drawer" onClick={() => setOpen(o => !o)}>
         {MSG_CHANNELS.map(([id, label]) => <span className="msg-si" key={id}><b>{label}</b><i className={'msg-chip ' + (live[id] ? 'msg-chip-live' : 'msg-chip-test')}>{live[id] ? 'Live' : 'Test'}</i></span>)}
         <span className={'msg-chev' + (open ? ' up' : '')} aria-hidden="true"><Icon name="chevron" style={{ width: 16, height: 16 }} /></span>
       </button>
@@ -775,7 +778,7 @@ function Outbox({ flash }) {
           <MsgDiagram compact={compact} live={live} busy={busy || !open || gear} onSwitch={setSwitch} onSend={pressSend} />
         </div>
         {gear && <MsgSettings status={st} say={say} onAsk={() => setAsking(true)} onSaved={(status) => setData(d => ({ ...d, status }))} />}
-      </div>
+      </div></>}
 
       {confirm && ReactDOM.createPortal((
         <div className="msg-pop">

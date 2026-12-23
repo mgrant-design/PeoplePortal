@@ -156,14 +156,15 @@ async function record({ id, live, ...entry }) {
 /* ---- email ---- */
 /* → { sent, reason?, redirected?, recorded? }. Never throws. `why` names what set it off,
    `toName` is the person's name when the caller knows it. */
-async function sendEmail({ to, toName, cc, subject, html, fromName, replyTo, why, test }) {
+async function sendEmail({ to, toName, cc, subject, html, fromName, replyTo, why, test, applicantId }) {
   if (!to) return { sent: false, reason: 'no recipient' };
   const live = !test && (await currentMode('email')) === 'live';   // `test`: send this one to the test addresses whatever the switch says
   const ccList = Array.isArray(cc) ? cc.filter(Boolean) : (cc ? [cc] : []);
-  const entry = { live, channel: 'email', why: why || '', people: [{ name: toName || '', email: String(to).toLowerCase() }], intended: [to, ...ccList.map(a => 'cc ' + a)], subject, body: html };
+  const entry = { live, channel: 'email', why: why || '', people: [{ name: toName || '', email: String(to).toLowerCase() }], intended: [to, ...ccList.map(a => 'cc ' + a)], subject, body: html, ...(applicantId ? { applicantId } : {}) };
+  const thread = (r) => (r.sent && r.threadId ? { threadId: r.threadId } : {});   // what its answers are found by
   if (live) {
     const r = await email.sendEmail({ to, cc, subject, html, fromName, replyTo });
-    await record({ ...entry, outcome: r.sent ? 'sent' : 'failed', reason: r.sent ? '' : (r.reason || ''), sentTo: r.sent ? [to, ...ccList] : [] });
+    await record({ ...entry, ...thread(r), outcome: r.sent ? 'sent' : 'failed', reason: r.sent ? '' : (r.reason || ''), sentTo: r.sent ? [to, ...ccList] : [] });
     return r;
   }
   const targets = (await testTargets()).emails;
@@ -173,8 +174,34 @@ async function sendEmail({ to, toName, cc, subject, html, fromName, replyTo, why
     return { sent: false, recorded: true, reason };
   }
   const r = await email.sendEmail({ to: targets.join(', '), subject, html, fromName });
-  await record({ ...entry, outcome: r.sent ? 'redirected' : 'recorded', reason: r.sent ? '' : r.reason, sentTo: r.sent ? targets : [] });
-  return r.sent ? { sent: true, redirected: true, sentTo: targets } : { sent: false, recorded: true, reason: r.reason };
+  await record({ ...entry, ...thread(r), outcome: r.sent ? 'redirected' : 'recorded', reason: r.sent ? '' : r.reason, sentTo: r.sent ? targets : [] });
+  return r.sent ? { sent: true, redirected: true, sentTo: targets, ...thread(r) } : { sent: false, recorded: true, reason: r.reason };
+}
+
+/* ---- answers to those emails ----
+   An answer that reached the portal's mailbox is saved as a message of its own, for the person
+   the email was for. Asked of Google at most once every 30 seconds. Never throws. */
+const canReadReplies = () => email.canRead();
+const REPLY_DAYS = 60;
+const escHtml = (s) => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+let collected = { at: 0, run: null };
+function collectReplies() {
+  if (Date.now() - collected.at > 30000) collected = { at: Date.now(), run: readNewReplies().catch(e => { console.log('email replies', e.message); }) };
+  return collected.run;
+}
+async function readNewReplies() {
+  const all = (await db.listAll(NOTICES, { partitionKey: OUTBOX_KEY })).filter(d => d.kind === 'outbox' && d.channel === 'email' && d.threadId);
+  const since = new Date(Date.now() - REPLY_DAYS * 86400000).toISOString();
+  const threads = new Map(all.filter(d => d.direction !== 'inbound' && String(d.at) > since).map(d => [d.threadId, d]));
+  if (!threads.size || !(await email.canRead())) return;
+  const known = new Set(all.map(d => d.mailId).filter(Boolean));
+  for (const m of await email.readReplies({ threads, known, days: REPLY_DAYS })) {
+    const sent = threads.get(m.threadId);
+    const words = escHtml(m.text).replace(/\n/g, '<br>') + (m.files.length ? `<p>Attached: ${escHtml(m.files.join(', '))}</p>` : '');
+    await record({ id: 'ob-mail-' + m.id, at: new Date(m.at).toISOString(), live: sent.mode === 'live', channel: 'email', direction: 'inbound', why: sent.why || '', people: sent.people || [],
+      intended: [m.from], subject: m.subject, body: `<div style="font:15px/1.6 Arial,sans-serif;color:#222;background:#fff;padding:22px 26px">${words}</div>`,
+      outcome: 'received', reason: '', sentTo: [], threadId: m.threadId, mailId: m.id, ...(sent.applicantId ? { applicantId: sent.applicantId } : {}) });
+  }
 }
 
 /* ---- text messages ---- */
@@ -357,7 +384,7 @@ async function callStep(entryId, step, callId) {
     return { ...e, info: { ...e.info, live: { step, at: new Date().toISOString(), callId } } };
   });
 }
-async function placeJoinCall({ kind, employee, other, role, question, why, metadata, at, threadId, about }) {
+async function placeJoinCall({ kind, employee, other, role, question, why, metadata, at, threadId, about, applicantId }) {
   if (threadId) metadata = { ...(metadata || {}), entryId: threadId };
   if (!retell.configured()) return { placed: false, reason: "Riley's calls are not set up" };
   const num = sms.normPhone(employee && employee.number);
@@ -388,7 +415,7 @@ async function placeJoinCall({ kind, employee, other, role, question, why, metad
     }
     const c = await retell.api('POST', '/v2/create-phone-call', { from_number: from, ...call });
     /* a call back about a saved question has no entry of its own: its words join that thread (threadCall) */
-    if (threadId || !(metadata && metadata.entryId)) await record({ ...(about ? { info: about } : {}), live, channel: 'call', why: why || '', people: [{ name: employee.name || '', email: String(employee.email || '').toLowerCase(), phone: num }],
+    if (threadId || !(metadata && metadata.entryId)) await record({ ...(about ? { info: about } : {}), ...(applicantId ? { applicantId } : {}), live, channel: 'call', why: why || '', people: [{ name: employee.name || '', email: String(employee.email || '').toLowerCase(), phone: num }],
       intended: [who], subject: '', body: '', direction: 'outbound', id: threadId || callEntryId(c.call_id), callId: c.call_id, outcome: live ? 'sent' : 'redirected', reason: '', sentTo: [num] });
     try { await callStep(metadata && metadata.entryId, 'you', c.call_id); } catch (e) { /* the call is placed either way */ }
     return { placed: true, callId: c.call_id, ...(live ? {} : { redirected: true }) };
@@ -619,4 +646,4 @@ async function status() {
   };
 }
 
-module.exports = { mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, placeJoinCall, callStep, wantCallText, pullCallText, threadCall, recordCall, callHow, blocked, blockNumber, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };
+module.exports = { canReadReplies, collectReplies, mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, placeJoinCall, callStep, wantCallText, pullCallText, threadCall, recordCall, callHow, blocked, blockNumber, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };

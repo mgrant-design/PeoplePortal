@@ -1032,6 +1032,7 @@ div:has(> .sched-aside.nar){flex-wrap:wrap}
 .ats-chip.warn{background:var(--warn-soft);color:var(--warn);box-shadow:none}
 .later .ats-chip{opacity:.6}
 .ats-tx{grid-column:1;grid-row:2;font-size:13.5px;color:var(--ink-2);min-height:19px}
+.ats-ln{color:var(--accent-strong);font-weight:600;text-decoration:underline;text-underline-offset:2px}
 .later .ats-tx{color:var(--ink-3)}
 .ats-ctr{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .ats-ft{flex:none;display:flex;justify-content:space-between;padding:8px 12px;border-top:1px solid var(--line)}
