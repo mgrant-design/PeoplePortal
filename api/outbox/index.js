@@ -28,7 +28,7 @@ const { handler, resolveCaller, HttpError, requireApp } = require('../_shared/ca
 const db = require('../_shared/cosmos');
 const outbound = require('../_shared/outbound');
 const onboarding = require('../_shared/onboarding');
-const { shape, onlyFor } = require('../_shared/messages');
+const { shape, onlyFor, forWhom, deletion } = require('../_shared/messages');
 const interviews = require('../_shared/interviews');
 const optin = require('../_shared/textoptin');
 const rules = require('../_shared/access-rules');
@@ -65,17 +65,22 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
   if (!c.access.caps.outbox) throw new HttpError(403, 'The Outbox is for managers and above');
   const myEmail = lower(c.identity.email), admin = c.access.caps.manageUsers, seesPay = c.access.caps.payroll;
   /* a manager reads what went to their own team and to the applicants they work with */
+  const applicants = (await db.listAll(db.collPath('applicants'))).map(db.strip);
   const theirs = c.access.caps.viewAll ? (e) => e : onlyFor({ employees: c.employees, team: rules.reportingTree(c.me, c.employees).filter(e => e.id !== c.me.id),
-    applicants: (await db.listAll(db.collPath('applicants'))).map(db.strip).filter(interviews.ownApplicant(c.me, myEmail)) });
+    applicants: applicants.filter(interviews.ownApplicant(c.me, myEmail)) });
   const one = async (id) => { const e = await outbound.getEntry(String(id || '')); return e && theirs(e); };
-  const show = (e, full) => shape(theirs(e), c.employees, { full, seesPay });
+  const show = (e, full, list) => shape(theirs(e), c.employees, { full, seesPay, list });
+  /* who on the list is an applicant, and for which office */
+  const offices = new Map(); applicants.forEach(a => [lower(a.email), outbound.normPhone(a.phone), lower(a.name)].filter(Boolean).forEach(k => offices.set(k, a.office || '')));
+  const grouped = (m) => ({ ...m, folks: m.folks.map(f => (f.staff || !(m.applicant || offices.has(f.key)) ? f : { ...f, applicant: true, office: offices.get(f.key) || '' })) });
 
   if (req.method === 'GET') {
     const id = req.query && req.query.id;
     if (id) {
       const entry = await one(id);
-      if (!entry) throw new HttpError(404, 'Message not found');
-      return { status: 200, body: { entry: show(entry, true) } };
+      const found = entry && show(entry, true, entry.deleted ? await outbound.listOutbox() : null);
+      if (!found) throw new HttpError(404, 'Message not found');
+      return { status: 200, body: { entry: found } };
     }
     await outbound.collectReplies();
     let listed = await outbound.listOutbox();
@@ -88,7 +93,7 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
     const entries = listed.filter(wentOut).map(db.strip).map(theirs).filter(Boolean).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
     const saved = (await numbers()).numbers[myEmail];
     return { status: 200, body: {
-      entries: entries.slice(0, SHOWN).map(e => show(e)),
+      entries: entries.map(e => show(e, false, listed)).filter(Boolean).slice(0, SHOWN).map(grouped),
       ...(admin ? { status: await outbound.status(), people: (await activePeople(c.employees)).map(p => ({ email: p.email, name: p.name })) } : {}),
       me: { number: saved || outbound.normPhone(texts.mobileOf(c.me)) || '' },
     } };
@@ -113,6 +118,23 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
     if (!person) throw new HttpError(404, 'Person not found');
     const result = await onboarding.sendTest(input.channel, person, { employees: c.employees, support: c.support });
     return { status: 200, body: { ok: true, result } };
+  }
+  /* hides it for everyone and keeps it, with who deleted it and when (_shared/messages.js) */
+  if (input.action === 'delete') {
+    const entry = await one(input.id);
+    if (!entry) throw new HttpError(404, 'Message not found');
+    const by = { at: new Date().toISOString(), by: myEmail, byName: nameOf(c.me || {}) || myEmail };
+    if (input.reply) {
+      if (!(entry.replies || []).some(r => r.sid === input.reply)) throw new HttpError(404, 'Message not found');
+      await outbound.updateEntry(entry.id, (e) => ({ ...e, replies: e.replies.map(r => (r.sid === input.reply ? { ...r, deleted: by } : r)) }));
+      return { status: 200, body: { ok: true } };
+    }
+    /* a message sent to several people is deleted only under the person it was opened from */
+    const under = (e) => { const { folks } = forWhom(e, c.employees); return folks.length < 2 ? '' : (folks.find(f => f.key === input.who) || {}).key; };
+    if (under(entry) === undefined) throw new HttpError(400, 'Whose message is it?');
+    const whole = entry.channel === 'email' && entry.threadId ? (await outbound.listOutbox()).filter(e => e.channel === 'email' && e.threadId === entry.threadId) : [entry];
+    for (const e of whole) { const who = under(e); if (who !== undefined) await outbound.updateEntry(e.id, (x) => ({ ...x, deleted: [...(x.deleted || []), deletion(x, who, by)] })); }
+    return { status: 200, body: { ok: true } };
   }
   if (input.action === 'answer') {
     const text = String(input.text || '').trim();

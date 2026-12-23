@@ -470,7 +470,7 @@ test('Messages shows the replies under a text', async () => {
   const ep = loadEndpoint('outbox', { identity: { email: ada.workEmail }, employees: [eli, ada], support,
     cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/notices') && c.partitionKey === '~outbox' ? { status: 200, body: { Documents: docs } } : undefined) });
   const r = await ep.call({ method: 'GET' });
-  assert.deepEqual(r.body.entries[0].replies, [{ at: incoming.at, text: 'Thanks! See you then.', who: 'Eli Emp' }]);
+  assert.deepEqual(r.body.entries[0].replies, [{ id: SID, at: incoming.at, text: 'Thanks! See you then.', who: 'Eli Emp', key: 'eli@puredental.com' }]);
 });
 
 /* ---- who reads what on the Messages page ---- */

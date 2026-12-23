@@ -30,33 +30,90 @@ function msgDayName(iso) {
 const msgLength = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} sec` : `${s} sec`);
 const msgOpen = (e) => !!(e && e.info && e.info.question && !e.info.answer);   // a question nobody has answered
 
-/* The line under a message's title: where it went. */
-function msgSubline(e) {
-  const notSent = e.outcome === 'recorded' || e.outcome === 'failed' ? ['Not sent' + (e.reason ? ': ' + e.reason : '')] : [];
-  if (e.channel === 'call') return [msgPhone(e.number || (e.to[0] || '').replace(/^.*\(|\)$/g, '')), e.how, e.seconds ? msgLength(e.seconds) : '', ...notSent].filter(Boolean).join(' · ');
-  if (e.channel === 'chat') return [e.space ? e.space + ' space' : '', ...notSent].filter(Boolean).join(' · ');
-  if (e.channel === 'text') return [e.to.map(t => { const m = /\(([^)]+)\)$/.exec(t); return msgPhone(m ? m[1] : t); }).slice(0, 3).join(', ') + (e.to.length > 3 ? ', …' : ''), ...notSent].filter(Boolean).join(' · ');
-  return [(e.direction === 'inbound' ? 'From ' : '') + e.to.filter(t => !/^cc /.test(t)).join(', '), e.subject, ...notSent].filter(Boolean).join(' · ');
-}
-
-/* The second line of a row in the list: what the message was. */
-function msgDetail(e) {
-  const notSent = e.outcome === 'recorded' || e.outcome === 'failed' ? 'Not sent' : '';
-  const what = e.channel === 'email' ? e.subject
-    : e.channel === 'call' ? [e.how, e.seconds ? msgLength(e.seconds) : ''].filter(Boolean).join(' · ')
-    : String(e.body || '').replace(/\s+/g, ' ').slice(0, 90);
-  return [notSent, what].filter(Boolean).join(' · ');
-}
-
-/* The list by person: whoever a message was for, then its type. Someone in a message to several
-   people has it under their own name; a Google Chat space stands under the space's name. */
+/* The list by person: whoever a message was for. Someone in a message to several people has it
+   under their own name; a Google Chat space stands under the space's name. Each message carries
+   `folk`, that person as this message knows them. */
+const MSG_GROUPS = [['applicant', 'Applicants'], ['staff', 'Employees'], ['other', 'Others'], ['space', 'Google Chat Spaces']];
 function msgPeople(entries) {
   const t = (e) => new Date(e.at).getTime() || 0, all = new Map();
   entries.slice().sort((a, b) => t(b) - t(a)).forEach(e => {
-    const folks = (e.folks || []).length ? e.folks : [{ key: 'space ' + (e.space || e.who), name: e.space || e.who }];
-    folks.forEach(f => { if (!all.has(f.key)) all.set(f.key, { key: f.key, name: f.name, at: e.at, items: [] }); all.get(f.key).items.push(e); });
+    const folks = (e.folks || []).length ? e.folks : [{ key: 'space ' + (e.space || e.who), name: e.space || e.who, space: true }];
+    folks.forEach(f => {
+      if (!all.has(f.key)) all.set(f.key, { key: f.key, name: f.name, at: msgLast(e, f), group: 'other', office: '', items: [] });
+      const p = all.get(f.key);
+      if (msgLast(e, f) > p.at) p.at = msgLast(e, f);
+      if (f.space) p.group = 'space'; else if (f.staff) p.group = 'staff'; else if (f.applicant && p.group === 'other') p.group = 'applicant';
+      p.office = p.office || f.office || '';
+      p.items.push({ ...e, folk: f, replies: (e.replies || []).filter(r => !r.key || r.key === f.key) });
+    });
   });
   return [...all.values()];
+}
+/* the last thing in a message: the newest answer to it, else the message */
+const msgLast = (e, f) => (e.replies || []).filter(r => !r.key || r.key === f.key).reduce((at, r) => (r.at > at ? r.at : at), e.at || '');
+
+/* One conversation: an email with its answers, or everything of one type for one person, oldest first */
+const msgThread = (e) => (e.channel === 'email' ? e.thread || e.id : '');
+function msgConv(p, channel, thread) {
+  const items = p ? p.items.filter(e => e.channel === channel && msgThread(e) === thread).slice().reverse() : [];
+  return items.length ? { id: [p.key, channel, thread].join('|'), key: p.key, name: p.name, channel, thread, items } : null;
+}
+/* the emails of one person as conversations, the latest first */
+function msgMails(items) {
+  const seen = [];
+  items.forEach(e => { if (!seen.includes(msgThread(e))) seen.push(msgThread(e)); });
+  return seen.map(t => { const all = items.filter(e => msgThread(e) === t); return { thread: t, at: all[0].at, subject: all[all.length - 1].subject || 'Email' }; });
+}
+
+/* ---- the order of the list, and what is on it ---- */
+const MSG_SORTS = [['new', 'Newest'], ['old', 'Oldest'], ['name', 'Name']];
+const MSG_NO_FILTER = { question: false, replied: false, office: '', type: '', days: '' };
+const MSG_DAYS = [['1', 'Today'], ['7', 'Last 7 Days'], ['30', 'Last 30 Days']];
+const msgWroteBack = (e) => (e.channel === 'text' ? (e.replies || []).length > 0 : e.channel === 'email' && e.direction === 'inbound');
+function msgFits(e, f) {
+  const from = f.days && (() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (Number(f.days) - 1)); return d.getTime(); })();
+  return (!f.question || msgOpen(e)) && (!f.replied || msgWroteBack(e)) && (!f.type || e.channel === f.type) && (!from || new Date(msgLast(e, e.folk)).getTime() >= from);
+}
+function msgListed(people, f, sort, term) {
+  const out = people.filter(p => (!f.office || p.office === f.office) && (!term || p.name.toLowerCase().includes(term) || p.key.includes(term)))
+    .map(p => ({ ...p, items: p.items.filter(e => msgFits(e, f)) })).filter(p => p.items.length);
+  const by = { name: (a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }), old: (a, b) => a.at.localeCompare(b.at) }[sort] || ((a, b) => b.at.localeCompare(a.at));
+  return out.sort(by);
+}
+function MsgFilter({ value, people, onChange }) {
+  const [open, setOpen, box] = useAtsPanel();
+  const n = Object.values(value).filter(Boolean).length, set = (k, v) => onChange({ ...value, [k]: v });
+  const pick = (k, label, options) => <label><span>{label}</span><select className="ats-fld" value={value[k]} onChange={e => set(k, e.target.value)}><option value="">All</option>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>;
+  const offices = [...new Set([...people.map(p => p.office), value.office].filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(o => [o, o]);
+  return (
+    <div className="ats-sort" ref={box}>
+      <button type="button" className={'ats-sortb' + (n ? ' set' : '')} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" /></svg>
+        <span><i className={n ? '' : 'on'}>Filter</i><i className={n ? 'on' : ''}>Filter · {n || 5}</i></span>
+      </button>
+      {open && <div className="card ats-sortm ats-filt" role="dialog" aria-label="Filter">
+        <button type="button" role="switch" aria-checked={value.question} onClick={() => set('question', !value.question)}>Unanswered Questions</button>
+        <button type="button" role="switch" aria-checked={value.replied} onClick={() => set('replied', !value.replied)}>Replies</button>
+        {pick('type', 'Type', MSG_CHANNELS)}
+        {pick('office', 'Office', offices)}
+        {pick('days', 'Date', MSG_DAYS)}
+      </div>}
+    </div>
+  );
+}
+function MsgSort({ value, onChange }) {
+  const [open, setOpen, box] = useAtsPanel();
+  return (
+    <div className="ats-sort" ref={box}>
+      <button type="button" className="ats-sortb" aria-haspopup="menu" aria-expanded={open} aria-label={'Sort: ' + MSG_SORTS.find(s => s[0] === value)[1]} onClick={() => setOpen(o => !o)}>
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5" /></svg>
+        <span>{MSG_SORTS.map(([id, label]) => <i key={id} className={id === value ? 'on' : ''}>{label}</i>)}</span>
+      </button>
+      {open && <div className="card ats-sortm" role="menu" aria-label="Sort">
+        {MSG_SORTS.map(([id, label]) => <button type="button" key={id} role="menuitemradio" aria-checked={id === value} onClick={() => { onChange(id); setOpen(false); }}>{label}</button>)}
+      </div>}
+    </div>
+  );
 }
 
 /* the person picker: a button that opens a search box over the list of names */
@@ -124,12 +181,14 @@ function msgSpeakers(mark, entry) {
   const riley = said.riley || (two && two[1] !== 'Riley' ? staff(two[1]) : null);
   return { riley: riley || { name: 'Riley', self: true }, them: { ...(said.them || (m ? staff(m[1]) : { name: two ? two[2] : '' })), staff: !!m } };
 }
-/* One bubble with its author's name under it. Whoever is signed in is on the right, everyone else on the left. */
-function MsgSaid({ side, tone, name, call, children }) {
+/* One bubble with its author's name under it, the time beside the name, and Delete for an
+   administrator. Whoever is signed in is on the right, everyone else on the left. */
+function MsgSaid({ side, tone, name, call, at, onDelete, children }) {
+  const when = at ? msgClock(new Date(at)) : '';
   return (
     <div className={'msg-said msg-said-' + side}>
       <div className={`msg-bub msg-${tone} msg-side-${side}`}>{children}{call && <MsgPhoneMark side={side} tone={tone} />}</div>
-      {name && <div className="msg-by">{name}</div>}
+      {(name || when) && <div className="msg-by">{[name, when].filter(Boolean).join(' · ')}{onDelete && <button type="button" className="msg-del" onClick={onDelete}>Delete</button>}</div>}
     </div>
   );
 }
@@ -145,7 +204,7 @@ function MsgPhoneMark({ side, tone }) {
 /* the email exactly as it was sent, in its own frame so its styles stay its own */
 function MsgEmail({ html }) {
   const ref = useRef(null);
-  const [h, setH] = useState(480);
+  const [h, setH] = useState(60);
   const watch = useRef(null);
   const fit = () => { try { const d = ref.current.contentDocument; if (d && d.body) setH(Math.max(d.documentElement.scrollHeight, d.body.scrollHeight)); } catch (e) { /* keeps its height */ } };
   /* the email is as tall as its content, and grows as its pictures arrive */
@@ -254,96 +313,182 @@ function MsgCallBack({ entry, myNumber, onDone, onClose }) {
   ), document.body);
 }
 
-/* box 2: one message */
-function MsgReader({ entry, me, myNumber, onChanged, say }) {
-  const [summary, setSummary] = useState(false);
-  const [answering, setAnswering] = useState(false);
-  const [calling, setCalling] = useState(false);
-  const box = useRef(null), answerAt = useRef(null), replyAt = useRef(null);
-  useEffect(() => { setSummary(false); setAnswering(false); setCalling(false); if (box.current) box.current.scrollTop = 0; }, [entry && entry.id]);
-  /* whatever an action shows has to be on screen: the answer box when it opens, the reply once sent */
-  useEffect(() => { if (answering && answerAt.current) { answerAt.current.scrollIntoView({ block: 'center', behavior: 'smooth' }); answerAt.current.focus({ preventScroll: true }); } }, [answering, summary]);
-  if (!entry) return <div className="card msg-box msg-reader" ref={box}><div className="msg-none">No messages</div></div>;
+/* A thin line down the side from each question to its answer. The bubbles stay in the order they
+   were said, so an answer can be far below its question. */
+function MsgLines({ of, pairs }) {
+  const [paths, setPaths] = useState([]);
+  useEffect(() => {
+    const el = of.current; if (!el) return;
+    const draw = () => {
+      const o = el.getBoundingClientRect(), k = el.offsetWidth ? o.width / el.offsetWidth : 1;
+      const at = (n, down) => { const r = n.getBoundingClientRect(), mid = r.height / k / 2; return { x: (r.left - o.left) / k, y: (r.top - o.top) / k + Math.min(mid, down || mid) }; };   // a question's line leaves near its top, away from the phone mark
+      const ends = pairs.map(id => {
+        const a = el.querySelector(`[data-q="${id}"] .msg-bub`), b = el.querySelector(`[data-a="${id}"] .msg-bub, [data-a="${id}"].msg-answered`);
+        return a && b ? { q: at(a, 14), r: at(b), lane: 0 } : null;
+      }).filter(Boolean);
+      /* side by side where they overlap, the shortest nearest the bubbles */
+      const set = [];
+      ends.slice().sort((m, n) => (m.r.y - m.q.y) - (n.r.y - n.q.y)).forEach(l => {
+        const near = set.filter(o => l.q.y < o.r.y + 12 && o.q.y < l.r.y + 12).map(o => o.lane);
+        while (near.includes(l.lane)) l.lane += 1;
+        set.push(l);
+      });
+      setPaths(set.map(({ q, r, lane }) => {
+        const x = Math.max(2, 20 - lane * 9);
+        return `M${q.x} ${q.y} H${x + 8} Q${x} ${q.y} ${x} ${q.y + 8} V${r.y - 8} Q${x} ${r.y} ${x + 8} ${r.y} H${r.x}`;
+      }).reverse());
+    };
+    draw();
+    const watch = new ResizeObserver(draw); watch.observe(el);
+    return () => watch.disconnect();
+  }, [pairs.join()]);
+  return <svg className="msg-lines" aria-hidden="true">{paths.map((d, i) => <React.Fragment key={i}><path className="gap" d={d} /><path d={d} /></React.Fragment>)}</svg>;
+}
 
-  const info = entry.info;
-  const answer = info && info.answer;
-  const startAnswer = () => (info.answerBy === 'email' ? setAnswering(true) : setCalling(true));
-  const done = (next) => { setAnswering(false); setCalling(false); onChanged(next); setTimeout(() => { if (replyAt.current) replyAt.current.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60); };
-  const answerBox = answering ? <MsgAnswerBox entry={entry} say={say} focusRef={answerAt} onDone={done} onCancel={() => setAnswering(false)} /> : null;
-  const back = info && info.callBack;
-  const backText = !back || answer ? '' : back.notPickedUp ? `${back.who || 'They'} didn’t pick up · ${msgReadWhen(back.at)}`
-    : back.cantTalk ? `${back.who || 'They'} can’t talk right now · ${msgReadWhen(back.at)}`
-    : back.again ? `Riley calls again · ${msgReadWhen(back.again)}` : back.failed ? `Call again not set up · ${back.failed}` : '';
+/* Every call with one person, in the order it was said: each call under a line with its date and
+   length, each call back at its own time, and an answer where it was given. */
+function MsgCalls({ items, me, myNumber, onChanged, dropOf, say }) {
+  const [summary, setSummary] = useState({});        // the calls showing their summary, by id
+  const [answering, setAnswering] = useState('');    // the call whose question is being answered in writing
+  const [calling, setCalling] = useState('');        // and by phone
+  const all = useRef(null), answerAt = useRef(null);
+  /* whatever an action shows has to be on screen: the answer box when it opens, the reply once sent */
+  useEffect(() => { if (answering && answerAt.current) { answerAt.current.scrollIntoView({ block: 'center', behavior: 'smooth' }); answerAt.current.focus({ preventScroll: true }); } }, [answering]);
+  const done = (next) => {
+    setAnswering(''); setCalling(''); onChanged(next);
+    setTimeout(() => { const el = all.current && all.current.querySelector(`[data-a="${next.id}"]`); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60);
+  };
   const sideOf = (p) => (p && p.email && me && p.email.toLowerCase() === me.emailLower ? 'r' : 'l');
-  const answeredLine = answer && answer.how === 'call' ? <div className="msg-answered" ref={replyAt}>Answered by {answer.byName} · {msgReadWhen(answer.at)}</div>
-    : backText ? <div className="msg-answered">{backText}</div> : null;
-  const reply = answer && answer.how === 'email' ? <div className="msg-reply" ref={replyAt}><MsgSaid side={sideOf({ email: answer.by })} tone="staff" name={answer.byName}>{answer.text}</MsgSaid></div> : null;
-  const copy = () => {
-    const text = [...msgSummaryLines(entry), info.question ? 'Question: ' + info.question : ''].filter(Boolean).join('\n');
+  const start = (e) => () => (e.info.answerBy === 'email' ? setAnswering(e.id) : setCalling(e.id));
+  const copy = (e) => () => {
+    const text = [...msgSummaryLines(e), e.info.question ? 'Question: ' + e.info.question : ''].filter(Boolean).join('\n');
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => say('Copied'), () => say('Not copied'));
   };
+  const answerOf = (e) => {
+    const a = e.info.answer;
+    return a.how === 'call' ? <div className="msg-answered" data-a={e.id}>Answered by {a.byName} · {msgReadWhen(a.at)}</div>
+      : <div className="msg-reply" data-a={e.id}><MsgSaid side={sideOf({ email: a.by })} tone="staff" name={[a.byName, msgReadWhen(a.at)].filter(Boolean).join(' · ')}>{a.text}</MsgSaid></div>;
+  };
+  /* under a question nobody has answered: how the last try went, and the box to answer in */
+  const under = (e) => {
+    const back = !e.info.answer && e.info.callBack;
+    const text = !back ? '' : back.notPickedUp ? `${back.who || 'They'} didn’t pick up · ${msgReadWhen(back.at)}`
+      : back.cantTalk ? `${back.who || 'They'} can’t talk right now · ${msgReadWhen(back.at)}`
+      : back.again ? `Riley calls again · ${msgReadWhen(back.again)}` : back.failed ? `Call again not set up · ${back.failed}` : '';
+    return <>{text && <div className="msg-answered">{text}</div>}{answering === e.id && <MsgAnswerBox entry={e} say={say} focusRef={answerAt} onDone={done} onCancel={() => setAnswering('')} />}</>;
+  };
+  const question = (e, side, name, text) => (
+    <div className="msg-qrow" data-q={e.id}><MsgSaid side={side} tone="info" name={name} call><MsgQuestion entry={{ ...e, info: { ...e.info, question: text } }} onAnswer={start(e)} /></MsgSaid>{under(e)}</div>
+  );
 
-  let body;
-  if (info && summary) {
-    body = (
-      <div className="msg-sum">
-        <div className="msg-sum-box">
-          <button type="button" className="msg-copy" onClick={copy}>Copy</button>
-          {msgSummaryLines(entry).map((l, i) => <div key={i}>{l}</div>)}
-          {info.question && <div>Question: <MsgQuestion entry={entry} onAnswer={startAnswer} /></div>}
-          {answeredLine}
-        </div>
-        {reply && <div className="msg-sum-under">{reply}</div>}
-        {answerBox && <div className="msg-sum-under">{answerBox}</div>}
+  const seen = [], pairs = [];
+  items.forEach(e => {
+    const info = e.info, drop = dropOf(e);
+    const head = (
+      <div className="msg-callhd">
+        <span>{[msgFullWhen(e.at), e.how, e.seconds ? msgLength(e.seconds) : ''].filter(Boolean).join(' · ')}</span>
+        {info && <button type="button" className={'msg-sumbtn' + (summary[e.id] ? ' on' : '')} aria-pressed={!!summary[e.id]} onClick={() => setSummary(v => ({ ...v, [e.id]: !v[e.id] }))}>Summary</button>}
+        {drop && <button type="button" className="msg-del" onClick={drop}>Delete</button>}
       </div>
     );
-  } else if (entry.channel === 'call') {
-    const turns = entry.turns || [], first = msgSpeakers(null, entry);
-    let on = first;
-    body = (
-      <div className="msg-bubs msg-bubs-call">
-        {turns.map((t, i) => {
-          if (t.who === 'mark') { on = msgSpeakers(t, entry); return <div key={i} className="msg-part">{t.text} · {msgReadWhen(t.at)}</div>; }
-          const mine = t.who === 'riley', by = mine ? on.riley : on.them;
-          const tone = mine ? (by.self ? 'riley' : 'staff') : by.staff ? 'staff' : t.info ? 'info' : 'them';
-          const side = sideOf(by);
-          const isQ = t.info === 'question' && info && info.question;
-          return (
-            <React.Fragment key={i}>
-              <MsgSaid side={side} tone={tone} name={by.name} call>
-                {isQ ? <MsgQuestion entry={{ ...entry, info: { ...info, question: t.text } }} onAnswer={startAnswer} /> : t.text}
-              </MsgSaid>
-              {isQ && answeredLine}
-              {isQ && reply}
-              {isQ && answerBox}
-            </React.Fragment>
-          );
-        })}
-        {!turns.length && <div className="msg-none">{entry.outcome === 'recorded' || entry.outcome === 'failed' ? '' : 'Nothing was said yet'}</div>}
-        {info && info.question && !turns.some(t => t.info === 'question') && <>
-          <MsgSaid side={sideOf(first.them)} tone="info" name={first.them.name} call><MsgQuestion entry={entry} onAnswer={startAnswer} /></MsgSaid>
-          {answeredLine}{reply}{answerBox}
-        </>}
-      </div>
-    );
-  } else if (entry.channel === 'email') {
-    body = entry.long ? <div className="msg-none">Loading…</div> : <div className="msg-mail"><div className="msg-mail-frame"><MsgEmail html={entry.body} /></div></div>;
-  } else {
-    body = (
-      <div className="msg-bubs">
-        {entry.body && <MsgSaid side="l" tone={entry.channel === 'chat' ? 'card' : 'riley'} name="People Portal">{entry.todo ? <><b>{entry.body.split('\n')[0]}</b>{'\n' + entry.body.split('\n').slice(1).join('\n') + '\n'}<button type="button" className="msg-todo" onClick={() => window.dispatchEvent(new Event('pd-open-todo'))}>Open To Do</button></> : entry.body}</MsgSaid>}
-        {(entry.replies || []).map((r, i) => <MsgSaid key={i} side={sideOf({ email: (entry.keys || []).length === 1 ? entry.keys[0] : '' })} tone="them" name={msgPhone(r.who || entry.who)}>{r.text}</MsgSaid>)}
-      </div>
-    );
-  }
-
+    if (info && summary[e.id]) {
+      seen.push({ k: e.id, at: e.at, view: <>{head}
+        <div className="msg-sum">
+          <div className="msg-sum-box">
+            <button type="button" className="msg-copy" onClick={copy(e)}>Copy</button>
+            {msgSummaryLines(e).map((l, i) => <div key={i}>{l}</div>)}
+            {info.question && <div>Question: <MsgQuestion entry={e} onAnswer={start(e)} /></div>}
+          </div>
+          <div className="msg-sum-under">{info.answer ? answerOf(e) : under(e)}</div>
+        </div></> });
+      return;
+    }
+    let on = msgSpeakers(null, e), part = { k: e.id, at: e.at, rows: [head] };
+    const first = on, parts = [part], turns = e.turns || [];
+    turns.forEach((t, i) => {
+      if (t.who === 'mark') { on = msgSpeakers(t, e); part = { k: e.id + '-' + i, at: t.at || part.at, rows: [<div key={i} className="msg-part">{t.text} · {msgReadWhen(t.at)}</div>] }; parts.push(part); return; }
+      const riley = t.who === 'riley', by = riley ? on.riley : on.them;
+      const tone = riley ? (by.self ? 'riley' : 'staff') : by.staff ? 'staff' : t.info ? 'info' : 'them';
+      part.rows.push(t.info === 'question' && info && info.question ? <React.Fragment key={i}>{question(e, sideOf(by), by.name, t.text)}</React.Fragment>
+        : <MsgSaid key={i} side={sideOf(by)} tone={tone} name={by.name} call>{t.text}</MsgSaid>);
+    });
+    if (!turns.length) parts[0].rows.push(<div key="none" className="msg-none">Nothing was said yet</div>);
+    if (info && info.question && !turns.some(t => t.info === 'question')) parts[0].rows.push(<React.Fragment key="q">{question(e, sideOf(first.them), first.them.name, info.question)}</React.Fragment>);
+    parts.forEach(p => seen.push({ k: p.k, at: p.at, view: <>{p.rows.map((r, i) => <React.Fragment key={i}>{r}</React.Fragment>)}</> }));
+    if (info && info.answer) { seen.push({ k: e.id + '-answer', at: info.answer.at || part.at, view: answerOf(e) }); if (info.question) pairs.push(e.id); }
+  });
+  seen.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const ringing = items.find(e => e.id === calling);
   return (
-    <div className="card msg-box msg-reader" ref={box}>
-      {info && <button type="button" className={'msg-sumbtn' + (summary ? ' on' : '')} aria-pressed={summary} onClick={() => setSummary(s => !s)}>Summary</button>}
-      <div className="msg-title">{MSG_LABEL[entry.channel]} · {entry.who} · {msgReadWhen(entry.at)}</div>
-      <div className="msg-sub">{msgSubline(entry) || '\u00a0'}</div>
-      {body}
-      {calling && <MsgCallBack entry={entry} myNumber={myNumber} onDone={done} onClose={() => setCalling(false)} />}
+    <div className="msg-calls" ref={all}>
+      <MsgLines of={all} pairs={pairs} />
+      {seen.map(p => <div key={p.k} data-part={p.k} className="msg-bubs msg-bubs-call">{p.view}</div>)}
+      {ringing && <MsgCallBack entry={ringing} myNumber={myNumber} onDone={done} onClose={() => setCalling('')} />}
+    </div>
+  );
+}
+
+/* box 2: one conversation. It opens at the newest, or at the call with the open question */
+function MsgReader({ conv, me, myNumber, onChanged, onDelete, say, atQuestion }) {
+  const box = useRef(null), inner = useRef(null);
+  const id = conv ? conv.id : '';
+  useEffect(() => {
+    const b = box.current, el = inner.current; if (!b || !el) return;
+    let held = true;                              // stays at the newest while emails and pictures arrive, until someone scrolls
+    const place = () => {
+      if (!held) return;
+      const all = el.querySelectorAll('[data-part]'), q = atQuestion && el.querySelector('.msg-q'), at = (q && q.closest('[data-part]')) || all[all.length - 1];
+      b.scrollTop = at ? at.offsetTop - 14 : b.scrollHeight;
+    };
+    const free = () => { held = false; };
+    place();
+    const watch = new ResizeObserver(place); watch.observe(el);
+    const ev = ['wheel', 'touchstart', 'pointerdown', 'keydown']; ev.forEach(k => b.addEventListener(k, free, { passive: true }));
+    return () => { watch.disconnect(); ev.forEach(k => b.removeEventListener(k, free)); };
+  }, [id, atQuestion]);
+  if (!conv) return <div className="card msg-box msg-reader"><div className="msg-none">No messages</div></div>;
+
+  const { items, channel, name } = conv, last = items[items.length - 1], f = last.folk;
+  const sub = [channel === 'call' ? msgPhone(last.number || f.to) : channel === 'text' ? msgPhone(f.to) : f.to, channel === 'email' ? items[0].subject : ''].filter(Boolean).join(' · ');
+  const drop = (e, extra) => (onDelete ? () => onDelete({ id: e.id, who: f.key, ...extra }) : null);
+  const mine = me && f.key === me.emailLower;
+  let body, day = '';
+  if (channel === 'email') {
+    body = items.map(e => (
+      <div className="msg-ml" key={e.id} data-part={e.id}>
+        <div className="msg-part">{[e.direction === 'inbound' ? name : 'People Portal', msgFullWhen(e.at)].join(' · ')}</div>
+        {e.long ? <div className="msg-none">Loading…</div> : <div className="msg-mail"><div className="msg-mail-frame"><MsgEmail html={e.body} /></div></div>}
+      </div>
+    ));
+  } else if (channel === 'call') {
+    body = <MsgCalls key={conv.id} items={items.map(e => ((e.folks || []).length > 1 ? { ...e, who: f.to || name } : e))} me={me} myNumber={myNumber} onChanged={onChanged} dropOf={drop} say={say} />;
+  } else {
+    /* the messages and the answers to them, each at its own time */
+    const said = items.flatMap(e => [
+      ...(e.body && !e.folk.gone ? [{ k: e.id, at: e.at, e }] : []),
+      ...e.replies.map((r, i) => ({ k: e.id + '-' + (r.id || i), at: r.at, e, r })),
+    ]).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    body = <div className="msg-bubs">{said.map(({ k, at, e, r }) => {
+      const first = msgDayKey(at) !== day; day = msgDayKey(at);
+      return (
+        <React.Fragment key={k}>
+          {first && <div className="msg-part">{msgDayName(at)}</div>}
+          {r ? <MsgSaid side={mine ? 'r' : 'l'} tone="them" name={name} at={at} onDelete={r.id ? drop(e, { reply: r.id }) : null}>{r.text}</MsgSaid>
+            : <MsgSaid side="l" tone={channel === 'chat' ? 'card' : 'riley'} name="People Portal" at={at} onDelete={drop(e)}>
+              {e.todo ? <><b>{e.body.split('\n')[0]}</b>{'\n' + e.body.split('\n').slice(1).join('\n') + '\n'}<button type="button" className="msg-todo" onClick={() => window.dispatchEvent(new Event('pd-open-todo'))}>Open To Do</button></> : e.body}
+            </MsgSaid>}
+        </React.Fragment>
+      );
+    })}</div>;
+  }
+  return (
+    <div className="card msg-box msg-reader">
+      <div className="msg-rh">
+        {channel === 'email' && onDelete && <button type="button" className="msg-gb msg-rdel" onClick={drop(last)}>Delete</button>}
+        <div className="msg-title">{MSG_LABEL[channel]} · {name}</div>
+        <div className="msg-sub">{sub || '\u00a0'}</div>
+      </div>
+      <div className="msg-rb" ref={box} tabIndex={0} role="region" aria-label={`${MSG_LABEL[channel]} · ${name}`}><div ref={inner}>{body}</div></div>
     </div>
   );
 }
@@ -506,18 +651,12 @@ function MsgStyles() {
 [data-theme="dark"]{--msg-p-bg:oklch(0.33 0.09 298);--msg-p-line:oklch(0.68 0.16 298);--msg-p-ink:oklch(0.9 0.06 298);--msg-p-soft:oklch(0.28 0.05 298);
   --msg-test:oklch(0.5 calc(var(--accent-chroma) * 0.3) var(--accent-hue))}
 .msg{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) 46px;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--gap);font-size:14px;color:var(--ink)}
-.msg-head{grid-column:1;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+.msg-head{grid-column:1 / 3;position:relative;z-index:6;display:flex;align-items:center;gap:12px;min-width:0}.msg-head h1{margin-right:8px}
 .msg-box{min-height:0;min-width:0;overflow:auto}
 .msg-list{grid-column:1;grid-row:2 / 4;padding:0;display:flex;flex-direction:column;overflow:hidden;container-type:inline-size}
-.msg-tools{flex:none;display:grid;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
-.msg-chips{display:flex;gap:6px;flex-wrap:wrap}
-.msg-tools-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.msg-fb{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12.5px;font-weight:700;line-height:1.5;padding:2px 11px;border-radius:var(--r-pill);border:1.5px solid var(--line);background:var(--surface);color:var(--ink-2);cursor:pointer;white-space:nowrap}
-.msg-fb:hover{border-color:var(--ink-3)}
-.msg-fb.on{background:var(--ink);border-color:var(--ink);color:var(--surface)}
-.msg-sort{padding:3px 8px;font-size:13px}
 .msg-rows{flex:1;min-height:0;overflow:auto;padding:0 8px 8px}
-.msg-group{position:sticky;top:0;z-index:1;padding:10px 12px 5px;background:var(--surface);font-size:12.5px;font-weight:700;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg-group{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;width:100%;padding:11px 10px 9px;border:0;border-bottom:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px;font-weight:700;text-align:left;cursor:pointer}
+.msg-group:hover{background:var(--surface-2)}
 .msg-person{position:relative;flex:none;width:260px;max-width:60%}
 .msg-person-btn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;cursor:pointer;text-align:left}
 .msg-person-btn span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -529,37 +668,42 @@ function MsgStyles() {
 .msg-person-opt.on{font-weight:700}
 .msg-field{font:inherit;font-size:13.5px;color:var(--ink);background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r-sm);padding:7px 10px;outline:none;min-width:0}
 .msg-field:focus-visible,.msg-answer textarea:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
-.msg-one .msg-head{grid-column:1 / 3}
 .msg-one .msg-reader,.msg-read .msg-reader{grid-row:2 / 4}
 .msg-todo{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--accent-strong);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .msg-search{flex:1;max-width:260px}:is([data-font=terminal],[data-font=bold])[data-textsize=l] .msg-head{gap:8px}:is([data-font=terminal],[data-font=bold])[data-textsize=l] .msg-search{padding-inline:7px;font-size:12.5px}
 .msg-p{border-bottom:1px solid var(--line-soft)}
 .msg-pr,.msg-kr,.msg-mr{display:flex;align-items:center;gap:9px;width:100%;border:0;border-radius:var(--r-sm);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.msg-pr{padding:11px 10px;font-size:14.5px}.msg-pr b{font-weight:600;min-width:0}.msg-pr .msg-li-when,.msg-kr em{margin-left:auto}
-.msg-kr{padding:7px 10px 7px 32px;font-weight:600}.msg-kr em{font-style:normal;font-weight:400;color:var(--ink-2)}
+.msg-pr{scroll-margin-top:42px;padding:11px 10px;font-size:14.5px}.msg-pr b{font-weight:600;min-width:0}.msg-pr .msg-li-when,.msg-kr em{margin-left:auto}
+.msg-kr>i.gap{flex:none;width:12px}.msg-kr{padding:7px 10px 7px 32px;font-weight:600}.msg-kr em{font-style:normal;font-weight:400;color:var(--ink-2)}
 .msg-mr{align-items:baseline;justify-content:space-between;padding:7px 10px 7px 55px;line-height:1.35}.msg-mr>span:first-child{min-width:0;overflow-wrap:anywhere}
-.msg-p.on{padding-bottom:6px}.msg-pr:hover,.msg-kr:hover,.msg-mr:hover{background:var(--surface-2)}.msg-mr.on{background:var(--accent-soft)}
+.msg-p.on{padding-bottom:6px}.msg-pr:hover,.msg-kr:hover,.msg-mr:hover{background:var(--surface-2)}.msg-mr.on,.msg-kr.on{background:var(--accent-soft)}
 .msg-pr:focus-visible,.msg-kr:focus-visible,.msg-mr:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .msg-drawer .msg-person{position:absolute;left:18px;top:8px;width:220px}.msg-drawer .msg-dia-wrap{padding-top:26px}.msg-drawer .msg-person-pop{top:auto;bottom:calc(100% + 6px)}
-.msg-li{display:flex;gap:12px;align-items:center;width:100%;padding:7px 12px;border:0;border-radius:var(--r-sm);background:none;color:inherit;font:inherit;font-size:14px;text-align:left;cursor:pointer}
-.msg-li:hover{background:var(--surface-2)}
-.msg-li.on{background:var(--accent-soft)}
-.msg-li:focus-visible,.msg-fb:focus-visible,.msg-person-btn:focus-visible,.msg-strip:focus-visible,.msg-gear:focus-visible,.msg-sumbtn:focus-visible,.msg-pb:focus-visible,.msg-gb:focus-visible,.msg-q:focus-visible,.msg-copy:focus-visible,.msg-set-val:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.msg-li-type{flex:none;width:100px;display:flex;align-items:center;gap:8px;white-space:nowrap}
-.msg-li-mid{flex:1;min-width:0}
-.msg-li-who,.msg-li-det{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.msg-li-det{font-size:12.5px;color:var(--ink-2)}
+.msg-group:focus-visible,.msg-rb:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.msg-person-btn:focus-visible,.msg-strip:focus-visible,.msg-gear:focus-visible,.msg-sumbtn:focus-visible,.msg-del:focus-visible,.msg-pb:focus-visible,.msg-gb:focus-visible,.msg-q:focus-visible,.msg-copy:focus-visible,.msg-set-val:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .msg-li-when{flex:none;color:var(--ink-2);white-space:nowrap}
-@container (max-width:300px){.msg-li{flex-wrap:wrap;gap:2px 10px}.msg-li-type{width:auto;flex:1}.msg-li-mid{order:3;flex:1 1 100%}.msg-li-when{font-size:12.5px}.msg-tools{padding:8px}.msg-tools-row{flex-wrap:wrap}.msg-fb{font-size:11.5px;padding:1px 7px}.msg-fb .msg-dot{width:7px;height:7px}.msg-sort{width:100%}}
 .msg-dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:var(--msg-p-line)}
 .msg-none{padding:20px;text-align:center;color:var(--ink-3);font-size:13.5px}
-.msg-reader{grid-column:2;grid-row:2;padding:18px;position:relative;container-type:inline-size}
+.msg-reader{grid-column:2;grid-row:2;padding:0;position:relative;display:flex;flex-direction:column;overflow:hidden;container-type:inline-size}
+.msg-rh{flex:none;position:relative;padding:16px 18px 0}
+.msg-rb{flex:1;min-height:0;position:relative;overflow:auto;padding:14px 18px 18px}
+.msg-gb.msg-rdel{position:absolute;top:14px;right:18px;border-color:var(--line);color:var(--ink)}
+.msg-head .ats-filt .ats-fld{width:100%;height:36px;border-radius:11px;font-size:14px;text-align:center;text-align-last:center}
+.msg-calls{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding-left:46px}
+.msg-lines{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.msg-lines path{fill:none;stroke:var(--msg-p-line);stroke-width:1.5}.msg-lines path.gap{stroke:var(--surface);stroke-width:11}
+.msg-qrow{display:flex;flex-direction:column;gap:12px}
+.msg-callhd{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;font-size:13px;font-weight:700;color:var(--ink)}
+.msg-callhd::before,.msg-callhd::after{content:"";flex:1;min-width:12px;height:1px;background:var(--line)}
+.msg-ml+.msg-ml{margin-top:20px}.msg-ml .msg-part{margin:0 0 8px}
+.msg-del{font:inherit;font-size:12.5px;font-weight:600;padding:0 6px;border:0;border-radius:4px;background:none;color:var(--ink-3);cursor:pointer}
+.msg-by .msg-del{margin-left:4px}.msg-del:hover{color:var(--danger);text-decoration:underline;text-underline-offset:2px}
 .msg-title{font-family:var(--font-display);font-size:calc(18px*var(--dk,1));font-weight:var(--dw,600);letter-spacing:var(--dt,-0.01em);padding-right:100px}
-.msg-sub{font-size:13px;color:var(--ink-2);padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
-.msg-sumbtn{position:absolute;top:16px;right:18px;font:inherit;font-size:13px;font-weight:700;padding:4px 12px;border-radius:var(--r-sm);border:1.5px solid var(--msg-p-line);background:none;color:var(--msg-p-ink);cursor:pointer}
+.msg-sub{font-size:13px;color:var(--ink-2);padding-bottom:10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.msg-sumbtn{font:inherit;font-size:12.5px;font-weight:700;padding:2px 10px;border-radius:var(--r-sm);border:1.5px solid var(--msg-p-line);background:none;color:var(--msg-p-ink);cursor:pointer}
 .msg-sumbtn.on{background:var(--msg-p-line);color:#fff}
 .msg-bubs{display:flex;flex-direction:column;gap:8px;font-size:14.5px;line-height:1.5}
-.msg-bubs-call{gap:12px;padding:0 9px 9px}
+.msg-bubs-call{gap:12px;padding:0 9px 0 0}
 .msg-said{display:flex;flex-direction:column;max-width:70%}
 .msg-said-r{align-self:flex-end;align-items:flex-end}
 .msg-said-l{align-self:flex-start;align-items:flex-start}
@@ -632,7 +776,7 @@ function MsgStyles() {
 .msg-dia-c .msg-send text{font-size:10.5px}
 @container (max-width:420px){.msg-said{max-width:88%}.msg-title{font-size:calc(16px*var(--dk,1))}}
 @media (max-width:900px){
-  .msg-head{grid-column:1 / 3}
+  .msg-head{flex-wrap:wrap}
   .msg-list{grid-row:2}
   .msg-strip{grid-column:1 / 3;gap:10px;padding:0 12px;font-size:13px}
   .msg-chip{font-size:11.5px;padding:1px 7px}
@@ -676,9 +820,11 @@ function Outbox({ me, flash, applicant, openPerson }) {
   const [who, setWho] = useState('');            // who Send test goes to: '' is Everyone, else a person's email
   const [search, setSearch] = useState('');
   const [person, setPerson] = useState(applicant ? 'them' : openPerson || '');   // the person open in the list
-  const [picked, setPicked] = useState('');      // the open message's id
+  const [sel, setSel] = useState(null);          // the open conversation: { key, channel, thread }
   const [kind, setKind] = useState(applicant || openPerson ? 'email' : '');   // the type open under them
-  const [onlyQ, setOnlyQ] = useState(false);     // only calls with a question nobody has answered
+  const [filter, setFilter] = useState(MSG_NO_FILTER);
+  const [sort, setSort] = useState('new');
+  const [shut, setShut] = useState({});          // the groups folded away
   const [full, setFull] = useState({});          // long messages read in full, by id
   const [open, setOpen] = useState(false);       // the drawer
   const [gear, setGear] = useState(false);
@@ -715,19 +861,25 @@ function Outbox({ me, flash, applicant, openPerson }) {
   }, [!!data]);
 
   const term = search.trim().toLowerCase();
-  const people = msgPeople(((data && data.entries) || []).filter(e => !onlyQ || msgOpen(e))).filter(p => !term || p.name.toLowerCase().includes(term) || p.key.includes(term));
-  const entries = people.reduce((all, p) => all.concat(p.items), []);
-  const inOpen = (people.find(p => p.key === person) || { items: [] }).items.filter(e => e.channel === kind);
-  const current = entries.find(e => e.id === picked) || inOpen[0] || entries[0] || null;
-  const shown = current && full[current.id] ? full[current.id] : current;
+  const everyone = msgPeople((data && data.entries) || []);
+  const people = msgListed(everyone, filter, sort, term);
+  /* what is open: the conversation picked, else the person opened, else the first on the list */
+  const wanted = sel && people.some(p => p.key === sel.key) ? sel : null;
+  const whole = (key) => everyone.find(p => p.key === key);
+  const newest = (p, channel) => { const e = p && p.items.filter(x => !channel || x.channel === channel)[0]; return e ? msgConv(whole(p.key), e.channel, msgThread(e)) : null; };
+  const conv = (wanted && msgConv(whole(wanted.key), wanted.channel, wanted.thread)) || (wanted && newest(people.find(p => p.key === wanted.key), wanted.channel))
+    || newest(people.find(p => p.key === person), kind) || newest(MSG_GROUPS.map(([id]) => people.find(p => p.group === id)).find(Boolean));
+  const shown = conv && { ...conv, items: conv.items.map(e => (full[e.id] ? { ...e, ...full[e.id], folk: e.folk, replies: e.replies } : e)) };
+  const long = conv ? conv.items.filter(e => e.long && !full[e.id]).map(e => e.id).join() : '';
   useEffect(() => {
-    if (!current || !current.long || full[current.id]) return;
-    pdApi('/api/outbox', { query: { id: current.id } }).then(r => setFull(f => ({ ...f, [r.entry.id]: r.entry }))).catch(e => say(e.message || 'Could not load the message'));
-  }, [current && current.id]);
+    if (!long) return;
+    long.split(',').forEach(id => pdApi('/api/outbox', { query: { id } }).then(r => setFull(f => ({ ...f, [r.entry.id]: r.entry }))).catch(e => say(e.message || 'Could not load the message')));
+  }, [long]);
   const changed = (entry) => {
     setFull(f => ({ ...f, [entry.id]: entry }));
     setData(d => ({ ...d, entries: d.entries.map(e => (e.id === entry.id ? { ...e, info: entry.info } : e)) }));
   };
+  const remove = (what) => pdApi('/api/outbox', { method: 'POST', body: { action: 'delete', ...what } }).then(() => { say('Deleted'); return load(); }).catch(e => say(e.message || 'Not deleted'));
 
   const title = <h1 style={{ fontSize: 'calc(clamp(22px, 3vw, 28px) * var(--dk, 1))' }}>{applicant ? 'Messages · ' + applicant.name : 'Messages'}</h1>;
   if (error && !data) return <div className="fade-in">{title}<p style={{ color: 'var(--ink-2)', marginTop: 10 }}>{error}</p></div>;
@@ -758,6 +910,38 @@ function Outbox({ me, flash, applicant, openPerson }) {
     setBusy(false);
     load();
   };
+  /* one person on the list, and the types under them. An email opens to its conversations; the
+     others are one conversation each, so pressing the type opens it */
+  const row = (p) => {
+    const on = p.key === person, isOpen = (channel, thread) => !!conv && conv.key === p.key && conv.channel === channel && (thread === undefined || conv.thread === thread);
+    const go = (channel, thread) => setSel({ key: p.key, channel, thread });
+    return (
+      <div key={p.key} className={'msg-p' + (on ? ' on' : '')}>
+        <button type="button" className="msg-pr" aria-expanded={on} ref={on ? atPerson : null} onClick={() => { setPerson(on ? '' : p.key); setKind(''); }}>
+          <Icon name="chevron" style={{ width: 14, height: 14, flex: 'none', transform: on ? 'rotate(90deg)' : 'none' }} />
+          <b>{p.name}</b>{p.items.some(msgOpen) && <i className="msg-dot" aria-label="Unanswered question" />}<span className="msg-li-when">{msgListWhen(p.at)}</span>
+        </button>
+        {on && MSG_CHANNELS.map(([id, label]) => {
+          const items = p.items.filter(e => e.channel === id), mails = id === 'email' ? msgMails(items) : null, down = !!mails && kind === id;
+          if (!items.length) return null;
+          return (
+            <React.Fragment key={id}>
+              <button type="button" className={'msg-kr' + (!mails && isOpen(id) ? ' on' : '')} {...(mails ? { 'aria-expanded': down } : { 'aria-current': isOpen(id) })}
+                onClick={() => { if (!mails) { setKind(id); go(id, ''); } else { setKind(down ? '' : id); if (!down) go(id, mails[0].thread); } }}>
+                {mails ? <Icon name="chevron" style={{ width: 12, height: 12, flex: 'none', transform: down ? 'rotate(90deg)' : 'none' }} /> : <i className="gap" />}
+                <span>{label}</span>{items.some(msgOpen) && <i className="msg-dot" aria-label="Unanswered question" />}<em>{mails ? mails.length : items.reduce((n, e) => n + (e.folk.gone ? 0 : 1) + (id === 'text' ? e.replies.length : 0), 0)}</em>
+              </button>
+              {down && mails.map(m => (
+                <button type="button" key={m.thread} aria-current={isOpen(id, m.thread)} className={'msg-mr' + (isOpen(id, m.thread) ? ' on' : '')} onClick={() => go(id, m.thread)}>
+                  <span>{m.subject}</span><span className="msg-li-when">{msgListWhen(m.at)}</span>
+                </button>
+              ))}
+            </React.Fragment>
+          );
+        })}
+      </div>
+    );
+  };
   const pressSend = (channel) => (who ? sendTest(channel, [who]) : setConfirm({ channel }));
 
   return (
@@ -765,45 +949,31 @@ function Outbox({ me, flash, applicant, openPerson }) {
       <MsgStyles />
       <div className="msg-head">
         {title}
-        {!applicant && <><input className="msg-field msg-search" aria-label="Search" placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} />
-        <button type="button" className={'msg-fb' + (onlyQ ? ' on' : '')} aria-pressed={onlyQ} onClick={() => { setOnlyQ(v => !v); setPicked(''); }}><i className="msg-dot" aria-hidden="true" />Questions</button></>}
+        {!applicant && <>
+          <MsgFilter value={filter} people={everyone} onChange={setFilter} />
+          <MsgSort value={sort} onChange={setSort} />
+          <input className="msg-field msg-search" aria-label="Search" placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} /></>}
       </div>
 
       <div className="card msg-box msg-list">
         <div className="msg-rows">
-          {people.map(p => {
-            const on = p.key === person;
+          {MSG_GROUPS.map(([group, label]) => {
+            const mine = people.filter(p => p.group === group), down = applicant || !!term || !shut[group];
+            if (!mine.length) return null;
             return (
-              <div key={p.key} className={'msg-p' + (on ? ' on' : '')}>
-                <button type="button" className="msg-pr" aria-expanded={on} ref={on ? atPerson : null} onClick={() => { setPerson(on ? '' : p.key); setKind(''); }}>
-                  <Icon name="chevron" style={{ width: 14, height: 14, flex: 'none', transform: on ? 'rotate(90deg)' : 'none' }} />
-                  <b>{p.name}</b>{p.items.some(msgOpen) && <i className="msg-dot" aria-label="Unanswered question" />}<span className="msg-li-when">{msgListWhen(p.at)}</span>
-                </button>
-                {on && MSG_CHANNELS.map(([id, label]) => {
-                  const items = p.items.filter(e => e.channel === id), down = kind === id;
-                  if (!items.length) return null;
-                  return (
-                    <React.Fragment key={id}>
-                      <button type="button" className="msg-kr" aria-expanded={down} onClick={() => setKind(down ? '' : id)}>
-                        <Icon name="chevron" style={{ width: 12, height: 12, flex: 'none', transform: down ? 'rotate(90deg)' : 'none' }} />
-                        <span>{label}</span>{items.some(msgOpen) && <i className="msg-dot" aria-label="Unanswered question" />}<em>{items.length}</em>
-                      </button>
-                      {down && items.map(e => (
-                        <button type="button" key={e.id} aria-current={!!current && e.id === current.id} className={'msg-mr' + (current && e.id === current.id ? ' on' : '')} onClick={() => setPicked(e.id)}>
-                          <span>{msgDetail(e) || label}{msgOpen(e) && <> <i className="msg-dot" aria-label="Unanswered question" /></>}</span><span className="msg-li-when">{msgListWhen(e.at)}</span>
-                        </button>
-                      ))}
-                    </React.Fragment>
-                  );
-                })}
-              </div>
+              <React.Fragment key={group}>
+                {!applicant && <button type="button" className="msg-group" aria-expanded={down} onClick={() => setShut(v => ({ ...v, [group]: !v[group] }))}>
+                  <Icon name="chevron" style={{ width: 14, height: 14, flex: 'none', transform: down ? 'rotate(90deg)' : 'none' }} />{label} · {mine.length}
+                </button>}
+                {down && mine.map(row)}
+              </React.Fragment>
             );
           })}
-          {!entries.length && <div className="msg-none">No messages</div>}
+          {!people.length && <div className="msg-none">No messages</div>}
         </div>
       </div>
 
-      <MsgReader entry={shown} me={me} myNumber={(data.me || {}).number} onChanged={changed} say={say} />
+      <MsgReader conv={shown} me={me} myNumber={(data.me || {}).number} onChanged={changed} onDelete={admin ? remove : null} say={say} atQuestion={filter.question} />
       {admin && <><button type="button" className="card msg-strip" aria-expanded={open} aria-controls="msg-drawer" onClick={() => setOpen(o => !o)}>
         {MSG_CHANNELS.map(([id, label]) => <span className="msg-si" key={id}><b>{label}</b><i className={'msg-chip ' + (live[id] ? 'msg-chip-live' : 'msg-chip-test')}>{live[id] ? 'Live' : 'Test'}</i></span>)}
         <span className={'msg-chev' + (open ? ' up' : '')} aria-hidden="true"><Icon name="chevron" style={{ width: 16, height: 16 }} /></span>

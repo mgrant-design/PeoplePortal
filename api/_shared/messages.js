@@ -1,6 +1,13 @@
 /* api/_shared/messages.js — a saved message as a screen shows it, for the Messages page
-   (api/outbox) and for one applicant's messages (api/applicants). `folks` ({ key, name }) is
-   who it stands under in the list; a Google Chat space's posts have none and stand under the space. */
+   (api/outbox) and for one applicant's messages (api/applicants). `folks` ({ key, name, to }) is
+   who it stands under in the list and where it went for them; a Google Chat space's posts have
+   none and stand under the space.
+
+   Deleting in the Outbox hides a message and keeps it: the saved entry gets a line in `deleted`
+     { who, at, by, byName, replies, parts }
+   where `who` is the person it was deleted under ('' when it was for one person or a space), and
+   `replies` and `parts` count what had come in by then. Something new from that person brings the
+   message back. One answer to a text is deleted on its own (`deleted` on the reply). */
 const outbound = require('./outbound');
 const texts = require('./texts');
 const { withoutAmounts } = require('./hiring-rules');
@@ -44,12 +51,12 @@ function forWhom(entry, employees) {
     if (e && e.workEmail) keys.push(lower(e.workEmail));
     // one row per person on the Messages page, whichever address or number a message used
     const key = (e && lower(e.workEmail)) || lower(p.email) || p.phone || lower(p.name);
-    if (key && !folks.some(f => f.key === key)) folks.push({ key, name: (e ? nameOf(e) : p.name) || p.email || p.phone });
+    if (key && !folks.some(f => f.key === key)) folks.push({ key, name: (e ? nameOf(e) : p.name) || p.email || p.phone, to: (/^(text|call)$/.test(entry.channel) ? p.phone : p.email) || p.email || p.phone || '', ...(e ? { staff: true, office: e.location || '' } : {}) });
   });
   const shown = names.filter(Boolean);
   /* a screening call rings the manager and is about the applicant: it stands under the applicant */
   const about = entry.applicantId && entry.channel === 'call' && /^Screening call/.test(entry.why || '') && entry.info && (entry.info.email || entry.info.name) ? entry.info : null;
-  if (about) folks.splice(0, folks.length, { key: lower(about.email) || lower(about.name), name: about.name || about.email });
+  if (about) folks.splice(0, folks.length, { key: lower(about.email) || lower(about.name), name: about.name || about.email, to: about.number || '' });
   return { who: shown.length > 1 ? `${shown.length} people` : shown[0] || space || (entry.intended || [])[0] || '', space, folks: space ? [] : folks, keys: [...new Set(keys)] };
 }
 
@@ -77,17 +84,39 @@ function onlyFor({ team, applicants, employees }) {
   };
 }
 
-function shape(entry, employees, { full, seesPay } = {}) {
-  const { who, keys, space, folks } = forWhom(entry, employees);
+/* ---- deleted messages ---- */
+const parts = (entry) => (entry.turns || []).filter(t => t.who === 'mark').length;
+/* the saved line for a message deleted under `who`, as it stands now */
+const deletion = (entry, who, by) => ({ who, ...by, replies: (entry.replies || []).length, parts: parts(entry) });
+/* is it hidden from the list for this person? `list`: every saved message, to see whether an
+   email it is in one conversation with has come in since */
+function hiddenFor(entry, key, list) {
+  const mine = (e) => (e.deleted || []).filter(d => !d.who || d.who === key).pop(), d = mine(entry);
+  if (!d) return false;
+  if (entry.channel === 'email') return !(entry.threadId && (list || []).some(e => e.threadId === entry.threadId && e.direction === 'inbound' && !mine(e)));
+  return !(entry.replies || []).slice(d.replies).some(r => !r.deleted) && parts(entry) <= d.parts;
+}
+
+/* → what a screen shows, or null when all of it is deleted */
+function shape(entry, employees, { full, seesPay, list } = {}) {
+  const { who, keys, space, folks: all } = forWhom(entry, employees);
+  const replies = (entry.replies || []).filter(r => !r.deleted).map(r => {
+    const f = forWhom({ ...entry, people: [(entry.people || []).find(p => p.phone && p.phone === r.from) || { phone: r.from }] }, employees);
+    const key = all.length === 1 ? all[0].key : (f.folks[0] || {}).key;
+    return { id: r.sid || '', at: r.at, text: r.text, who: f.who, key: all.some(x => x.key === key) ? key : '' };
+  });
+  /* `gone`: the message is deleted for them, and an answer of theirs is still there */
+  const folks = all.map(f => !hiddenFor(entry, f.key, list) ? f : replies.some(r => !r.key || r.key === f.key) ? { ...f, gone: true } : null).filter(Boolean);
+  if (all.length ? !folks.length : hiddenFor(entry, '', list)) return null;
   const body = readable(entry, seesPay);
   const long = !full && body.length > LONG;
   return {
-    id: entry.id, at: entry.at, channel: entry.channel, live: entry.mode === 'live', who, keys, folks, ...(entry.todo ? { todo: true } : {}),
+    id: entry.id, thread: entry.threadId || '', at: entry.at, channel: entry.channel, ...(entry.applicantId ? { applicant: true } : {}), live: entry.mode === 'live', who, keys, folks, ...(entry.todo ? { todo: true } : {}),
     names: (entry.people || []).map(p => p.name).filter(Boolean), to: (entry.intended || []),
     space, subject: entry.subject || '', outcome: entry.outcome || '', reason: entry.reason || '', sentTo: entry.sentTo || [],
     body: long ? '' : body, long,
     direction: entry.direction || '', number: entry.number || '', how: entry.how || '', seconds: entry.seconds || 0,
-    turns: entry.turns || null, info: entry.info || null, replies: (entry.replies || []).map(r => ({ at: r.at, text: r.text, who: forWhom({ ...entry, people: [(entry.people || []).find(p => p.phone && p.phone === r.from) || { phone: r.from }] }, employees).who })),
+    turns: entry.turns || null, info: entry.info || null, replies,
   };
 }
 
@@ -104,8 +133,10 @@ function isAbout(entry, rec) {
 /* one applicant's messages, newest first, in full */
 async function forApplicant(rec, { seesPay } = {}) {
   await outbound.collectReplies();
-  return (await outbound.listOutbox()).filter(e => isAbout(e, rec)).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
-    .map(e => ({ ...shape(e, [], { full: true, seesPay }), who: rec.name || rec.email || '', folks: [{ key: 'them', name: rec.name || rec.email || '' }], info: null }));
+  const list = await outbound.listOutbox(), name = rec.name || rec.email || '';
+  return list.filter(e => isAbout(e, rec)).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
+    .map(e => shape(e, [], { full: true, seesPay, list })).filter(Boolean)
+    .map(m => { const f = m.folks[0] || {}; return { ...m, who: name, folks: [{ key: 'them', name, to: f.to || '', ...(f.gone ? { gone: true } : {}) }], replies: m.replies.map(r => ({ ...r, key: 'them' })), info: null }; });
 }
 
-module.exports = { shape, forApplicant, onlyFor };
+module.exports = { shape, forApplicant, onlyFor, forWhom, deletion };
