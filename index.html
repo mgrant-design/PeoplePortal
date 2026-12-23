@@ -80,7 +80,7 @@
 
   <!-- AI transport config for Riley/Harper. The transport itself (llm.js) is only used
        when you open an assistant, so it's deferred to Tier 3 — see __PD_DEFERRED_REST. -->
-  <script>window.PD_AI = { transport: 'auto', endpoint: '/api/ai', model: null };</script>
+  <script>window.PD_AI = { endpoint: '/api/ai', model: null };</script>
   <script src="sounds.js"></script>
   <!-- SignalR browser client — lets a logged-in tab hold a live connection so notices
        sent to this person arrive (and ding) instantly instead of on the next poll. -->

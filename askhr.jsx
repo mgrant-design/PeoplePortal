@@ -128,8 +128,7 @@ function HRAdvisorChat({ me }) {
     setMsgs(next); setQ(''); setBusy(true);
     let answer = null;
     try {
-      // Through the shared transport wrapper (PD_LLM): sandbox → window.claude,
-      // production → the server AI proxy. Same call for Riley and Harper.
+      // Through the shared transport wrapper (PD_LLM) to the server AI proxy. Same call for Riley and Harper.
       const messages = next.filter(m => m.who !== 'sys').map(m => ({
         role: m.who === 'me' ? 'user' : 'assistant', content: m.text
       }));

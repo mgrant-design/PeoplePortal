@@ -142,16 +142,8 @@ function SourceFinder({ onAdd, existingTitles, flash }) {
   const run = async (text) => {
     const q = (text || topic).trim(); if (!q || busy) return;
     setTopic(q); setBusy(true); setResults(null); setAdded({});
-    let out = null, usedLive = false;
-    try {
-      if (window.claude && typeof window.claude.complete === 'function') {
-        const raw = await window.claude.complete(`${SOURCE_FINDER_PROMPT}\n\nTopic: ${q}`);
-        const m = raw && raw.match(/\[[\s\S]*\]/);
-        if (m) { const parsed = JSON.parse(m[0]); if (Array.isArray(parsed) && parsed.length) { out = parsed.filter(x => x && x.title && x.provider); usedLive = true; } }
-      }
-    } catch (e) { out = null; }
-    if (!out || !out.length) out = trainingSourceFallback(q);
-    setLive(usedLive); setResults(out); setBusy(false);
+    const out = trainingSourceFallback(q);
+    setLive(false); setResults(out); setBusy(false);
   };
 
   const fmtType = (f) => { const s = (f || '').toLowerCase(); return ['article', 'webinar', 'video', 'course'].includes(s) ? s : 'link'; };
