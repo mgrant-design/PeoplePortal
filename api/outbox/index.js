@@ -38,6 +38,8 @@ const SHOWN = 300;
 const APP = db.collPath('appState');
 const NUMBERS_DOC = 'callback-numbers';     // appState document: the number each person is rung on for a call back
 const lower = (v) => String(v || '').trim().toLowerCase();
+/* a message that never went out is not listed, unless someone has written back to it */
+const wentOut = (e) => !['recorded', 'failed'].includes(e.outcome) || (e.replies || []).length > 0;
 const nameOf = (e) => `${e.first || ''} ${e.last || ''}`.trim() || e.name || e.workEmail || '';
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -83,7 +85,7 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
       try { const next = await outbound.pullCallText(e); if (next) listed = listed.map(x => x.id === e.id ? next : x); }
       catch (err) { console.log('call text', e.id, err.message); }
     }
-    const entries = listed.map(db.strip).map(theirs).filter(Boolean).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    const entries = listed.filter(wentOut).map(db.strip).map(theirs).filter(Boolean).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
     const saved = (await numbers()).numbers[myEmail];
     return { status: 200, body: {
       entries: entries.slice(0, SHOWN).map(e => show(e)),

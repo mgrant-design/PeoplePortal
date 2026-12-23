@@ -219,7 +219,7 @@ test('a notice one person sends another reaches that person while every channel 
 
 /* ---- the Messages page ---- */
 const boxDocs = [
-  { id: 'ob-1', kind: 'outbox', at: '2026-12-01T10:00:00.000Z', channel: 'text', mode: 'redirect', outcome: 'recorded', people: [{ name: '', email: '', phone: '+16315550199' }], intended: ['+16315550199'], body: 'older' },
+  { id: 'ob-1', kind: 'outbox', at: '2026-12-01T10:00:00.000Z', channel: 'text', mode: 'redirect', outcome: 'redirected', people: [{ name: '', email: '', phone: '+16315550199' }], intended: ['+16315550199'], body: 'older' },
   { id: 'ob-2', kind: 'outbox', at: '2026-12-02T10:00:00.000Z', channel: 'chat', mode: 'live', outcome: 'sent', people: [], space: 'Hiring', intended: ['Hiring space'], body: 'newer' },
   { id: 'ob-3', kind: 'outbox', at: '2026-12-03T10:00:00.000Z', channel: 'email', mode: 'live', outcome: 'sent', people: [{ name: 'Eli Emp', email: 'eli@puredental.com' }, { name: 'Sam Sup', email: 'sam@puredental.com' }], intended: [], subject: 'Hi', body: 'x'.repeat(5000) },
   { id: 'ob-4', kind: 'outbox', at: '2026-12-04T10:00:00.000Z', channel: 'account', outcome: 'recorded', intended: ['eli@puredental.com'], subject: 'Would make a Google Workspace account', body: '' },
@@ -254,6 +254,12 @@ test('Messages lists emails, texts, calls and Chat posts newest first, says who 
     assert.equal(r.body.status.testChatSpaceName, 'Portal Tests');
     assert.deepEqual(r.body.people.map(p => p.name), ['Ada Admin', 'Dev One', 'Eli Emp', 'Hal HR', 'Sam Sup']);
   }));
+test('a message that never went out is not listed, and one that was written back to is', async () => {
+  const m = (id, outcome, x) => ({ id, kind: 'outbox', at: '2026-12-10T10:00:00.000Z', channel: 'text', mode: 'live', outcome, intended: ['Eli Emp (+16315550199)'], people: [{ name: 'Eli Emp', email: 'eli@puredental.com', phone: '+16315550199' }], body: id, ...x });
+  const docs = [m('failed', 'failed', { reason: 'no answer' }), m('recorded', 'recorded', { reason: 'not signed up' }), m('answered', 'failed', { replies: [{ sid: 's', at: '2026-12-10T11:00:00.000Z', text: 'hi', from: '+16315550199' }] }), m('sent', 'sent'), m('test', 'redirected'), m('in', 'received', { direction: 'inbound' })];
+  const r = await outboxPage(ada.workEmail, { cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/notices') && c.partitionKey === '~outbox' ? { status: 200, body: { Documents: docs } } : undefined) }).call({ method: 'GET' });
+  assert.deepEqual(r.body.entries.map(e => e.id).sort(), ['answered', 'in', 'sent', 'test']);
+});
 test('messages saved before each one named its people still list, and saved notices and account actions do not', async () => {
   const old = [
     { id: 'ob-a', kind: 'outbox', at: '2026-12-10T10:00:00.000Z', channel: 'text', mode: 'redirect', outcome: 'redirected', intended: ['Eli Emp (+16315550199)'], sentTo: ['+16315550001'], body: 'hi' },
