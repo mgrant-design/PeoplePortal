@@ -428,13 +428,15 @@ function AtsResume({ a, onAdvance, onReject, onClose }) {
 /* reaching out: it opens on the call, and Email Instead swaps it for the email */
 /* a screening call set for later, until it is made */
 const atsCallAt = (s) => s.callAt && !s.connectedAt ? ('Call ' + atsFmt(s.callAt.day)).replace(/ /g, '\u00a0') + ' · ' + new Date(s.callAt.day + 'T' + s.callAt.time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, '\u00a0') : '';
+/* the call side always opens fresh: earlier calls are on the card and in the Outbox, and only a call still to come shows here */
 function AtsReach({ a, me, post, onConnected, onSent, onClose }) {
   const sc = a.screening || {}, open = atsAt(a) === 'call' && !atsIsRejected(a);
+  const ahead = !!sc.callAt && !sc.connectedAt && new Date(sc.callAt.day + 'T' + sc.callAt.time) > new Date();
   const [email, setEmail] = useState(!!sc.emailedAt && !sc.connectedAt);
   const [number, setNumber] = useState(me.mobile || me.phone || '');
   const old = (a.before || {}).screening || {};
   const [mail, setMail] = useState({ subject: sc.subject || '', message: sc.message || '' });
-  const [plan, setPlan] = useState(false), [day, setDay] = useState((sc.callAt || {}).day || ''), [time, setTime] = useState((sc.callAt || {}).time || '');
+  const [plan, setPlan] = useState(false), [day, setDay] = useState(ahead ? sc.callAt.day : ''), [time, setTime] = useState(ahead ? sc.callAt.time : '');
   const [step, setStep] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   useEffect(() => { if (email && open && !sc.emailedAt) post({ action: 'screeningDraft', id: a.id }).then(d => setMail({ subject: old.subject || d.subject || '', message: old.message || d.message || '' })).catch(e => setError((e && e.message) || 'No draft')); }, [email]);
   const over = ['cant', 'noanswer', 'ended'].includes(step);
@@ -457,7 +459,7 @@ function AtsReach({ a, me, post, onConnected, onSent, onClose }) {
   const name = a.first || String(a.name || '').split(' ')[0];
   return (
     <AtsPop title={email ? 'Screening Email' : plan ? 'Schedule Call' : 'Screening Call'} a={a} size={email ? 'mid' : 'small'} onClose={onClose}
-      footer={<>{open && !email && !plan && (!step || over) && <AtsBtn onClick={() => { setError(''); setStep(''); setEmail(true); }}>Email Instead</AtsBtn>}<span className={'ats-say' + (error ? ' bad' : '')} role="status">{error || (email ? (sc.emailedAt ? 'Emailed · ' + atsStamp(sc.emailedAt) : '') : status || (plan ? '' : atsCallAt(sc) || (sc.placedAt ? 'Called · ' + atsStamp(sc.placedAt) : '')))}</span>{button}</>}>
+      footer={<>{open && !email && !plan && (!step || over) && <AtsBtn onClick={() => { setError(''); setStep(''); setEmail(true); }}>Email Instead</AtsBtn>}<span className={'ats-say' + (error ? ' bad' : '')} role="status">{error || (email ? (sc.emailedAt ? 'Emailed · ' + atsStamp(sc.emailedAt) : '') : status || (plan || !ahead ? '' : atsCallAt(sc)))}</span>{button}</>}>
       {email && (sc.emailedAt || !open) ? <div className="ats-read"><b>{mail.subject}</b><i>To {a.email}</i><div className="ats-pre">{mail.message}</div></div>
         : <div className="ats-fm ats-scr">
           {email ? <>
