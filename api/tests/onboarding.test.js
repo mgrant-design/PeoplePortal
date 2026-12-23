@@ -116,5 +116,6 @@ test('the form says Sent to HR only after the server answers, and shows the reas
 
 test('the form offers every office, and the Applicants page shows a manager the people they submitted', () => {
   assert.match(read('app.jsx'), /case 'newhire': return <NewHireForm me=\{me\} access=\{access\} offices=\{\(window\.HR\.offices \|\| \[\]\)\.map\(o => o\.name\)\} /);
-  assert.match(read('applicants.jsx'), /const scoped = access\.caps\.viewAll \? list : list\.filter\(a => normLoc\(a\.office\) === me\.loc \|\| \(a\.requestedByEmail \|\| ''\)\.toLowerCase\(\) === \(me\.workEmail \|\| ''\)\.toLowerCase\(\)\);/);
+  assert.match(read('applicants.jsx'), /const mineToo = \(a\) => \[a\.requestedByEmail,/);
+  assert.match(read('applicants.jsx'), /const scoped = access\.caps\.viewAll \? list : list\.filter\(a => normLoc\(a\.office\) === me\.loc \|\| mineToo\(a\)\);/);
 });

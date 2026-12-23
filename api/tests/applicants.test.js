@@ -16,6 +16,8 @@ const stored = () => [
 const as = (email, docs = stored()) => loadEndpoint('applicants', { identity: { email }, employees, support, optIns: ['+16315550123'],
   cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/applicants') ? { status: 200, body: { Documents: docs } } : undefined) });
 const saved = (ep) => ep.calls.find(c => c.verb === 'POST' && c.resId.endsWith('/applicants'));
+/* what someone has to do about these applicants, as the bell shows it */
+const todoFor = (person, docs, sup = support) => require('../_shared/todo').forPerson(docs, person, { employees, support: sup });
 const c1 = (patch = {}) => ({ ...stored()[0], ...patch });
 
 test('a save made by a test is recorded, not sent to the Chat space', async () => {
@@ -130,14 +132,14 @@ test('with no Chat address set, a save posts nothing and says so', async () => {
   const r = await ep.call({ method: 'POST', body: c1({ stage: 'hired' }) });
   assert.equal(r.status, 200); assert.equal(ep.net.length, 0); assert.equal(r.body.notify.gchat, false);
 });
-test('a manager submits an offer, and the approver is told in the portal without the pay', async () => {
+test('a manager submits an offer, and the approver has it in To Do without the pay', async () => {
   const ep = as(mia.workEmail);
   const r = await submit(ep, { offer: { status: 'pending_approval', role: 'Hygienist', startDate: '2027-01-04' } });
   assert.equal(r.status, 200);
-  const n = noticesTo(r);
-  assert.deepEqual(n.map(m => m.userId), ['hal@puredental.com']);
-  assert.deepEqual(n[0].arguments[0].deepLink, { view: 'applicants', applicantId: 'c1' });
-  assert.equal(JSON.stringify(n).includes('41.50'), false);
+  assert.equal(noticesTo(r).length, 0);
+  const n = todoFor(hal, [saved(ep).body]);
+  assert.equal(n.length, 1); assert.equal(n[0].title, 'Job offer · Cal Cand'); assert.deepEqual(n[0].deepLink, { view: 'applicants', applicantId: 'c1' });
+  assert.equal(JSON.stringify(n).includes('41.50'), false); assert.equal(todoFor(mia, [saved(ep).body]).length, 0);
   assert.equal(saved(ep).body.offer.pay, '$41.50');
 });
 test('with no offer approver set, submitting is refused', async () => {
@@ -267,16 +269,16 @@ const wiDocs = (wi = {}) => [{ ...stored()[0], workingInterview: { status: 'comp
 const asWith = (email, docs) => loadEndpoint('applicants', { identity: { email }, employees: [...employees, acc], support,
   cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/applicants') ? { status: 200, body: { Documents: docs } } : undefined) });
 const sendHours = (ep, docs, wi = {}) => ep.call({ method: 'POST', body: { ...docs[0], workingInterview: { status: 'sent', date: '2026-12-02', hours: '6', ...wi } } });
-test('sending working interview hours tells HR and Accounting the candidate, the day and the hours, never the rate', async () => {
+test('sending working interview hours tells Accounting the candidate, the day and the hours, never the rate', async () => {
   const docs = wiDocs();
   const r = await sendHours(asWith(mia.workEmail, docs), docs);
   assert.equal(r.status, 200);
   const n = noticesTo(r);
-  assert.deepEqual(n.map(m => m.userId).sort(), ['hal@puredental.com', 'kit@puredental.com']);
+  assert.deepEqual(n.map(m => m.userId).sort(), ['kit@puredental.com']);
   const text = n[0].arguments[0].title + ' ' + n[0].arguments[0].body;
   assert.ok(text.includes('Cal Cand') && text.includes('6 hours') && text.includes('Dec 2'));
   assert.equal(JSON.stringify(n).includes('38.00'), false);
-  assert.deepEqual(r.body.hoursNotice, { sent: 2 });
+  assert.deepEqual(r.body.hoursNotice, { sent: 1 });
 });
 test('hours are not sent without a day and a number of hours', async () => {
   const docs = wiDocs({ hours: '' });
@@ -296,7 +298,7 @@ test('someone who may not see pay is told whether pay is on file, without the am
   assert.equal('pay' in offer, false); assert.equal(typeof offer.payOnFile, 'boolean');
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'applicants.jsx'), 'utf8');
   assert.match(src, /const noPay = !o \|\| !\(o\.pay \|\| o\.payOnFile\);/);
-  assert.match(src, /if \(noPay\) return setErr\('Add pay to send'\)/);
+  assert.match(src, /if \(noPay\) return setErr\('Add pay'\)/);
 });
 test('reopening a rejected applicant starts them over, with their old offer back as an ordinary draft', async () => {
   const declined = { ...stored()[0], rejected: true, rejectedFrom: 'offer', offer: { status: 'declined', role: 'Hygienist', payType: 'Hourly', pay: '$30.00', startDate: '2027-01-04', sentAt: 1, sentBy: 'Hal HR', declinedAt: 2, declineReason: 'Pay' } };
@@ -342,10 +344,10 @@ test('a manager who may not see pay can enter it when adding a new person, and i
   assert.equal(r.body.applicant.offer.payOnFile, true);
   assert.equal(JSON.stringify(r.body).includes('38.00'), false);
 });
-test('adding a new person with the offer submitted tells the approver and posts to Chat', async () => {
+test('adding a new person with the offer submitted gives it to the approver and posts to Chat', async () => {
   const ep = as(mia.workEmail);
   const r = await ep.call({ method: 'POST', body: newHire() });
-  assert.deepEqual(noticesTo(r).map(m => m.userId), ['hal@puredental.com']);
+  assert.deepEqual(todoFor(hal, [saved(ep).body]).map(n => n.title), ['Job offer · Jordan Avery']);
   assert.equal(ep.net.length, 1);
   assert.match(JSON.parse(ep.net[0].body).text, /Offer submitted for approval.*Jordan Avery \(Dental Hygienist, Manorville\)/);
 });
@@ -434,18 +436,12 @@ test('someone who is not on the approver list still cannot approve, and the refu
   assert.equal(r.status, 403); assert.equal(saved(ep), undefined);
   assert.ok(r.body.error.includes('Hal HR or Ada Admin'));
 });
-test('submitting tells every approver in the portal, and the Chat notice waits on both', async () => {
+test('a submitted offer is in every approver\'s To Do, and the Chat notice waits on both', async () => {
   const ep = asTwo(mia.workEmail);
   const r = await submit(ep, { offer: { status: 'pending_approval', role: 'Hygienist', startDate: '2027-01-04' } });
   assert.equal(r.status, 200);
-  assert.deepEqual(noticesTo(r).map(m => m.userId).sort(), ['ada@puredental.com', 'hal@puredental.com']);
+  for (const who of [ada, hal]) assert.equal(todoFor(who, [saved(ep).body], { ...support, approvers: { offer: ['hal@puredental.com', 'ada@puredental.com'] } }).length, 1);
   assert.ok(ep.net[0].body.includes('is awaiting review from Hal HR or Ada Admin'));
-});
-test('an approver who submits is not sent their own notice', async () => {
-  const ep = asTwo(ada.workEmail);
-  const r = await submit(ep, { offer: { status: 'pending_approval', role: 'Hygienist', startDate: '2027-01-04' } });
-  assert.equal(r.status, 200);
-  assert.deepEqual(noticesTo(r).map(m => m.userId), ['hal@puredental.com']);
 });
 test('an older setting that holds one address still works as a list of one', async () => {
   const ep = asTwo(hal.workEmail, support);
@@ -501,18 +497,6 @@ test('the signing link does not work for a rejected applicant or one moved back 
   }
 });
 
-test('the second round tells its manager in the portal, and again only when the time or the manager changes', async () => {
-  const booked = (time) => ({ ...stored()[0], stage: 'working', at: 'wi_h', workingInterview: { status: 'scheduled', date: '2027-01-05', time, interviewers: ['hal@puredental.com'], sentAt: Date.now() } });
-  const first = as(mia.workEmail, [{ ...stored()[0], stage: 'working', at: 'wi_s' }]);
-  const r = await first.call({ method: 'POST', body: booked('10:00') });
-  assert.deepEqual(noticesTo(r).map(m => m.userId), ['hal@puredental.com']);
-  const doc = saved(first).body;
-  const same = as(mia.workEmail, [doc]);
-  assert.equal(noticesTo(await same.call({ method: 'POST', body: doc })).length, 0);
-  const moved = as(mia.workEmail, [doc]);
-  assert.equal(noticesTo(await moved.call({ method: 'POST', body: { ...doc, ...booked('14:00') } })).length, 1);
-});
-
 test('only an administrator sets the Test mark, and an ordinary save never changes it', async () => {
   const ep = as(mia.workEmail, [{ ...stored()[0], test: true }]);
   const r = await ep.call({ method: 'POST', body: { action: 'setTest', id: stored()[0].id, on: false } });
@@ -528,32 +512,25 @@ test('only an administrator sets the Test mark, and an ordinary save never chang
 const fresh = (extra) => [{ id: 's1', first: 'Rae', last: 'Ng', name: 'Rae Ng', role: 'Insurance Coordinator', office: 'Remote', email: 'rae@example.com', stage: 'applied', at: 'review', ...extra }];
 const mailSends = () => { const sent = []; require(require('path').join(__dirname, '..', '_shared', 'email.js')).sendEmail = async (m) => { sent.push(m); return { sent: true }; }; return sent; };
 const reviewed = (ep, docs) => ep.call({ method: 'POST', body: { ...docs[0], stage: 'screening', at: 'call' } });
-test('marking a remote applicant reviewed sends the screening email and marks the step sent', async () => {
-  const docs = fresh(); const ep = asWith(hal.workEmail, docs); const sent = mailSends();
-  const r = await reviewed(ep, docs);
-  assert.equal(r.status, 200); assert.equal(sent.length, 1);
-  assert.match(sent[0].subject, /Insurance Coordinator/); assert.match(sent[0].html, /Hi Rae/);
-  const rec = saved(ep).body;
-  assert.equal(rec.at, 'note'); assert.ok(rec.screening.emailedAt); assert.ok(rec.told.screening);
-});
-test('an office applicant, and a remote one with no email, get no screening email', async () => {
-  for (const extra of [{ office: 'Manorville' }, { email: '' }]) {
+const waiting = (extra) => fresh({ stage: 'screening', at: 'call', ...extra });
+test('marking an applicant reviewed sends nothing by itself, remote or not', async () => {
+  for (const extra of [{}, { office: 'Manorville' }]) {
     const docs = fresh(extra); const ep = asWith(hal.workEmail, docs); const sent = mailSends();
     await reviewed(ep, docs);
     assert.equal(sent.filter(m => /Your application/.test(m.subject)).length, 0);
     assert.equal(saved(ep).body.at, 'call');
   }
 });
-test('set to wait, review sends nothing and Send from the pop-up sends what was typed', async () => {
-  const docs = fresh(); let sent = mailSends();
-  const load = () => loadEndpoint('applicants', { identity: { email: hal.workEmail }, employees: [...employees, acc], support: { ...support, applicants: { screeningSend: 'draft' } },
-    cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/applicants') ? { status: 200, body: { Documents: docs } } : undefined) });
-  const ep = load(); sent = mailSends(); await reviewed(ep, docs);
-  assert.equal(sent.length, 0); assert.equal(saved(ep).body.at, 'call');
-  const ep2 = load(); sent = mailSends();
-  const r = await ep2.call({ method: 'POST', body: { action: 'screeningEmail', id: 's1', subject: 'Hello', message: 'Typed <b> text' } });
-  assert.equal(r.body.screeningResult.sent, true); assert.equal(sent.length, 1);
-  assert.equal(sent[0].subject, 'Hello'); assert.match(sent[0].html, /Typed &lt;b&gt; text/);
+test('Email Instead sends what was typed, for any office, and keeps it on the applicant', async () => {
+  for (const office of ['Remote', 'Manorville']) {
+    const ep = asWith(hal.workEmail, waiting({ office })); const sent = mailSends();
+    const r = await ep.call({ method: 'POST', body: { action: 'screeningEmail', id: 's1', subject: 'Hello', message: 'Typed <b> text' } });
+    assert.equal(r.status, 200); assert.equal(sent.length, 1);
+    assert.equal(sent[0].subject, 'Hello'); assert.match(sent[0].html, /Typed &lt;b&gt; text/);
+    const rec = saved(ep).body; assert.equal(rec.at, 'call'); assert.equal(rec.screening.message, 'Typed <b> text'); assert.ok(rec.screening.emailedAt); assert.ok(rec.told.screening);
+  }
+  const past = asWith(hal.workEmail, waiting({ at: 'ip_s', stage: 'interview', office: 'Manorville' }));
+  assert.equal((await past.call({ method: 'POST', body: { action: 'screeningEmail', id: 's1', subject: 'x', message: 'x' } })).status, 409);
 });
 
 /* ---- answers to the screening email: they reach the portal's mailbox, the Outbox and the applicant ---- */
@@ -572,13 +549,13 @@ const boxed = (email, docs, box, { reads = true, mail = [] } = {}) => {
   return ep;
 };
 const sentBox = () => [{ id: 'ob-1', kind: 'outbox', channel: 'email', at: new Date(Date.now() - 864e5).toISOString(), mode: 'live', why: 'Screening email', applicantId: 's1', threadId: 't1', people: [{ name: 'Rae Ng', email: 'rae@example.com' }], intended: ['rae@example.com'], subject: 'Your application', body: '<p>Hi Rae</p>' }];
-const emailed = (extra) => fresh({ at: 'note', stage: 'screening', screening: { emailedAt: Date.now() - 864e5, threadId: 't1' }, ...extra });
+const emailed = (extra) => fresh({ at: 'call', stage: 'screening', screening: { emailedAt: Date.now() - 864e5, threadId: 't1' }, ...extra });
 const answer = { id: 'm1', threadId: 't1', at: Date.now() - 36e5, from: 'Rae Ng <rae@example.com>', subject: 'Re: Your application', text: 'Tuesday <b>works', files: ['License.pdf'] };
 
 test('the screening email is answered to the portal, and to the sender only while the portal cannot read', async () => {
   for (const reads of [true, false]) {
-    const docs = fresh(); const ep = boxed(hal.workEmail, docs, [], { reads });
-    await reviewed(ep, docs);
+    const ep = boxed(hal.workEmail, waiting(), [], { reads });
+    await ep.call({ method: 'POST', body: { action: 'screeningEmail', id: 's1', subject: 'Hello', message: 'Hi' } });
     assert.equal(ep.mail.replyTo, reads ? undefined : hal.workEmail);
     assert.equal(saved(ep).body.screening.threadId, 't1');
   }

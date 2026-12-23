@@ -173,7 +173,7 @@ const approveOffer = async () => {
   return { ep, r, emails };
 };
 
-test('Test: the candidate\'s offer email and text go to the test destinations, with nothing added and the manager\'s copy dropped',
+test('Test: the candidate\'s offer email and text go to the test destinations, with nothing added',
   withSettings({ NOTIFY_MODE: 'redirect', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const { ep, r, emails } = await approveOffer();
     assert.equal(emails.length, 1);
@@ -186,21 +186,21 @@ test('Test: the candidate\'s offer email and text go to the test destinations, w
     assert.equal(r.body.textResult.redirected, true);
     assert.deepEqual(chats(ep).map(c => c.path), [TEST_SPACE]);
     assert.deepEqual(outbox(ep).map(b => b.channel).sort(), ['chat', 'email', 'text']);
-    assert.deepEqual(outbox(ep).find(b => b.channel === 'email').intended, ['cal@example.com', 'cc sam@puredental.com']);
+    assert.deepEqual(outbox(ep).find(b => b.channel === 'email').intended, ['cal@example.com']);
     // the saved copy of the email is the whole email, signing link included
     assert.equal(outbox(ep).find(b => b.channel === 'email').body, emails[0].html);
-    assert.match(outbox(ep).find(b => b.channel === 'email').body, /offersign\.html\?id=c1&token=/);
+    assert.match(outbox(ep).find(b => b.channel === 'email').body, /offersign\.html\?id=c1&amp;token=/);
   }));
 
-test('Live: the offer email goes to the candidate with the manager copied, and is saved in full',
+test('Live: the offer email goes to the candidate alone, and is saved in full',
   withSettings({ NOTIFY_MODE: 'live', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const { ep, emails } = await approveOffer();
-    assert.equal(emails[0].to, 'cal@example.com'); assert.equal(emails[0].cc, 'sam@puredental.com');
+    assert.equal(emails[0].to, 'cal@example.com'); assert.equal(emails[0].cc, undefined);
     assert.deepEqual(texts(ep).map(x => x.To), ['+16315550123']);
     assert.deepEqual(chats(ep).map(c => c.path), [HIRING_SPACE]);
     const saved = outbox(ep).find(b => b.channel === 'email');
     assert.equal(saved.mode, 'live'); assert.equal(saved.outcome, 'sent'); assert.equal(saved.body, emails[0].html);
-    assert.deepEqual(saved.sentTo, ['cal@example.com', 'sam@puredental.com']);
+    assert.deepEqual(saved.sentTo, ['cal@example.com']);
   }));
 
 test('REDIRECT_EMAILS replaces the built-in test inboxes', withSettings({ NOTIFY_MODE: 'redirect', REDIRECT_EMAILS: 'qa@puredental.com' }, async () => {

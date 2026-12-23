@@ -9,9 +9,10 @@ const CATS = ['action', 'message', 'mention', 'social'];
 const LINK_IDS = ['applicantId', 'feedbackId', 'approvalId'];
 
 /* to: recipient email; from: { email, name }; recipient: their roster record, if known;
-   toName: the name to show when there is no roster record.
+   toName: the name to show when there is no roster record;
+   since, line: when it began waiting on them, and its words in the noon Google Chat message.
    Throws when the database write fails. */
-async function writeNotice(context, { to, from = {}, recipient, toName, title, body, deepLink, category = 'action', urgent = false, id, why }) {
+async function writeNotice(context, { to, from = {}, recipient, toName, title, body, deepLink, category = 'action', urgent = false, id, why, since, line }) {
   const toEmail = String(to || '').toLowerCase();
   const notice = {
     id: id || 'nt-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
@@ -25,6 +26,7 @@ async function writeNotice(context, { to, from = {}, recipient, toName, title, b
     body: String(body || '').slice(0, 2000),
     urgent: !!urgent, read: false,
     createdAt: new Date().toISOString(),
+    ...(since && line ? { since, line: String(line).slice(0, 300) } : {}),
   };
   if (deepLink && typeof deepLink === 'object' && deepLink.view) {
     notice.deepLink = { view: String(deepLink.view).slice(0, 40) };

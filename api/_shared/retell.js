@@ -9,6 +9,8 @@
      (weekdays 9 AM to 7 PM Eastern), else the next opening; null when that opening would be
      at or after the hire's first day (`firstDay`, a timestamp), so the call is skipped.
    firstDayAt(start, arrival) → that timestamp, from '2027-01-05' and '8:00 AM' (Eastern).
+   callLater({ name, at, to, vars, metadata, voicemail }) → { id }: a call planned for later;
+     callOff(id) takes it back before it rings.
    nextBusinessDay(now) → the weekday name of the next business day, for Riley to offer.
    configured() → true once the key, the number and Riley's agent are all set.
 
@@ -37,6 +39,39 @@ async function api(method, path, body) {
   if (!r.ok) throw new Error(`Retell ${path} ${r.status}: ${text.slice(0, 300)}`);
   return text ? JSON.parse(text) : {};
 }
+
+/* A call planned for later. Retell takes one as a campaign of one row: the row's columns are
+   what Riley says, and its `metadata` column comes back with the call's result. (Its older
+   batch calls can't be taken back once planned.) `voicemail`: what is left on voicemail, false
+   to hang up on it, or nothing for the message Riley's agent already has. It rings within about a minute of `at`. */
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const cell = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+async function callLater({ name, at, to, vars, metadata, voicemail }) {
+  const row = { 'phone number': to, ...(vars || {}), metadata: JSON.stringify(metadata || {}) };
+  const plan = {
+    name, column_mapping: [{ field_name: 'phone_number', external_field_name: 'phone number' }],
+    schedule_type: 'scheduled', schedule_timestamp: at,
+    number_config: { number_pool: { [process.env.RETELL_FROM_NUMBER.trim()]: { coverage: [], others: true } }, number_rotation_mode: 'round_robin' },
+    sequence: {
+      start_node_id: 'call', timezone_source: { type: 'const', timezone: TZ }, fallback_timezone: TZ, enable_double_dial: false, enable_callback: false,
+      contact_window: { rules: DAYS.map(day => ({ day, start: 0, end: 1440 })) },
+      nodes: { call: { campaign_sequence_node_id: 'call', name: 'Call', node_type: 'phone_call',
+        attempts: [{ delay_ms: 0, ...(voicemail === undefined ? {} : { voicemail_override: { action: voicemail ? { type: 'static_text', text: voicemail } : { type: 'hangup' } } }) }],
+        outbound_agent: { type: 'const', agent_id: process.env.RETELL_AGENT_ID.trim() }, outcomes: [],
+        else_outcome: { outcome_id: 'done', name: 'Done', destination_node_id: 'exit', transition_condition: { type: 'prompt', prompt: 'Else' } } } },
+    },
+  };
+  /* the plan goes as a JSON part with no file name, which FormData cannot write */
+  const line = 'pd' + crypto.randomBytes(12).toString('hex');
+  const part = (head, text) => `--${line}\r\nContent-Disposition: form-data; ${head}\r\n\r\n${text}\r\n`;
+  const body = part('name="file"; filename="call.csv"\r\nContent-Type: text/csv', Object.keys(row).map(cell).join(',') + '\n' + Object.values(row).map(cell).join(',') + '\n')
+    + part('name="campaign"\r\nContent-Type: application/json', JSON.stringify(plan)) + `--${line}--\r\n`;
+  const r = await fetch('https://api.retellai.com/upload-and-launch-campaign', { method: 'POST', headers: { Authorization: 'Bearer ' + key(), 'Content-Type': 'multipart/form-data; boundary=' + line }, body });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`Retell scheduled call ${r.status}: ${text.slice(0, 300)}`);
+  return { id: JSON.parse(text).campaign_id };
+}
+const callOff = (id) => api('POST', '/stop-campaign/' + encodeURIComponent(id));
 
 function configured() {
   return !!(key() && (process.env.RETELL_FROM_NUMBER || '').trim() && (process.env.RETELL_AGENT_ID || '').trim());
@@ -69,6 +104,11 @@ function firstDayAt(start, arrival) {
   if (t[3] && /am/i.test(t[3]) && h === 12) h = 0;
   return fromEastern(+m[1], +m[2], +m[3], h, mi);
 }
+/* the timestamp of '2027-01-05' at '14:30', Eastern */
+function easternAt(day, time) {
+  const [y, mo, d] = String(day).split('-').map(Number), [h, mi] = String(time).split(':').map(Number);
+  return fromEastern(y, mo, d, h, mi);
+}
 function callingTime(now, firstDay) {
   let at = null;
   for (let i = 0; i < 10 && at === null; i++) {
@@ -94,4 +134,4 @@ function nextBusinessDay(now) {
 /* 'Tuesday, Dec 29' for '2026-12-29' */
 const dayName = (day) => { const d = new Date(day + 'T12:00:00Z'); return Number.isNaN(+d) ? '' : d.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' }); };
 
-module.exports = { dayName, signed, api, configured, callingTime, firstDayAt, nextBusinessDay };
+module.exports = { easternAt, callLater, callOff, dayName, signed, api, configured, callingTime, firstDayAt, nextBusinessDay };

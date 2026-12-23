@@ -129,21 +129,12 @@ function StatusBadge({ status }) {
 Object.assign(window, { Icon, ICON, Avatar, PhotoAvatar, empPhoto, usePhoto, ProgressRing, StatusBadge, STATUS_BADGE,
   useState, useRef, useEffect, useMemo, useCallback });
 
-/* The Test mark, the same switch on an applicant and on their directory profile. Turning it on
-   asks first. */
+/* The Test mark, the same switch on an applicant and on their directory profile. */
 function PdTestToggle({ on, onChange }) {
-  const [asking, setAsking] = React.useState(false);
   return (
     <span className="pd-test">
       Test
-      <button type="button" role="switch" aria-checked={!!on} aria-label="Test" className={'ats-sw' + (on ? ' on' : '')} onClick={() => (on ? onChange(false) : setAsking(true))}><i /></button>
-      {asking && ReactDOM.createPortal(
-        <div className="ats-ov" onClick={() => setAsking(false)}>
-          <div className="card ats-pop narrow" role="dialog" aria-modal="true" aria-label="Are you sure?" onClick={e => e.stopPropagation()}>
-            <div className="ats-ph"><span>Are you sure?</span></div>
-            <div className="ats-pf"><button type="button" className="btn btn-ghost" onClick={() => setAsking(false)}>Cancel</button><button type="button" className="btn btn-primary" onClick={() => { setAsking(false); onChange(true); }}>Mark Test</button></div>
-          </div>
-        </div>, document.body)}
+      <button type="button" role="switch" aria-checked={!!on} aria-label="Test" className={'ats-sw' + (on ? ' on' : '')} onClick={() => onChange(!on)}><i /></button>
     </span>
   );
 }

@@ -44,27 +44,19 @@ function msgDetail(e) {
   const notSent = e.outcome === 'recorded' || e.outcome === 'failed' ? 'Not sent' : '';
   const what = e.channel === 'email' ? e.subject
     : e.channel === 'call' ? [e.how, e.seconds ? msgLength(e.seconds) : ''].filter(Boolean).join(' · ')
-    : e.channel === 'chat' ? (e.space ? e.space + ' space' : '')
     : String(e.body || '').replace(/\s+/g, ' ').slice(0, 90);
   return [notSent, what].filter(Boolean).join(' · ');
 }
 
-/* The list in the order and groups it is shown in. By time it is grouped by day; by name it
-   is grouped by person, each person's messages newest first. */
-const MSG_SORTS = [['new', 'Newest'], ['old', 'Oldest'], ['name', 'Name']];
-function msgGroups(entries, sort) {
-  const t = (e) => new Date(e.at).getTime() || 0;
-  const list = entries.slice().sort((a, b) => sort === 'old' ? t(a) - t(b)
-    : sort === 'name' ? String(a.who).localeCompare(String(b.who), 'en', { sensitivity: 'base' }) || t(b) - t(a)
-    : t(b) - t(a));
-  const groups = [];
-  list.forEach(e => {
-    const key = sort === 'name' ? String(e.who).toLowerCase() : msgDayKey(e.at);
-    const last = groups[groups.length - 1];
-    if (last && last.key === key) last.items.push(e);
-    else groups.push({ key, name: sort === 'name' ? e.who : msgDayName(e.at), items: [e] });
+/* The list by person: whoever a message was for, then its type. Someone in a message to several
+   people has it under their own name; a Google Chat space stands under the space's name. */
+function msgPeople(entries) {
+  const t = (e) => new Date(e.at).getTime() || 0, all = new Map();
+  entries.slice().sort((a, b) => t(b) - t(a)).forEach(e => {
+    const folks = (e.folks || []).length ? e.folks : [{ key: 'space ' + (e.space || e.who), name: e.space || e.who }];
+    folks.forEach(f => { if (!all.has(f.key)) all.set(f.key, { key: f.key, name: f.name, at: e.at, items: [] }); all.get(f.key).items.push(e); });
   });
-  return groups;
+  return [...all.values()];
 }
 
 /* the person picker: a button that opens a search box over the list of names */
@@ -316,7 +308,7 @@ function MsgReader({ entry, myNumber, onChanged, say }) {
   } else {
     body = (
       <div className="msg-bubs">
-        {entry.body && <div className={'msg-bub msg-side-r ' + (entry.channel === 'chat' ? 'msg-card' : 'msg-riley')}>{entry.body}</div>}
+        {entry.body && <div className={'msg-bub msg-side-r ' + (entry.channel === 'chat' ? 'msg-card' : 'msg-riley')}>{entry.todo ? <><b>{entry.body.split('\n')[0]}</b>{'\n' + entry.body.split('\n').slice(1).join('\n') + '\n'}<button type="button" className="msg-todo" onClick={() => window.dispatchEvent(new Event('pd-open-todo'))}>Open To Do</button></> : entry.body}</div>}
         {(entry.replies || []).map((r, i) => <div key={i} className="msg-bub msg-them msg-side-l">{r.text}</div>)}
       </div>
     );
@@ -492,8 +484,6 @@ function MsgStyles() {
   --msg-test:oklch(0.5 calc(var(--accent-chroma) * 0.3) var(--accent-hue))}
 .msg{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) 46px;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--gap);font-size:14px;color:var(--ink)}
 .msg-head{grid-column:1;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
-.msg-one .msg-head{grid-column:1 / 3}
-.msg-one .msg-reader{grid-row:2 / 4}
 .msg-box{min-height:0;min-width:0;overflow:auto}
 .msg-list{grid-column:1;grid-row:2 / 4;padding:0;display:flex;flex-direction:column;overflow:hidden;container-type:inline-size}
 .msg-tools{flex:none;display:grid;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
@@ -516,6 +506,18 @@ function MsgStyles() {
 .msg-person-opt.on{font-weight:700}
 .msg-field{font:inherit;font-size:13.5px;color:var(--ink);background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r-sm);padding:7px 10px;outline:none;min-width:0}
 .msg-field:focus-visible,.msg-answer textarea:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
+.msg-one .msg-head{grid-column:1 / 3}
+.msg-one .msg-reader{grid-row:2 / 4}
+.msg-todo{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--accent-strong);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.msg-search{flex:1;max-width:260px}
+.msg-p{border-bottom:1px solid var(--line-soft)}
+.msg-pr,.msg-kr,.msg-mr{display:flex;align-items:center;gap:9px;width:100%;border:0;border-radius:var(--r-sm);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.msg-pr{padding:11px 10px;font-size:14.5px}.msg-pr b{font-weight:600;min-width:0}.msg-pr .msg-li-when,.msg-kr em{margin-left:auto}
+.msg-kr{padding:7px 10px 7px 32px;font-weight:600}.msg-kr em{font-style:normal;font-weight:400;color:var(--ink-2)}
+.msg-mr{align-items:baseline;justify-content:space-between;padding:7px 10px 7px 55px;line-height:1.35}.msg-mr>span:first-child{min-width:0;overflow-wrap:anywhere}
+.msg-p.on{padding-bottom:6px}.msg-pr:hover,.msg-kr:hover,.msg-mr:hover{background:var(--surface-2)}.msg-mr.on{background:var(--accent-soft)}
+.msg-pr:focus-visible,.msg-kr:focus-visible,.msg-mr:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.msg-drawer .msg-person{position:absolute;left:18px;top:8px;width:220px}.msg-drawer .msg-dia-wrap{padding-top:26px}.msg-drawer .msg-person-pop{top:auto;bottom:calc(100% + 6px)}
 .msg-li{display:flex;gap:12px;align-items:center;width:100%;padding:7px 12px;border:0;border-radius:var(--r-sm);background:none;color:inherit;font:inherit;font-size:14px;text-align:left;cursor:pointer}
 .msg-li:hover{background:var(--surface-2)}
 .msg-li.on{background:var(--accent-soft)}
@@ -637,22 +639,25 @@ function MsgStyles() {
 `}</style>;
 }
 
-/* `applicant` ({ id, name }): the page shows only that applicant's messages, for anyone who may see them */
-function Outbox({ flash, applicant }) {
+/* `applicant` ({ id, name }): the page shows only that applicant's messages, for anyone who may see them.
+   `openPerson`: the person whose emails are open when the page comes up */
+function Outbox({ flash, applicant, openPerson }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [who, setWho] = useState('');            // the picker: '' is Everyone, else a person's email
+  const [who, setWho] = useState('');            // who Send test goes to: '' is Everyone, else a person's email
+  const [search, setSearch] = useState('');
+  const [person, setPerson] = useState(applicant ? 'them' : openPerson || '');   // the person open in the list
   const [picked, setPicked] = useState('');      // the open message's id
-  const [kind, setKind] = useState('');          // the list's filter: '' is every type, else one channel
+  const [kind, setKind] = useState(applicant || openPerson ? 'email' : '');   // the type open under them
   const [onlyQ, setOnlyQ] = useState(false);     // only calls with a question nobody has answered
-  const [sort, setSort] = useState('new');
   const [full, setFull] = useState({});          // long messages read in full, by id
   const [open, setOpen] = useState(false);       // the drawer
   const [gear, setGear] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(null);  // { channel } while "Are you sure?" is up
-  const root = useRef(null), drawer = useRef(null);
+  const root = useRef(null), drawer = useRef(null), atPerson = useRef(null);
+  useEffect(() => { if (atPerson.current) atPerson.current.scrollIntoView({ block: 'nearest' }); }, [!!data]);
   const [height, setHeight] = useState(560);
   const [compact, setCompact] = useState(false);   // a narrow drawer draws the diagram at a size that stays readable
   const say = (m) => { if (typeof flash === 'function') flash(m); };
@@ -680,9 +685,11 @@ function Outbox({ flash, applicant }) {
     return () => { window.removeEventListener('resize', fit); watch.disconnect(); };
   }, [!!data]);
 
-  const groups = msgGroups(((data && data.entries) || []).filter(e => (!who || (e.keys || []).includes(who)) && (!kind || e.channel === kind) && (!onlyQ || msgOpen(e))), sort);
-  const entries = groups.reduce((all, g) => all.concat(g.items), []);
-  const current = entries.find(e => e.id === picked) || entries[0] || null;
+  const term = search.trim().toLowerCase();
+  const people = msgPeople(((data && data.entries) || []).filter(e => !onlyQ || msgOpen(e))).filter(p => !term || p.name.toLowerCase().includes(term) || p.key.includes(term));
+  const entries = people.reduce((all, p) => all.concat(p.items), []);
+  const inOpen = (people.find(p => p.key === person) || { items: [] }).items.filter(e => e.channel === kind);
+  const current = entries.find(e => e.id === picked) || inOpen[0] || entries[0] || null;
   const shown = current && full[current.id] ? full[current.id] : current;
   useEffect(() => {
     if (!current || !current.long || full[current.id]) return;
@@ -699,7 +706,7 @@ function Outbox({ flash, applicant }) {
 
   const st = data.status || {};
   const live = st.live || {};
-  const people = data.people || [];
+  const staff = data.people || [];
   const setSwitch = (channel, on) => {
     setBusy(true);
     pdApi('/api/outbox', { method: 'POST', body: { action: 'setMode', channel, live: on } })
@@ -729,37 +736,40 @@ function Outbox({ flash, applicant }) {
       <MsgStyles />
       <div className="msg-head">
         {title}
-        {!applicant && <MsgPerson people={people} value={who} onChange={(v) => { setWho(v); setPicked(''); }} />}
+        {!applicant && <><input className="msg-field msg-search" aria-label="Search" placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} />
+        <button type="button" className={'msg-fb' + (onlyQ ? ' on' : '')} aria-pressed={onlyQ} onClick={() => { setOnlyQ(v => !v); setPicked(''); }}><i className="msg-dot" aria-hidden="true" />Questions</button></>}
       </div>
 
       <div className="card msg-box msg-list">
-        <div className="msg-tools">
-          <div className="msg-chips" role="group" aria-label="Type">
-            {[['', 'All'], ...MSG_CHANNELS].map(([id, label]) => <button type="button" key={id || 'all'} className={'msg-fb' + (kind === id ? ' on' : '')} aria-pressed={kind === id} onClick={() => { setKind(id); setPicked(''); }}>{label}</button>)}
-          </div>
-          <div className="msg-tools-row">
-            {!applicant && <button type="button" className={'msg-fb' + (onlyQ ? ' on' : '')} aria-pressed={onlyQ} onClick={() => { setOnlyQ(v => !v); setPicked(''); }}><i className="msg-dot" aria-hidden="true" />Questions</button>}
-            <select className="msg-field msg-sort" aria-label="Sort" value={sort} onChange={e => setSort(e.target.value)}>
-              {MSG_SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </select>
-          </div>
-        </div>
-        <div className="msg-rows" role="listbox" aria-label="Messages">
-          {groups.map(g => (
-            <React.Fragment key={g.key}>
-              <div className="msg-group" role="presentation">{g.name}</div>
-              {g.items.map(e => (
-                <button type="button" key={e.id} role="option" aria-selected={!!current && e.id === current.id} className={'msg-li' + (current && e.id === current.id ? ' on' : '')} onClick={() => setPicked(e.id)}>
-                  <b className="msg-li-type">{MSG_LABEL[e.channel]}{msgOpen(e) && <i className="msg-dot" aria-label="Unanswered question" />}</b>
-                  <span className="msg-li-mid">
-                    <span className="msg-li-who">{sort === 'name' ? (msgDetail(e) || '\u00a0') : e.who}</span>
-                    {sort !== 'name' && <span className="msg-li-det">{msgDetail(e) || '\u00a0'}</span>}
-                  </span>
-                  <span className="msg-li-when">{sort === 'name' ? msgListWhen(e.at) : msgClock(new Date(e.at))}</span>
+        <div className="msg-rows">
+          {people.map(p => {
+            const on = p.key === person;
+            return (
+              <div key={p.key} className={'msg-p' + (on ? ' on' : '')}>
+                <button type="button" className="msg-pr" aria-expanded={on} ref={on ? atPerson : null} onClick={() => { setPerson(on ? '' : p.key); setKind(''); }}>
+                  <Icon name="chevron" style={{ width: 14, height: 14, flex: 'none', transform: on ? 'rotate(90deg)' : 'none' }} />
+                  <b>{p.name}</b>{p.items.some(msgOpen) && <i className="msg-dot" aria-label="Unanswered question" />}<span className="msg-li-when">{msgListWhen(p.at)}</span>
                 </button>
-              ))}
-            </React.Fragment>
-          ))}
+                {on && MSG_CHANNELS.map(([id, label]) => {
+                  const items = p.items.filter(e => e.channel === id), down = kind === id;
+                  if (!items.length) return null;
+                  return (
+                    <React.Fragment key={id}>
+                      <button type="button" className="msg-kr" aria-expanded={down} onClick={() => setKind(down ? '' : id)}>
+                        <Icon name="chevron" style={{ width: 12, height: 12, flex: 'none', transform: down ? 'rotate(90deg)' : 'none' }} />
+                        <span>{label}</span>{items.some(msgOpen) && <i className="msg-dot" aria-label="Unanswered question" />}<em>{items.length}</em>
+                      </button>
+                      {down && items.map(e => (
+                        <button type="button" key={e.id} aria-current={!!current && e.id === current.id} className={'msg-mr' + (current && e.id === current.id ? ' on' : '')} onClick={() => setPicked(e.id)}>
+                          <span>{msgDetail(e) || label}{msgOpen(e) && <> <i className="msg-dot" aria-label="Unanswered question" /></>}</span><span className="msg-li-when">{msgListWhen(e.at)}</span>
+                        </button>
+                      ))}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            );
+          })}
           {!entries.length && <div className="msg-none">No messages</div>}
         </div>
       </div>
@@ -774,6 +784,7 @@ function Outbox({ flash, applicant }) {
         <button type="button" className={'msg-gear' + (gear ? ' on' : '')} aria-pressed={gear} aria-label="Settings" tabIndex={open ? 0 : -1} onClick={() => setGear(g => !g)}>
           <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="2.6" /><path d="M10 2.2v2M10 15.8v2M2.2 10h2M15.8 10h2M4.5 4.5l1.4 1.4M14.1 14.1l1.4 1.4M4.5 15.5l1.4-1.4M14.1 5.9l1.4-1.4" /></svg>
         </button>
+        {!gear && <MsgPerson people={staff} value={who} onChange={setWho} />}
         <div className="msg-dia-wrap" style={{ visibility: gear ? 'hidden' : 'visible' }}>
           <MsgDiagram compact={compact} live={live} busy={busy || !open || gear} onSwitch={setSwitch} onSend={pressSend} />
         </div>
@@ -784,9 +795,9 @@ function Outbox({ flash, applicant }) {
         <div className="msg-pop">
           <div role="dialog" aria-modal="true" aria-labelledby="msg-sure" className="card msg-pop-card">
             <b id="msg-sure" className="msg-pop-title">Are you sure?</b>
-            <div className="msg-pop-line">{MSG_LABEL[confirm.channel]} test · {people.length} {people.length === 1 ? 'person' : 'people'} · {live[confirm.channel] ? 'Live' : 'Test'}</div>
+            <div className="msg-pop-line">{MSG_LABEL[confirm.channel]} test · {staff.length} {staff.length === 1 ? 'person' : 'people'} · {live[confirm.channel] ? 'Live' : 'Test'}</div>
             <div className="msg-pop-row">
-              <button type="button" className="msg-pb" onClick={() => sendTest(confirm.channel, people.map(p => p.email))}>Send test</button>
+              <button type="button" className="msg-pb" onClick={() => sendTest(confirm.channel, staff.map(p => p.email))}>Send test</button>
               <button type="button" className="msg-gb" onClick={() => setConfirm(null)}>Cancel</button>
             </div>
           </div>
@@ -796,3 +807,4 @@ function Outbox({ flash, applicant }) {
     </div>
   );
 }
+

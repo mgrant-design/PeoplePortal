@@ -7,6 +7,7 @@ function load(mode, testPhones) {
   installStubs();
   Object.assign(process.env, { RETELL_API_KEY: 'k', RETELL_FROM_NUMBER: '+16315550100', RETELL_AGENT_ID: 'agent', NOTIFY_MODE: mode, REDIRECT_PHONES: testPhones || '' });
   const retell = require(path.join(SHARED, 'retell.js')); const sent = [];
+  retell.callLater = async (c) => { sent.push({ url: 'later', body: c }); return { id: 'camp1' }; };
   retell.api = async (method, url, body) => { sent.push({ url, body }); return { call_id: 'c1' }; };
   return { outbound: require(path.join(SHARED, 'outbound.js')), sent };
 }
@@ -39,8 +40,8 @@ test('test mode with only the employee\'s own number places nothing', async () =
 test('a later time is scheduled, not placed now', async () => {
   const { outbound, sent } = load('live');
   const r = await outbound.placeJoinCall({ ...call, at: Date.now() + 10 * 60 * 1000 });
-  assert.ok(r.scheduled, r.reason);
-  assert.strictEqual(sent[0].url, '/create-batch-call');
+  assert.ok(r.scheduled, r.reason); assert.strictEqual(r.planId, 'camp1');
+  assert.strictEqual(sent.length, 1); assert.strictEqual(sent[0].url, 'later'); assert.strictEqual(sent[0].body.to, '+16315550111');
 });
 test('a call back about a question adds no entry of its own', async () => {
   const { outbound } = load('live');

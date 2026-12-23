@@ -1,5 +1,6 @@
 /* api/notify/index.js — direct notices from one person to another, pushed live.
-   GET  → the caller's own notices, newest first.
+   GET  → the caller's own notices, newest first, with what they have to do about applicants
+          (_shared/todo.js). ?after=<ms> asks for records no older than that.
    POST { action: 'read' | 'delete' | 'restore', id } → change one of the caller's notices.
    POST { toEmail, title, body, urgent, category, deepLink } → send. Anyone with company-wide
    view can send to anyone; everyone else sends within their own office. */
@@ -7,6 +8,7 @@
 const { handler, resolveCaller, HttpError } = require('../_shared/caller');
 const { cosmos, listAll, strip } = require('../_shared/cosmos');
 const { writeNotice, NOTICES } = require('../_shared/notices');
+const todo = require('../_shared/todo');
 
 const officeOf = (e) => e.loc || e.location || 'Unassigned';
 const nameOf = (e) => e.name || `${e.first || ''} ${e.last || ''}`.trim();
@@ -30,12 +32,21 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const email = c.identity.email;
 
   if (req.method === 'GET') {
-    const notices = (await listAll(NOTICES, { partitionKey: email })).map(strip)
+    let items = [];
+    try { items = todo.forPerson(await todo.applicants({ after: Number(req.query && req.query.after) || 0, log: context.log.warn }), c.me, c); }
+    catch (e) { context.log.warn('to do not read', e); }
+    const notices = todo.withItems((await listAll(NOTICES, { partitionKey: email })).map(strip), items)
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     return { status: 200, body: { notices } };
   }
 
   const input = body || {};
+  if (['read', 'delete', 'restore'].includes(input.action) && todo.isItem(input.id)) {
+    const id = todo.flagId(input.id), r = await cosmos({ verb: 'GET', resId: `${NOTICES}/docs/${id}`, path: `/${NOTICES}/docs/${id}`, partitionKey: email });
+    const had = r.status === 200 && r.body && r.body.kind === todo.FLAG ? strip(r.body) : { id, kind: todo.FLAG, about: String(input.id).slice(0, 200), toEmail: email };
+    await saveNotice({ ...had, read: true, dismissed: input.action === 'delete' ? true : input.action === 'restore' ? false : !!had.dismissed, ...(input.action === 'delete' ? { dismissedAt: new Date().toISOString() } : {}) }, email);
+    return { status: 200, body: { ok: true } };
+  }
   if (input.action === 'read') {
     const next = { ...(await myNotice(email, input.id)), read: true };
     await saveNotice(next, email);

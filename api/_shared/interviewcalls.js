@@ -18,9 +18,10 @@ const outbound = require('./outbound');
 const retell = require('./retell');
 const { isActive } = require('./access-rules');
 const { writeNotice } = require('./notices');
+const { ROUNDS, roundOf, withRound, stands, save } = require('./interviews');
+const { atsAt } = require('./hiring-rules');
 
 const APPLICANTS = db.collPath('applicants');
-const ROUNDS = ['ip', 'vi', 'wi'];
 const ROUND_NAMES = { ip: 'First Round', vi: 'First Round', wi: 'Second Round' };
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const on = () => String(process.env.INTERVIEW_CALLS || '').trim().toLowerCase() === 'on';
@@ -44,19 +45,13 @@ function daysFor(day) {
   do { d = plus(d, 1); out.push(d); } while ([0, 6].includes(weekday(d)));
   return out;
 }
-const roundOf = (rec, r) => (r === 'wi' ? rec.workingInterview : (rec.interviews || {})[r]) || null;
 const printOf = (v) => [v.day || v.date, v.time].join(' ');
-const withRound = (rec, r, v) => (r === 'wi' ? { ...rec, workingInterview: v } : { ...rec, interviews: { ...(rec.interviews || {}), [r]: v } });
-async function save(rec) {
-  const r = await db.cosmos({ verb: 'POST', resId: APPLICANTS, path: `/${APPLICANTS}/docs`, body: rec, partitionKey: rec.office, upsert: true });
-  if (r.status !== 200 && r.status !== 201) throw new Error('applicant save failed: ' + r.status);
-}
-
-/* the rounds to call about on `day` that have not been called about at that day and time */
-function due(applicants, day) {
+/* the rounds to call about on `day` that have not been called about at that day and time. `live`:
+   Call is Live, so an email that only went to the test addresses does not count. */
+function due(applicants, day, live) {
   const days = daysFor(day);
-  return applicants.filter(a => !a.rejected).flatMap(rec => ROUNDS.map(round => ({ rec, round, v: roundOf(rec, round) })))
-    .filter(({ v }) => v && v.emailedAt && v.time && (v.interviewers || []).length && days.includes(v.day || v.date) && !(v.call && v.call.for === printOf(v)));
+  return applicants.flatMap(rec => ROUNDS.map(round => ({ rec, round, v: roundOf(rec, round) })))
+    .filter(({ rec, round, v }) => v && stands(rec, round) && atsAt(rec) === (round === 'wi' ? 'wi_h' : round + '_f') && v.emailedAt && !(live && v.emailTest) && v.time && (v.interviewers || []).length && days.includes(v.day || v.date) && !(v.call && v.call.for === printOf(v)));
 }
 function lines(rec, v, manager, staff, day) {
   const on = v.day || v.date;
@@ -82,7 +77,7 @@ async function run(context, now = Date.now()) {
   const [applicants, staff] = await Promise.all([db.listAll(APPLICANTS), db.listAll(db.collPath('roster'))]);
   const live = (await outbound.currentMode('call')) === 'live';
   const latest = {};                                        // a second round on the same person builds on the first's save
-  for (const { rec: found, round, v } of due(applicants.map(db.strip), day)) {
+  for (const { rec: found, round, v } of due(applicants.map(db.strip), day, live)) {
     try {
       const rec = latest[found.id] || found, manager = managerOf(rec, staff);
       const mark = (call) => { latest[found.id] = withRound(rec, round, { ...v, call: { for: printOf(v), at: new Date(now).toISOString(), ...call } }); return save(latest[found.id]); };

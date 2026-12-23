@@ -43,7 +43,7 @@ async function fetchAccessControl() { return (await pdApi('/api/accesscontrol'))
 async function saveAccessOverride(body) { return pdApi('/api/accesscontrol', { method: 'POST', body }); }
 
 /* direct notices, person to person */
-async function fetchNotices() { return (await pdApi('/api/notify')).notices || []; }
+async function fetchNotices(after) { return (await pdApi('/api/notify', after ? { query: { after } } : undefined)).notices || []; }
 async function sendNotice(body) { return pdApi('/api/notify', { method: 'POST', body }); }
 async function markNoticeRead(id) { return pdApi('/api/notify', { method: 'POST', body: { action: 'read', id } }); }
 async function deleteNotice(id) { return pdApi('/api/notify', { method: 'POST', body: { action: 'delete', id } }); }

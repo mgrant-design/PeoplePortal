@@ -27,6 +27,7 @@ const optin = require('./textoptin');
 const rules = require('./access-rules');
 const retell = require('./retell');
 const calltext = require('./calltext');
+const calendar = require('./calendar');
 
 const NOTICES = db.collPath('notices');
 const OUTBOX_KEY = '~outbox';                 // the notices partition that holds Outbox entries
@@ -335,8 +336,7 @@ async function placeCall({ to, name, email: personEmail, vars, why, metadata, fi
     if (at === null) return { placed: false, skipped: true, reason: 'no calling hours left before their first day' };
     try {
       if (at > now + 60000) {
-        await retell.api('POST', '/create-batch-call', { name: (voicemail ? "Riley's interview call: " : "Riley's welcome call: ") + (name || num), from_number: from, trigger_timestamp: at,
-          tasks: [{ to_number: num, override_agent_id: agent, ...own, retell_llm_dynamic_variables: vars, metadata }] });
+        await retell.callLater({ name: (voicemail ? "Riley's interview call: " : "Riley's welcome call: ") + (name || num), at, to: num, vars, metadata, voicemail });
         return { placed: false, scheduled: new Date(at).toISOString() };
       }
       const c = await ring(num);
@@ -367,10 +367,10 @@ async function placeCall({ to, name, email: personEmail, vars, why, metadata, fi
      kind      'callback' (answering a caller's question) or 'screening'
      employee  { number, first, name, email }: rung on the number they gave
      other     { number, name, email }: dialled once the employee says yes
-     at        a later time to place it, when the employee asked to be rung again
+     at        a later time to place it: one they picked, or asked to be rung again at
    While Call is on Test, the other person is a test call number that is not the employee's own.
    Voicemail on the employee's phone is hung up on: the welcome-call message is not for them.
-   → { placed, redirected?, callId? } | { scheduled } | { placed: false, reason }. Never throws. */
+   → { placed, redirected?, callId? } | { scheduled, planId } | { placed: false, reason }. Never throws. */
 const JOIN_OVERRIDE = { agent: { voicemail_option: { action: { type: 'hangup' } },
   webhook_events: ['call_analyzed', 'transfer_started', 'transfer_bridged', 'transfer_cancelled', 'transfer_ended'] } };
 
@@ -409,20 +409,34 @@ async function placeJoinCall({ kind, employee, other, role, question, why, metad
   };
   const call = { to_number: num, override_agent_id: process.env.RETELL_AGENT_ID.trim(), agent_override: JOIN_OVERRIDE, retell_llm_dynamic_variables: vars, metadata: { ...(metadata || {}), join: kind } };
   const from = process.env.RETELL_FROM_NUMBER.trim();
-  const who = `${employee.name || employee.first || 'Employee'} (${num})`;
   try {
     if (at && at > Date.now() + 60000) {
-      await retell.api('POST', '/create-batch-call', { name: 'Riley call again: ' + (employee.name || num), from_number: from, trigger_timestamp: at, tasks: [call] });
-      return { placed: false, scheduled: new Date(at).toISOString() };
+      /* a planned call has no entry on the Messages page until it rings (joinRang) */
+      const plan = await retell.callLater({ name: `Riley ${kind === 'screening' ? 'screening call' : 'call again'}: ` + (employee.name || num), at, to: num, vars, voicemail: false,
+        metadata: { ...call.metadata, ...(threadId ? { planned: { live, why: why || '', about: about || null, applicantId: applicantId || '', name: employee.name || '', email: String(employee.email || '').toLowerCase() } } : {}) } });
+      return { placed: false, scheduled: new Date(at).toISOString(), planId: plan.id };
     }
     const c = await retell.api('POST', '/v2/create-phone-call', { from_number: from, ...call });
     /* a call back about a saved question has no entry of its own: its words join that thread (threadCall) */
-    if (threadId || !(metadata && metadata.entryId)) await record({ ...(about ? { info: about } : {}), ...(applicantId ? { applicantId } : {}), live, channel: 'call', why: why || '', people: [{ name: employee.name || '', email: String(employee.email || '').toLowerCase(), phone: num }],
-      intended: [who], subject: '', body: '', direction: 'outbound', id: threadId || callEntryId(c.call_id), callId: c.call_id, outcome: live ? 'sent' : 'redirected', reason: '', sentTo: [num] });
+    if (threadId || !(metadata && metadata.entryId)) await recordJoin({ id: threadId || callEntryId(c.call_id), callId: c.call_id, num, live, why, about, applicantId, name: employee.name, email: employee.email });
     try { await callStep(metadata && metadata.entryId, 'you', c.call_id); } catch (e) { /* the call is placed either way */ }
     return { placed: true, callId: c.call_id, ...(live ? {} : { redirected: true }) };
   } catch (e) { return { placed: false, reason: e.message }; }
 }
+
+/* the entry a connecting call has on the Messages page */
+const recordJoin = ({ id, callId, num, live, why, about, applicantId, name, email: theirs, at }) => record({ ...(about ? { info: about } : {}), ...(applicantId ? { applicantId } : {}), ...(at ? { at } : {}), live, channel: 'call', why: why || '',
+  people: [{ name: name || '', email: String(theirs || '').toLowerCase(), phone: num }], intended: [`${name || 'Employee'} (${num})`], subject: '', body: '', direction: 'outbound', id, callId, outcome: live ? 'sent' : 'redirected', reason: '', sentTo: [num] });
+/* A planned connecting call has started: its entry is made the first time Retell reports on it.
+   → true when this was that first time */
+async function joinRang(call) {
+  const m = call.metadata || {}, p = m.planned;
+  if (!p || !m.entryId || (await getEntry(m.entryId))) return false;
+  await recordJoin({ ...p, id: m.entryId, callId: call.call_id, num: call.to_number, at: new Date(call.start_timestamp || Date.now()).toISOString() });
+  return true;
+}
+/* Take back a call planned for later. Throws when Retell would not. */
+const callOff = (planId) => retell.callOff(planId);
 
 /* ---- numbers Riley must not call again (a wrong number, or someone who asked her to stop) ---- */
 const BLOCK_DOC = 'do-not-call';
@@ -610,6 +624,36 @@ async function postCard(space, message, { why, summary, about, replaces } = {}) 
   return r.posted ? { ...r, redirected: true } : { ...r, recorded: true };
 }
 
+/* One private Google Chat message to one person, from the portal's Chat app. `link` ({ label, url })
+   goes under it. On Test it goes to the test space, with the person's name on it.
+   → { posted, redirected?, recorded?, error? }. Never throws. */
+async function chatPerson({ to, name, text, link, why, todo }) {
+  const live = (await currentMode('chat')) === 'live';
+  const entry = { live, channel: 'chat', why: why || '', people: [{ name: name || '', email: String(to || '').toLowerCase() }], intended: [name ? `${name} (${to})` : String(to)], subject: '', body: text, ...(todo ? { todo: true } : {}) };
+  const words = text + (link ? `\n<${link.url}|${link.label}>` : '');
+  const target = live ? '' : (await testTargets()).chatSpace;
+  if (!live && !target) {
+    const reason = 'No test Chat space';
+    await record({ ...entry, outcome: 'recorded', reason, sentTo: [] });
+    return { posted: false, recorded: true, error: reason };
+  }
+  let r;
+  try { r = live ? await gchat.createMessage(await gchat.directSpace(to), { text: words }) : await gchat.createMessage(target, { text: `*${name || to}*\n${words}` }); }
+  catch (e) { r = { posted: false, error: 'chat ' + ((e && e.message) || 'failed') }; }
+  await record({ ...entry, outcome: r.posted ? (live ? 'sent' : 'redirected') : (live ? 'failed' : 'recorded'), reason: r.posted ? '' : r.error, sentTo: r.posted ? [live ? String(to) : 'the test Chat space'] : [] });
+  return { posted: !!r.posted, ...(live ? {} : { redirected: !!r.posted }), ...(r.posted ? {} : { error: r.error }) };
+}
+
+/* ---- the portal's calendar ----
+   An event on the portal's own calendar with these people invited (calendar.js put). It follows
+   the Email switch: on Test the test addresses are invited in their place. Null when the
+   calendar isn't set up. Throws when Google refuses it. */
+async function putEvent(event) {
+  if (!calendar.configured()) return null;
+  return calendar.put({ ...event, guests: (await currentMode('email')) === 'live' ? event.guests : (await testTargets()).emails });
+}
+const removeEvent = async (id) => (id && calendar.configured() ? calendar.remove(id) : null);
+
 /* Something the portal only shows instead of doing while Email is on Test (making a Google
    account). Saved, and not listed on the Messages page. Never throws. */
 const recordAction = ({ why, intended, subject, body }) => record({ live: false, channel: 'account', why: why || '', intended: intended || [], subject, body, outcome: 'recorded', reason: 'Test', sentTo: [] });
@@ -649,4 +693,4 @@ async function status() {
   };
 }
 
-module.exports = { canReadReplies, collectReplies, mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, placeJoinCall, callStep, wantCallText, pullCallText, threadCall, recordCall, callHow, blocked, blockNumber, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };
+module.exports = { chatPerson, putEvent, removeEvent, joinRang, callOff, canReadReplies, collectReplies, mode, modes, currentMode, setLive, status, recordAction, textingOpen, textingStatus, sendEmail, sendText, sendTexts, placeCall, placeJoinCall, callStep, wantCallText, pullCallText, threadCall, recordCall, callHow, blocked, blockNumber, recordReply, postChat, postCard, chatConfigured, saveTestTargets, listOutbox, getEntry, updateEntry, normPhone: sms.normPhone, textConfigured: sms.smsConfigured, CHANNELS };

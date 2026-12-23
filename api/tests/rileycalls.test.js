@@ -29,6 +29,7 @@ function hook({ docs = {}, live = true } = {}) {
   const sent = [];
   retell.signed = () => true;
   retell.api = async (method, p, body) => { sent.push({ method, path: p, body }); return { call_id: 'call_new' }; };
+  retell.callLater = async (c) => { sent.push({ path: 'later', body: c }); return { id: 'camp1' }; };
   const fn = require(path.join(API, 'retellwebhook', 'index.js'));
   return { sent, calls: stubs.calls, post: async (call) => { const context = { log() {}, res: null }; await fn(context, { headers: {}, body: { event: 'call_analyzed', call }, rawBody: '{}' }); return context.res; } };
 }
@@ -93,10 +94,10 @@ test('voicemail is tried again later, inside calling hours, as the second of thr
   const h = hook();
   const r = await h.post({ ...base, disconnection_reason: 'voicemail_reached', metadata: { runId: 'run-e1' } });
   assert.equal(r.body.again.attempt, 2);
-  const b = h.sent.find(s => s.path === '/create-batch-call').body;
-  assert.equal(b.tasks[0].to_number, '+16315550199'); assert.deepEqual(b.tasks[0].metadata, { runId: 'run-e1', attempt: 2 });
-  assert.ok(b.trigger_timestamp >= Date.now() + 3 * 3600 * 1000 - 1000);
-  const hr = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date(b.trigger_timestamp)));
+  const b = h.sent.find(s => s.path === 'later').body;
+  assert.equal(b.to, '+16315550199'); assert.deepEqual(b.metadata, { runId: 'run-e1', attempt: 2 });
+  assert.ok(b.at >= Date.now() + 3 * 3600 * 1000 - 1000);
+  const hr = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date(b.at)));
   assert.ok(hr >= 9 && hr < 19, 'inside calling hours');
 }));
 test('the third call that reaches nobody is the last', withSettings(RETELL, async () => {
@@ -118,7 +119,7 @@ test('an answered call, and a call that set its own call back, are not tried aga
   h = hook();
   const at = new Date(Date.now() + 86400000).toISOString();
   const r = await h.post({ ...base, collected_dynamic_variables: { callback_at: at, outcome: 'try_again' } });
-  assert.equal(r.body.again, undefined); assert.equal(h.sent.filter(s => s.path === '/create-batch-call').length, 1);
+  assert.equal(r.body.again, undefined); assert.equal(h.sent.filter(s => s.path === 'later').length, 1);
 }));
 test('the next business day is a weekday name', () => {
   installStubs({});

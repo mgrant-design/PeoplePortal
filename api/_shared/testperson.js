@@ -4,6 +4,8 @@
    Where their messages go is decided by the same switches as anyone's. */
 const db = require('./cosmos');
 const onboarding = require('./onboarding');
+const interviews = require('./interviews');
+const { atsReached } = require('./hiring-rules');
 const { logAudit } = require('./audit');
 const { broadcast } = require('./push');
 
@@ -41,9 +43,10 @@ async function setTest(context, who, on, by) {
 /* one step back from Hired: the offer waits for approval again, ready to be sent and signed */
 async function testBack(rec) {
   const offer = { ...rec.offer, status: 'pending_approval' };
-  for (const k of ['approvedAt', 'approvedBy', 'sentAt', 'sentBy', 'signedAt', 'signedVia', 'signature', 'signatureImage', 'signToken', 'signTokenExpires', 'testOnly', 'sentPrint']) delete offer[k];
+  for (const k of ['approvedAt', 'approvedBy', 'sentAt', 'sentBy', 'sentByEmail', 'signedAt', 'signedVia', 'signature', 'signatureImage', 'signToken', 'signTokenExpires', 'testOnly', 'sentPrint']) delete offer[k];
   const next = { ...rec, offer, at: 'approve', stage: 'offer', atSince: Date.now() };
   delete next.hiredAt; delete next.hirePending;
+  next.reached = atsReached(rec, next, Date.now());
   await saveApplicant(next);
   return next;
 }
@@ -60,13 +63,15 @@ async function reset(context, rec, emp, by) {
     broadcast(context, 'onboarding-changed', { empId: emp.id });
   }
   const next = { ...rec, at: 'review', stage: 'applied', atSince: Date.now(), feedback: [] };
-  for (const k of ['screening', 'interviews', 'workingInterview', 'told', 'employeeId', 'hirePending', 'hiredAt', 'rejected', 'rejectedAt', 'rejectedFrom']) delete next[k];
+  for (const k of ['screening', 'interviews', 'workingInterview', 'before', 'reached', 'told', 'employeeId', 'hirePending', 'hiredAt', 'rejected', 'rejectedAt', 'rejectedFrom']) delete next[k];
   if (rec.offer) {
     const o = rec.offer;
     next.offer = { status: 'draft', createdAt: Date.now() };
     for (const k of ['role', 'employmentType', 'startDate', 'arrival', 'payType', 'pay', 'jobDescription', 'extra', 'managerEmail', 'attachments']) if (o[k] !== undefined) next.offer[k] = o[k];
   }
   await saveApplicant(next);
+  await interviews.dropCall(rec);
+  await interviews.arrange({ rec: next, stored: rec, staff: [], offices: [] });   // its interviews come off the calendar
   await logAudit({ subjectType: 'applicant', subjectId: rec.id, action: 'testReset', actorEmail: by, detail: 'Test person reset to the start' });
   return next;
 }

@@ -11,19 +11,22 @@
    Admins, HR, leadership and managers can open it. Managers see and write only their own office. */
 
 const crypto = require('crypto');
-const { handler, resolveCaller, accessFor, requireApp } = require('../_shared/caller');
-const { dayLabel } = require('../_shared/approvals-text');
+const { handler, resolveCaller, requireApp } = require('../_shared/caller');
 const { normLoc, isActive } = require('../_shared/access-rules');
 const { cosmos, listAll, strip, collPath } = require('../_shared/cosmos');
 const { logAudit } = require('../_shared/audit');
 const outbound = require('../_shared/outbound');
 const texts = require('../_shared/texts');
 const { siteOrigin } = texts;
-const { writeNotice } = require('../_shared/notices');
 const { hireSigned } = require('../_shared/hire');
 const blobs = require('../_shared/blobs');
 const testPerson = require('../_shared/testperson');
 const screener = require('../_shared/screening-email');
+const interviews = require('../_shared/interviews');
+const { offerEmail } = require('../_shared/hiring-mail');
+const { offerNews, hoursNews } = require('../_shared/hiring-news');
+const { atsReached } = require('../_shared/hiring-rules');
+const { broadcast } = require('../_shared/push');
 const messages = require('../_shared/messages');
 
 /* The offer approvers are the approvers.offer setting (Organization page, Approvers tab),
@@ -103,27 +106,12 @@ function textOfferToCandidate(rec, req, emailResult, test) {
   return outbound.sendText({ to: (ask.answer === 'yes' && ask.phone) || rec.phone, name: rec.name, why: 'Offer sent to the candidate', test, body: texts.offerReady({ position: rec.offer.role || rec.role || 'open', link: offerLink(rec, req) }) });
 }
 
-/* Email the candidate a one-time link to review and sign/decline the offer themselves —
-   no app login, no roster account, just the token. Fires once per approve-and-send;
-   best-effort like the Chat webhook, never blocks the save if email isn't configured. */
-async function emailOfferToCandidate(rec, req, approver, test) {
+/* Email the candidate their offer letter, with a button to their own page to sign or decline it:
+   no app login, no roster account, just the token. Best-effort like the Chat post; it never
+   blocks the save if email isn't configured. approver: { name, jobTitle }. */
+function emailOfferToCandidate(rec, req, approver, test) {
   if (!rec.email) return { sent: false, reason: 'applicant has no email on file' };
-  const link = offerLink(rec, req);
-  const firstName = (rec.name || '').split(' ')[0] || 'there';
-  // The letter itself carries pay (that's its job); this notice email does not, matching
-  // the "pay stays in the offer letter, nowhere else" rule.
-  const atOffice = rec.office && !/remote/i.test(rec.office) ? ` at our ${rec.office} office` : '';
-  const html = `
-    <p>Hi ${firstName},</p>
-    <p>Congratulations — Pure Dental would like to offer you the <b>${rec.offer.role || rec.role || 'position'}</b> role${atOffice}.</p>
-    <p>Please review the full offer and let us know your decision here:</p>
-    <p><a href="${link}" style="display:inline-block;padding:10px 18px;background:#3f82b4;color:#fff;border-radius:6px;text-decoration:none;font-weight:600;">Review &amp; respond to your offer</a></p>
-    <p>This link is unique to you — please don't forward it. If you have questions, just reply to this email.</p>
-    <p>Welcome to the team,<br>${approver.name}<br>Pure Dental</p>`;
-  // CC the manager who requested this hire, so they see the offer go out without being
-  // on the candidate-facing thread's reply-all by default.
-  const cc = rec.requestedByEmail && rec.requestedByEmail !== approver.email ? rec.requestedByEmail : undefined;
-  return outbound.sendEmail({ to: rec.email, cc, test, applicantId: rec.id, why: 'Offer sent to the candidate', subject: `Your offer from Pure Dental — ${rec.offer.role || rec.role || ''}`, html, fromName: approver.name });
+  return outbound.sendEmail({ to: rec.email, test, applicantId: rec.id, why: 'Offer sent to the candidate', ...offerEmail(rec, approver, offerLink(rec, req)), fromName: approver.name });
 }
 
 /* Pay is for HR and Accounting only (caps.payroll): the offer's pay and the working
@@ -156,23 +144,24 @@ function withStoredPay(rec, stored) {
 /* A screening call: Riley rings whoever pressed Call, asks if they're ready, speaks to the
    applicant and connects the two (_shared/outbound.js placeJoinCall). The call has its own
    thread on the Messages page; the applicant keeps its id to show how far it got. */
-async function screeningCall({ rec, coll, me, identity, number }) {
+async function screeningCall({ rec, coll, me, identity, number, log }) {
   const first = me.first || String(identity.email || '').split('@')[0];
   const threadId = 'call-screen-' + crypto.randomBytes(8).toString('hex');
-  const placed = await outbound.placeJoinCall({ kind: 'screening', threadId, applicantId: rec.id, about: { name: rec.name || 'Applicant' },
+  const placed = await outbound.placeJoinCall({ kind: 'screening', threadId, applicantId: rec.id, about: { name: rec.name || 'Applicant', email: rec.email || '' },
     employee: { number, first, name: nameOf(me) || first, email: identity.email },
     other: { number: rec.phone, name: rec.name, email: rec.email }, role: rec.role,
     why: 'Screening call: ' + (rec.name || 'Applicant') });
   if (!placed.placed) return { status: 409, body: { error: placed.reason || 'Not placed' } };
+  rec = await interviews.dropCall(rec, log);   // one planned for later is not needed now
   const next = { ...rec, screening: { ...(rec.screening || {}), entryId: threadId, placedAt: Date.now(), by: nameOf(me) || first, connectedAt: null }, updatedBy: identity.email, updatedAt: new Date().toISOString() };
   const up = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: next, partitionKey: next.office, upsert: true });
   if (up.status !== 200 && up.status !== 201) throw new Error('applicant save failed: ' + up.status);
   return { status: 200, body: { ok: true, redirected: !!placed.redirected, screening: next.screening } };
 }
-/* A connected screening call is kept on the applicant and moves them to the note, whether or
-   not anyone was still watching the call. */
+/* A connected screening call is kept on the applicant, whether or not anyone was still
+   watching the call. */
 async function markScreened(rec, coll) {
-  const next = { ...rec, screening: { ...rec.screening, connectedAt: Date.now() }, ...(rec.at === 'call' ? { at: 'note', atSince: Date.now() } : {}) };
+  const next = { ...rec, screening: { ...rec.screening, connectedAt: Date.now() } };
   await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: next, partitionKey: next.office, upsert: true });
   return next;
 }
@@ -208,31 +197,6 @@ async function screeningState(rec, coll) {
   return { step, note: info.callBack || null, screening: rec.screening || null };
 }
 
-/* Interviewers (and the manager, for the second round) are told in the portal when a round is
-   scheduled, and again when the day, time or people change. */
-const ROUNDS = { ip: 'First Round · In Person', vi: 'First Round · Virtual', wi: 'Second Round' };
-function roundOf(rec, r) {
-  const v = r === 'wi' ? rec.workingInterview : rec.interviews && rec.interviews[r];
-  if (!v || !v.sentAt || !(v.interviewers || []).length) return null;
-  const day = v.day || v.date;
-  return { day, time: v.time, interviewers: v.interviewers, print: JSON.stringify([day, v.time, v.interviewers]) };
-}
-async function tellInterviewers(context, rec, told, c, identity) {
-  for (const r of Object.keys(ROUNDS)) {
-    const now = roundOf(rec, r);
-    if (!now || told['schedule:' + r] === now.print) continue;
-    for (const email of now.interviewers) {
-      const who = c.employees.find(e => isActive(e) && String(e.workEmail || '').toLowerCase() === String(email).toLowerCase());
-      if (!who) continue;
-      try {
-        await writeNotice(context, { to: who.workEmail.toLowerCase(), from: { email: identity.email, name: nameOf(c.me) }, recipient: who,
-          title: ROUNDS[r] + ' · ' + (rec.name || 'Applicant'), body: [dayLabel(now.day), now.time, rec.office].filter(Boolean).join(' · '),
-          deepLink: { view: 'applicants', applicantId: rec.id }, why: 'Interview scheduled' });
-      } catch (e) { context.log.warn('interview notice failed', e); }
-    }
-  }
-}
-
 /* The candidate's signing link is made only by approving. Every other save keeps the
    stored link while the offer stays sent, and never takes one from the browser. */
 function withStoredLink(rec, stored) {
@@ -242,6 +206,7 @@ function withStoredLink(rec, stored) {
   if (so && so.signToken && so.status === 'sent' && offer.status === 'sent') { offer.signToken = so.signToken; offer.signTokenExpires = so.signTokenExpires; }
   // the candidate's drawn signature is never sent to a browser, so a save keeps the stored one
   if (so && so.signatureImage && offer.status === 'signed') offer.signatureImage = so.signatureImage;
+  if (so && so.sentByEmail) offer.sentByEmail = so.sentByEmail; else delete offer.sentByEmail;
   return { ...rec, offer };
 }
 /* Asking the candidate about texts (textAsk) is the server's: { pending } until they can be
@@ -273,7 +238,7 @@ function emailTextQuestion(rec, req) {
 }
 const LOCKED = ['sent', 'signed', 'declined'];
 /* an earlier offer as a fresh draft: the letter without anything that happened to it */
-const OFFER_HISTORY = ['status', 'submittedAt', 'submittedBy', 'approvedAt', 'approvedBy', 'sentAt', 'sentBy', 'signedAt', 'signature', 'signatureImage',
+const OFFER_HISTORY = ['status', 'submittedAt', 'submittedBy', 'approvedAt', 'approvedBy', 'sentAt', 'sentBy', 'sentByEmail', 'sentPrint', 'testOnly', 'signedAt', 'signature', 'signatureImage',
   'signToken', 'signTokenExpires', 'declinedAt', 'declinedBy', 'declineReason', 'declineReasons', 'declineNote'];
 function offerAsDraft(o) {
   if (!o) return null;
@@ -288,6 +253,16 @@ function withoutSignatureImage(rec) {
   return { ...rec, offer };
 }
 
+/* does this person interview them */
+const interviewedBy = (rec, email) => interviews.ROUNDS.some(r => ((interviews.roundOf(rec, r) || {}).interviewers || []).some(e => String(e).toLowerCase() === email));
+
+/* a record as a browser may have it: no pay without pay rights, no signing link, drawn signature or text key */
+async function forBrowser(stored, seesPay) {
+  const out = withoutTextKey(withoutSignatureImage(seesPay ? stored : withoutPay(stored)));
+  if (out.offer && out.offer.signToken) out.offer = { ...out.offer, signToken: undefined, signTokenExpires: undefined };
+  return withFileLinks(out);
+}
+
 module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const c = await resolveCaller(req);
   requireApp(c, 'applicants');
@@ -297,8 +272,9 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   if (!c.access.caps.recruiting) return { status: 403, body: { error: 'Not allowed to view applicants' } };
   const coll = collPath('applicants');
     const myLoc = normLoc(me.location);
-    /* an applicant a team-level caller may see and save: one at their office, or one they submitted */
-    const mine = (d) => normLoc(d.office) === myLoc || String(d.requestedByEmail || '').toLowerCase() === String(identity.email || '').toLowerCase();
+    /* an applicant a team-level caller may see and save: one at their office, or one they submitted or interview */
+    const mine = (d) => normLoc(d.office) === myLoc || String(d.requestedByEmail || '').toLowerCase() === String(identity.email || '').toLowerCase()
+      || interviewedBy(d, String(identity.email || '').toLowerCase());
 
     /* ---------- READ ---------- */
     if (req.method === 'GET') {
@@ -316,7 +292,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       docs = await settleCalls(docs, coll);
       if (!(req.query && req.query.call)) {
         try {
-          for (const next of await screener.answered(docs)) {
+          for (const next of await interviews.answered(docs)) {
             const up = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: next, partitionKey: next.office, upsert: true });
             if (up.status === 200 || up.status === 201) docs = docs.map(d => (d.id === next.id && d.office === next.office ? next : d));
           }
@@ -341,34 +317,39 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     }
 
     /* ---------- WRITE: upsert one applicant ---------- */
-    if (body && body.action === 'screeningCall') {
+    const APPLICANT_ACTIONS = ['screeningCall', 'screeningSchedule', 'screeningDraft', 'screeningEmail', 'replyRead'];
+    if (body && APPLICANT_ACTIONS.includes(body.action)) {
       const rec = (await listAll(coll)).map(strip).find(d => d.id === body.id && (viewAll || mine(d)));
       if (!rec) return { status: 404, body: { error: 'Applicant not found' } };
-      return screeningCall({ rec, coll, me, identity, number: body.number });
-    }
-    /* ---------- the screening email: its draft, and Send from the pop-up ---------- */
-    if (body && (body.action === 'screeningDraft' || body.action === 'screeningEmail')) {
-      const rec = (await listAll(coll)).map(strip).find(d => d.id === body.id && (viewAll || mine(d)));
-      if (!rec) return { status: 404, body: { error: 'Applicant not found' } };
-      if (!screener.isRemote(rec) || rec.rejected) return { status: 409, body: { error: 'The screening email is for remote applicants still in play' } };
-      const sender = { name: nameOf(me) || identity.email, email: String(identity.email || '').toLowerCase() };
-      if (body.action === 'screeningDraft') return { status: 200, body: { ok: true, ...screener.draft(rec, sender) } };
-      const told = { ...(rec.told || {}) };
-      const next = { ...rec };
-      const screeningResult = await screener.send({ rec: next, told, sender, subject: body.subject, message: body.message });
-      let stored = rec;
-      if (screeningResult.sent) {
-        next.told = told;
-        if (next.at !== rec.at) next.atSince = Date.now();
-        next.updatedBy = identity.email; next.updatedAt = new Date().toISOString();
-        const up = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: next, partitionKey: next.office, upsert: true });
-        if (up.status !== 200 && up.status !== 201) throw new Error('applicant save failed: ' + up.status);
-        stored = strip(up.body);
-        await logAudit({ subjectType: 'applicant', subjectId: rec.id, action: 'edited', actorEmail: identity.email, detail: 'Screening email sent' });
+      const email = String(identity.email || '').toLowerCase(), sender = { name: nameOf(me) || identity.email, email };
+      /* what goes back after one of these changes the record */
+      const saved = async (next, detail) => {
+        const stored = await interviews.save({ ...next, updatedBy: identity.email, updatedAt: new Date().toISOString() });
+        broadcast(context, 'applicants-changed', { at: Date.now() });
+        if (detail) await logAudit({ subjectType: 'applicant', subjectId: rec.id, action: 'edited', actorEmail: identity.email, detail });
+        return forBrowser(stored, seesPay);
+      };
+      if (body.action === 'replyRead') {
+        const read = String(rec.requestedByEmail || '').toLowerCase() === email ? interviews.readReplies(rec) : null;
+        return { status: 200, body: { ok: true, ...(read ? { applicant: await saved(read) } : {}) } };
       }
-      const out = withoutTextKey(withoutSignatureImage(seesPay ? stored : withoutPay(stored)));
-      if (out.offer && out.offer.signToken) out.offer = { ...out.offer, signToken: undefined, signTokenExpires: undefined };
-      return { status: 200, body: { ok: true, applicant: await withFileLinks(out), screeningResult } };
+      if (!interviews.callStands(rec)) return { status: 409, body: { error: 'They are not waiting to be screened' } };
+      if (body.action === 'screeningCall') {
+        const r = await screeningCall({ rec, coll, me, identity, number: body.number, log: context.log.warn });
+        if (r.status === 200) broadcast(context, 'applicants-changed', { at: Date.now() });
+        return r;
+      }
+      if (body.action === 'screeningSchedule') {
+        let next;
+        try { next = await interviews.planCall({ rec, me, email, day: body.day, time: body.time, number: body.number, threadId: 'call-screen-' + crypto.randomBytes(8).toString('hex'), origin: siteOrigin(req) }); }
+        catch (e) { return { status: 409, body: { error: e.message } }; }
+        return { status: 200, body: { ok: true, applicant: await saved(next, 'Screening call scheduled') } };
+      }
+      if (body.action === 'screeningDraft') return { status: 200, body: { ok: true, ...screener.draft(rec, sender) } };
+      const told = { ...(rec.told || {}) }, next = { ...rec, told };
+      const screeningResult = await screener.send({ rec: next, told, sender, subject: body.subject, message: body.message });
+      if (!screeningResult.sent) return { status: 409, body: { error: 'Not sent: ' + (screeningResult.reason || 'unknown') } };
+      return { status: 200, body: { ok: true, applicant: await saved(await interviews.dropCall(next, context.log.warn), 'Screening email sent'), screeningResult } };
     }
     /* ---------- the Test mark, and what only a marked person may do: administrators ---------- */
     if (body && ['setTest', 'testBack', 'resetTest'].includes(body.action)) {
@@ -376,6 +357,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       const by = identity.email;
       if (body.action === 'setTest') {
         const done = await testPerson.setTest(context, { id: body.id, employeeId: body.employeeId }, body.on === true, by);
+        broadcast(context, 'applicants-changed', { at: Date.now() });
         return done ? { status: 200, body: { ok: true, ...done, applicant: done.applicant && withoutTextKey(withoutSignatureImage(done.applicant)) } } : { status: 404, body: { error: 'Person not found' } };
       }
       const { rec, emp } = await testPerson.find({ id: body.id });
@@ -383,6 +365,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       if (!rec.test) return { status: 409, body: { error: 'Only a person marked Test can do that' } };
       if (body.action === 'testBack' && !(rec.offer && rec.offer.status === 'signed')) return { status: 409, body: { error: 'There is no signed offer to step back from' } };
       const next = body.action === 'testBack' ? await testPerson.testBack(rec) : await testPerson.reset(context, rec, emp, by);
+      broadcast(context, 'applicants-changed', { at: Date.now() });
       return { status: 200, body: { ok: true, applicant: withoutTextKey(withoutSignatureImage(next)) } };
     }
     let doc = body;
@@ -499,17 +482,17 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     delete rec.told;
     if (prevRec && prevRec.test) rec.test = true; else delete rec.test;   // set only by the action above
     if (reopening) Object.keys(told).forEach(k => delete told[k]);
-    /* screening is the server's too (the call action above) */
-    if (prevRec && prevRec.screening) rec.screening = { ...prevRec.screening, ...(rec.screening && rec.screening.note !== undefined ? { note: rec.screening.note, notedBy: rec.screening.notedBy, notedAt: rec.screening.notedAt } : {}) };
-    if (isApproveAction) rec.at = 'sent';
-    // marking the résumé reviewed sends a remote applicant the screening email, unless the portal is set to wait for Send
-    let screeningResult;
-    const wasNew = !!prevRec && (prevRec.at ? prevRec.at === 'review' : (prevRec.stage || 'applied') === 'applied');
-    if (wasNew && rec.at === 'call' && !rec.rejected && screener.isRemote(rec) && screener.sendMode(c) === 'auto') {
-      screeningResult = await screener.send({ rec, told, sender: { name: nameOf(me) || identity.email, email: String(identity.email || '').toLowerCase() } });
+    /* screening and the server's part of each round are the server's too; starting over leaves both behind */
+    if (reopening) ['screening', 'interviews', 'workingInterview'].forEach(k => delete rec[k]);
+    else {
+      if (prevRec && prevRec.screening) rec.screening = { ...prevRec.screening, ...(rec.screening && rec.screening.note !== undefined ? { note: rec.screening.note, notedBy: rec.screening.notedBy, notedAt: rec.screening.notedAt } : {}) };
+      else if (rec.screening) delete rec.screening;
+      Object.assign(rec, interviews.keepOwned(rec, prevRec));
     }
+    if (isApproveAction) { rec.at = 'sent'; rec.offer = { ...rec.offer, sentByEmail: String(identity.email || '').toLowerCase() }; }
     if (!prevRec || (rec.at || rec.stage) !== (prevRec.at || prevRec.stage)) rec.atSince = Date.now();
     else if (prevRec.atSince) rec.atSince = prevRec.atSince;
+    rec.reached = atsReached(reopening ? null : prevRec, rec, Date.now());
     // Approve-and-send mints the candidate's one-time self-service token here, server-side
     // only — never accepted from the client — so the link mailed out always matches what's
     // actually stored. Valid 14 days; offersign.js clears it the moment it's used.
@@ -546,8 +529,6 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const hoursRepeat = !!told.hours;
     if (key) told[key] = key === 'submit' || key === 'decline' || key === 'offer' ? print : told[key] || Date.now();
     if (hoursSentNow) told.hours = told.hours || Date.now();
-    const toldBefore = { ...((prevRec && prevRec.told) || {}) };
-    for (const r of Object.keys(ROUNDS)) { const v = roundOf(rec, r); if (v) told['schedule:' + r] = v.print; }
     rec.told = told;
 
     const up = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: rec, partitionKey: rec.office, upsert: true });
@@ -563,45 +544,32 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       notify = await notifyOfferEvent(rec, 'approved', approver.actorName, false, repeat);
       if (!siteOrigin(req)) emailResult = textResult = { sent: false, reason: 'no site address' };   // the link would not open
       else {
-        emailResult = await emailOfferToCandidate(rec, req, { name: approver.actorName, email: String(identity.email || '').toLowerCase() }, repeat);
+        emailResult = await emailOfferToCandidate(rec, req, { name: approver.actorName, jobTitle: approver.actor && approver.actor.jobTitle }, repeat);
         textResult = await textOfferToCandidate(rec, req, emailResult, repeat);
       }
     }
     else if (submitted) {
       notify = await notifyOfferEvent(rec, 'submitted', approver.name, approver.many, repeat);
-      // every approver is told in the portal (except the one who just submitted it); a
-      // notice failure never fails the submission
-      for (const who of repeat ? [] : approver.emps.filter(e => (e.workEmail || '').toLowerCase() !== String(identity.email || '').toLowerCase())) {
-        try {
-          await writeNotice(context, { to: (who.workEmail || '').toLowerCase(), from: { email: identity.email, name: nameOf(me) }, recipient: who,
-            title: 'Job offer · ' + (rec.name || 'Applicant'),
-            body: [(rec.offer && rec.offer.role) || rec.role, rec.office].filter(Boolean).join(' · '),
-            deepLink: { view: 'applicants', applicantId: rec.id }, why: 'Offer submitted for approval' });
-        } catch (e) { context.log.warn('offer notice failed', e); }
-      }
     }
     else if (declined) notify = await notifyOfferEvent(rec, 'declined', approver.actorName, false, repeat);
     else notify = await notifyStageEvent(rec, prevRec, repeat);
 
-    await tellInterviewers(context, rec, toldBefore, c, identity);
+    /* the calendar, the interview emails and a planned call follow what was saved */
+    let stored = strip(up.body), interviewResult;
+    try {
+      if ((stored.screening || {}).callAt && !interviews.callStands(stored)) stored = await interviews.save(await interviews.dropCall(stored, context.log.warn));
+      const done = await interviews.arrange({ rec: stored, stored: prevRec && strip(prevRec), staff: c.employees, offices: (c.support || {}).offices, origin: siteOrigin(req), log: context.log.warn });
+      interviewResult = done.result;
+      if (done.changed) stored = await interviews.save(done.rec);
+    } catch (e) { context.log.error('interview not arranged', e); interviewResult = { sent: false, reason: 'error' }; }
 
-    let hoursNotice;
-    if (hoursSentNow && hoursRepeat) hoursNotice = { sent: 0, repeat: true };
-    else if (hoursSentNow) {
-      const hours = Number(wi.hours);
-      const to = c.employees.filter(e => isActive(e) && e.workEmail && accessFor(e, c).caps.payroll && e.workEmail.toLowerCase() !== identity.email);
-      let sent = 0;
-      for (const person of to) {
-        try {
-          await writeNotice(context, { to: person.workEmail, from: { email: identity.email, name: nameOf(me) }, recipient: person,
-            title: 'Second round hours — ' + (rec.name || 'Applicant'),
-            body: `${rec.name || 'Applicant'} worked ${hours} hour${hours === 1 ? '' : 's'} on ${dayLabel(wi.date)} at ${rec.office || 'office TBD'}.`,
-            deepLink: { view: 'applicants', applicantId: rec.id }, why: 'Second round hours sent' });
-          sent++;
-        } catch (e) { context.log.warn('hours notice failed', e); }
-      }
-      hoursNotice = { sent };
-    }
+    /* the bell: what happened, to whom it concerns */
+    const news = { by: { email: identity.email, name: nameOf(me) }, c };
+    if (isApproveAction && !repeat) await offerNews(context, rec, 'sent', news);
+    if (declined && !repeat) await offerNews(context, rec, 'declined', news);
+    if (signedNow) await offerNews(context, rec, 'signed', news);
+    const hoursNotice = !hoursSentNow ? undefined : hoursRepeat ? { sent: 0, repeat: true } : { sent: await hoursNews(context, rec, news) };
+    broadcast(context, 'applicants-changed', { at: Date.now() });
 
     // Audit trail: one entry per write, picking the most specific thing that changed.
     // Never includes the applicant's name — subjectId (the record id) is the only
@@ -616,12 +584,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       await logAudit({ subjectType: 'applicant', subjectId: rec.id, action: 'edited', actorEmail: identity.email, detail: 'Record updated' });
     }
 
-    // Strip the sign token out of what goes back to the browser — same reasoning as the
-    // GET path above; the approver's own client doesn't need the bearer value either.
     // a signed offer with no employee yet: create the employee (also the retry after a failure)
-    let stored = strip(up.body);
     if (stored.hirePending && !stored.employeeId) stored = await hireSigned(context, stored, identity.email);
-    const outApplicant = withoutTextKey(withoutSignatureImage(seesPay ? stored : withoutPay(stored)));
-    if (outApplicant.offer && outApplicant.offer.signToken) outApplicant.offer = { ...outApplicant.offer, signToken: undefined, signTokenExpires: undefined };
-    return { status: 200, body: { ok: true, applicant: await withFileLinks(outApplicant), notify, emailResult, textResult, hoursNotice, screeningResult } };
+    return { status: 200, body: { ok: true, applicant: await forBrowser(stored, seesPay), notify, emailResult, textResult, hoursNotice, interviewResult } };
 });

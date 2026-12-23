@@ -199,18 +199,19 @@ async function loadRoster() {
 }
 
 /* A link opens the portal on the page it is about: /schedule (a text message) on the
-   Schedule page, /requests on the panel that lists the person's requests, and
+   Schedule page, /requests on the panel that lists the person's requests, /todo (the daily
+   Google Chat message) on the panel's To Do, and
    /onboarding/<run>/<step> (the onboarding Chat card) on that hire's run at that step.
    The address goes back to the portal's own once it is read, and the page is remembered
    through sign-in. (api/_shared/texts.js and api/_shared/onboardingcard.js write these links.) */
 let pdLinkPage = (() => {
-  const m = /^\/(schedule|requests)\/?$/.exec(location.pathname) || /^\/(onboarding(?:\/[^/?#]+){0,2})\/?$/.exec(location.pathname);
+  const m = /^\/(schedule|requests|todo)\/?$/.exec(location.pathname) || /^\/(onboarding(?:\/[^/?#]+){0,2})\/?$/.exec(location.pathname);
   let page = m ? decodeURIComponent(m[1]) : null;
   try {
     if (page) { sessionStorage.setItem('pd_link_page', page); history.replaceState(null, '', '/'); }
     else page = sessionStorage.getItem('pd_link_page');
   } catch (e) {}
-  return page === 'schedule' || page === 'requests' || /^onboarding(\/|$)/.test(page || '') ? page : null;
+  return page === 'schedule' || page === 'requests' || page === 'todo' || /^onboarding(\/|$)/.test(page || '') ? page : null;
 })();
 /* the page a link asked for, handed out once */
 function takeLinkPage() {
@@ -220,6 +221,12 @@ function takeLinkPage() {
 }
 /* 'onboarding/onb-n1/accounts' → { run: 'onb-n1', step: 'accounts' } */
 const onboardingLink = (page) => { const p = String(page || '').split('/'); return p[0] === 'onboarding' && p[1] ? { run: p[1], step: p[2] || '' } : null; };
+
+/* who a message to this address stands under in the Outbox: a staff member by their work email */
+function outboxKey(email) {
+  const at = String(email || '').toLowerCase(), e = at && EMPLOYEES.find(x => [x.workEmail, x.personalEmail].some(v => String(v || '').toLowerCase() === at));
+  return e ? String(e.workEmail || at).toLowerCase() : at;
+}
 
 function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverride, viewPerson, people, onPickPerson, onLogout, t, setTweak }) {
   const [linkPage] = useState(takeLinkPage);
@@ -280,6 +287,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
   }, []);
   const [openApplicantId, setOpenApplicantId] = useState(null);
   const [mailOf, setMailOf] = useState(null);   // the applicant whose messages are open
+  const [outboxFor, setOutboxFor] = useState('');   // the person the Outbox opens on
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [viewSwitchOpen, setViewSwitchOpen] = useState(false);
   // Tier 3 modules stream in after the dashboard. Until they're ready, any view other
@@ -293,6 +301,13 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
   }, []);
   // a text's link to the person's requests opens the panel that lists them, once that panel has loaded
   useEffect(() => { if (modulesAllReady && linkPage === 'requests') setNotifOpen(true); }, [modulesAllReady]);
+  // the daily Google Chat message's link opens the bell on To Do
+  useEffect(() => {
+    const todo = () => { setNotifTo({ tab: 'To Do' }); setNotifOpen(true); };
+    if (modulesAllReady && linkPage === 'todo') todo();
+    window.addEventListener('pd-open-todo', todo);
+    return () => window.removeEventListener('pd-open-todo', todo);
+  }, [modulesAllReady]);
   // Only a real admin may preview other access levels (independent of any active preview,
   // so you can always switch back). Long-press the user chip to open the switcher.
   const canSwitchView = !!(realAccess && realAccess.caps && realAccess.caps.manageUsers);
@@ -313,8 +328,8 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
   const [navMode, setNavMode] = useState(() => { try { return (loadAppearance(me.id).navMode) || 'all'; } catch (e) { return 'all'; } });
   const [notices, setNotices] = useState([]);
   const notifsLoadedRef = React.useRef(false);
-  const refreshNotifs = () => {
-    if (typeof fetchNotices === 'function') fetchNotices().then(list => { notifsLoadedRef.current = true; setNotices(list); }).catch(() => {});
+  const refreshNotifs = (after) => {
+    if (typeof fetchNotices === 'function') fetchNotices(typeof after === 'number' ? after : 0).then(list => { notifsLoadedRef.current = true; setNotices(list); }).catch(() => {});
   };
   useEffect(() => { refreshNotifs(); }, [me.id]);
   // Poll every 10s so new notifications surface (and ding) without a manual reload, PLUS
@@ -367,7 +382,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
   // is the only path — still works, just not instant.
   useEffect(() => {
     if (typeof connectNotifications !== 'function' || !me.workEmail) return;
-    let conn = null, stopped = false;
+    let conn = null, stopped = false, bellSoon = null;
     const onNotice = (n) => {
       if (!n || !n.id) return;
       if (seenNotifRef.current instanceof Set) seenNotifRef.current.add('notice:' + n.id);
@@ -387,6 +402,8 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
       'schedule-changed': (p) => { try { window.dispatchEvent(new CustomEvent('pd-schedule-changed', { detail: p })); } catch (e) {} },
       'roster-changed': (p) => { try { window.dispatchEvent(new CustomEvent('pd-roster-changed', { detail: p })); } catch (e) {} },
       'approvals-changed': (p) => { try { window.dispatchEvent(new CustomEvent('pd-approvals-changed', { detail: p })); } catch (e) {} },
+      /* what someone has to do is worked out from the applicant records, so the bell is read again when one changes */
+      'applicants-changed': (p) => { try { window.dispatchEvent(new CustomEvent('pd-applicants-changed')); } catch (e) {} clearTimeout(bellSoon); bellSoon = setTimeout(() => refreshNotifs((p && p.at) || 0), 300 + Math.random() * 1200); },
       'onboarding-changed': (p) => { try { window.dispatchEvent(new CustomEvent('pd-onboarding-changed', { detail: p })); } catch (e) {} },
     };
     connectNotifications(me.workEmail, onNotice, extra).then(c => { if (stopped && c) { try { c.stop(); } catch (e) {} } else { conn = c; } });
@@ -436,7 +453,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
   const [leaveTo, setLeaveTo] = useState(null);
   const go = (v) => {
     if ((view === 'scheduler' || view === 'myschedule') && v !== 'scheduler' && v !== 'myschedule' && typeof PD_DRAFTS !== 'undefined' && PD_DRAFTS.hasAny()) { setLeaveTo(v); setMenuOpen(false); return; }
-    setView(v); setMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' });
+    setOutboxFor(''); setView(v); setMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const [recordTab, setRecordTab] = useState(null);   // the tab a record should open on, when asked
   const [recordFrom, setRecordFrom] = useState(null);   // 'scheduler' when a record was opened from the schedule builder
@@ -574,11 +591,11 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
       case 'timeclock': return <TimeClock me={me} access={access} offices={tcOffices} teamList={tcTeam} flash={flash} />;
       case 'offboarding': return <Offboarding me={me} access={access} viewOnly={!access.caps.offboard && access.caps.offboardView} onOpenEmp={openEmp} />;
       case 'offices': return <Offices access={access} />;
-      case 'outbox': return <Outbox key="all" flash={flash} />;
+      case 'outbox': return <Outbox key={'all' + outboxFor} flash={flash} openPerson={outboxFor} />;
       case 'applicantmail': return <Outbox key={mailOf.id} flash={flash} applicant={mailOf} />;
       case 'organization': return <OrgEditor access={access} />;
       case 'rileysettings': return <RileySettings knowledge={knowledge} routing={routing} onKnowledge={saveKnowledge} onRouting={saveRouting} canEdit={access.flags.isAdmin} status={agentCfg.status} />;
-      case 'applicants': return <Applicants me={me} access={access} paychexOn={flagOn('paychex')} flash={flash} openApplicantId={openApplicantId} onOpenedApplicant={() => setOpenApplicantId(null)} onMessages={(a) => { setMailOf({ id: a.id, name: a.name }); setOpenApplicantId(a.id); go('applicantmail'); }} />;
+      case 'applicants': return <Applicants me={me} access={access} paychexOn={flagOn('paychex')} flash={flash} openApplicantId={openApplicantId} onOpenedApplicant={() => setOpenApplicantId(null)} onOpenOutbox={(a) => { setOpenApplicantId(a.id); if (access.caps.manageUsers && appRule('outbox') !== false) { go('outbox'); setOutboxFor(outboxKey(a.email)); } else { setMailOf({ id: a.id, name: a.name }); go('applicantmail'); } }} />;
       case 'reports': return <Reports access={access} scope={seesAll(access, 'reports') ? EMPLOYEES : pageEmployees(me, access, 'reports')} paychexOn={flagOn('paychex')} me={me} flash={flash} />;
       case 'diredit': return <DirectoryPage canEdit={canEditDir} startOn="editor" me={me} access={access} directory={<Directory employees={DIRECTORY} access={access} me={me} onRecord={openEmp} canRecord={canRecord} canSeeInactive={access.caps.seeInactive} title="Directory" />} />;
       case 'appaccess': return <AppAccessPage me={me} access={access} />;
@@ -815,7 +832,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
       )}
 
       {helpOpen && <HelpPanel view={view} onClose={closeHelp} />}
-      {notifOpen && <NotificationsPanel key={notifTo ? 'to' + notifTo.shiftIds.join() + (notifTo.date || '') : 'plain'} openTo={notifTo} me={me} access={access} flash={flash} notices={notices} onSend={(body) => sendNotice(body)} onMarkRead={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, read: true } : n)); if (typeof markNoticeRead === 'function') markNoticeRead(id).catch(() => {}); }} onDelete={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: true } : n)); if (typeof deleteNotice === 'function') deleteNotice(id).catch(() => {}); }} onRestore={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: false } : n)); if (typeof restoreNotice === 'function') restoreNotice(id).catch(() => {}); }} onOpenDeepLink={(dl) => { if (dl && dl.view === 'applicants' && dl.applicantId) { setOpenApplicantId(dl.applicantId); go('applicants'); } else if (dl && (dl.view === 'scheduler' || dl.view === 'myschedule')) { go(dl.view); } else if (dl && dl.view === 'feedback') { go('feedback'); } setNotifOpen(false); }} onClose={() => { setNotifOpen(false); refreshNotifs(); }} />}
+      {notifOpen && <NotificationsPanel key={notifTo ? 'to' + (notifTo.shiftIds || []).join()+(notifTo.tab || '') + (notifTo.date || '') : 'plain'} openTo={notifTo} me={me} access={access} flash={flash} notices={notices} onSend={(body) => sendNotice(body)} onMarkRead={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, read: true } : n)); if (typeof markNoticeRead === 'function') markNoticeRead(id).catch(() => {}); }} onDelete={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: true } : n)); if (typeof deleteNotice === 'function') deleteNotice(id).catch(() => {}); }} onRestore={(id) => { setNotices(list => list.map(n => n.id === id ? { ...n, dismissed: false } : n)); if (typeof restoreNotice === 'function') restoreNotice(id).catch(() => {}); }} onOpenDeepLink={(dl) => { if (dl && dl.view === 'applicants' && dl.applicantId) { setOpenApplicantId(dl.applicantId); go('applicants'); } else if (dl && (dl.view === 'scheduler' || dl.view === 'myschedule')) { go(dl.view); } else if (dl && dl.view === 'feedback') { go('feedback'); } setNotifOpen(false); }} onClose={() => { setNotifOpen(false); refreshNotifs(); }} />}
       {appearanceOpen && <AppearanceMenu me={me} onClose={() => setAppearanceOpen(false)} onNav={setNavMode} />}
       {viewSwitchOpen && canSwitchView && <ViewSwitcher current={viewOverride || ''} onPick={applyViewOverride} onClose={() => setViewSwitchOpen(false)} mobileView={mobileView} onToggleMobile={setMobileView} people={people} viewPerson={viewPerson} onPickPerson={(em) => { setViewSwitchOpen(false); return onPickPerson(em); }} />}
       {celebs.length > 0 && <CelebrationOverlay emp={me} celebrations={celebs} onClose={() => setCelebs([])} />}

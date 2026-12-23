@@ -15,10 +15,13 @@
    token). A request against an offer that is no longer 'sent' (already signed/declined,
    or reverted to draft) is rejected — the link can't be replayed. */
 
-const { cosmos, listAll, strip, collPath, cosmosConfigured } = require('../_shared/cosmos');
+const { cosmos, listAll, strip, collPath, cosmosConfigured, loadRosterAndSupport } = require('../_shared/cosmos');
 const { hireSigned } = require('../_shared/hire');
 const blobs = require('../_shared/blobs');
 const { logAudit } = require('../_shared/audit');
+const { offerNews } = require('../_shared/hiring-news');
+const { atsReached, offerLetterText } = require('../_shared/hiring-rules');
+const { broadcast } = require('../_shared/push');
 
 const OFFER_DECLINE_REASONS = [
   'Wage/Salary', 'Schedule', 'Benefits package (including PTO, Med/Dental, 401K)',
@@ -61,16 +64,15 @@ module.exports = async function (context, req) {
   if (!valid) { context.res = { status: 404, headers, body: JSON.stringify({ error: 'This offer link is invalid, expired, or already used.' }) }; return; }
 
   if (req.method === 'GET') {
-    const attachments = [];
+    const attachments = [], t = offerLetterText(rec, o);
     for (const f of o.attachments || []) {
       const url = await blobs.readLink(blobs.OFFER_FILES, rec.id, f.blobPath, 120);
       if (url) attachments.push({ name: f.name, url });
     }
     context.res = { status: 200, headers, body: JSON.stringify({
       offer: {
-        name: rec.name, role: o.role, startDate: o.startDate, pay: o.pay, payType: o.payType,
-        arrival: o.arrival, employmentType: o.employmentType, attachments,
-        jobDescription: o.jobDescription, extra: o.extra, office: rec.office, provider: !!rec.provider,
+        first: t.dear, role: o.role, office: rec.office, employmentType: o.employmentType, start: t.start, pay: t.pay,
+        letterDate: t.date, attachments, provider: !!rec.provider,
       },
       declineReasons: OFFER_DECLINE_REASONS,
     }) };
@@ -106,12 +108,16 @@ module.exports = async function (context, req) {
   }
 
   const nextRec = { ...rec, offer: nextOffer, at: decision === 'signed' ? 'signed' : 'sent', atSince: Date.now(), stage: decision === 'signed' ? 'hired' : rec.stage, ...(decision === 'signed' ? { hirePending: true } : {}), hiredAt: decision === 'signed' ? Date.now() : rec.hiredAt, updatedBy: 'candidate-self-service', updatedAt: new Date().toISOString() };
+  nextRec.reached = atsReached(rec, nextRec, Date.now());
   const up = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: nextRec, partitionKey: nextRec.office, upsert: true });
   if (up.status !== 200 && up.status !== 201) { context.log.error('offer answer save failed', up.status); context.res = { status: 500, headers, body: JSON.stringify({ error: 'We couldn’t save your answer. Please try again.' }) }; return; }
 
   // the signature starts onboarding: the employee record is created from the offer
   if (decision === 'signed') await hireSigned(context, nextRec, 'candidate-self-service');
   await notifyOfferEvent(nextRec, decision);
+  try { const c = await loadRosterAndSupport(); await offerNews(context, nextRec, decision, { c: { employees: c.employees, support: c.support || {} } }); }
+  catch (e) { context.log.warn('offer news failed', e); }
+  broadcast(context, 'applicants-changed', { at: Date.now() });
   await logAudit({ subjectType: 'applicant', subjectId: rec.id, action: decision === 'signed' ? 'offerSignedByCandidate' : 'offerDeclinedByCandidate', actorEmail: 'candidate', detail: decision === 'signed' ? 'Candidate accepted & e-signed via emailed link' : 'Candidate declined via emailed link: ' + nextOffer.declineReason });
 
   context.res = { status: 200, headers, body: JSON.stringify({ ok: true, decision }) };

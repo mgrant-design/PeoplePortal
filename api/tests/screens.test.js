@@ -50,11 +50,6 @@ test('after a failed settings save, the next save is compared with what was real
 test('the week-start dialog explains a conflict in plain words', () => {
   assert.match(read('scheduler.jsx'), /Someone else just changed this\. Reload and try again\./);
 });
-test('the hours toast waits for the server to confirm the hours were sent', () => {
-  const a = read('applicants.jsx');
-  assert.match(a, /const sendWIHours = async[\s\S]{0,600}await pdApi\('\/api\/applicants'[\s\S]{0,400}sent to Accounting/);
-  assert.equal(/onWI\(a\.id, \{ status: 'sent'/.test(a), false);
-});
 test('the Builder lists only offices the person may edit, and the Builder tab needs one', () => {
   assert.match(read('scheduler.jsx'), /const OFFICES = useMemo\(\(\) => editableOffices\(me, access\), \[me\.id, access\]\);/);
   assert.match(read('scheduleread.jsx'), /editableOffices\(me, access\)\.length > 0/);

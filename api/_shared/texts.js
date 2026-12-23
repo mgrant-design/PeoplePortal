@@ -18,7 +18,7 @@ function siteOrigin(req) {
   return String(process.env.PORTAL_URL || (host ? `https://${host}` : '')).replace(/\/+$/, '');
 }
 /* where a text's link opens (app.jsx reads the same words from the address) */
-const PAGES = { schedule: '/schedule', requests: '/requests' };
+const PAGES = { schedule: '/schedule', requests: '/requests', todo: '/todo' };
 const pageLink = (req, page) => { const o = siteOrigin(req); return o ? o + PAGES[page] : ''; };
 
 /* the mobile number on a person's record */

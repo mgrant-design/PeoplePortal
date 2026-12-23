@@ -12,7 +12,7 @@ const withSettings = (over, fn) => async () => {
 };
 const STAFF = [{ id: 'e1', first: 'Morgan', last: 'Reyes', workEmail: 'morgan@puredental.com', status: 'Active' }, { id: 'e2', first: 'Kit', last: 'Lane', workEmail: 'kit@puredental.com', status: 'Active' }];
 const MONDAY = Date.UTC(2027, 0, 4, 15, 0), FRIDAY = Date.UTC(2027, 0, 8, 15, 0);        // 10 AM Eastern
-const person = (over = {}, iv = {}) => ({ id: 'ap1', name: 'Priya Nair', email: 'priya@example.com', phone: '631-555-0199', role: 'Billing Specialist', office: 'Remote', requestedByEmail: 'Morgan@puredental.com',
+const person = (over = {}, iv = {}) => ({ id: 'ap1', name: 'Priya Nair', email: 'priya@example.com', phone: '631-555-0199', role: 'Billing Specialist', office: 'Remote', stage: 'interview', at: 'vi_f', requestedByEmail: 'Morgan@puredental.com',
   interviews: { vi: { day: '2027-01-05', time: '14:00', interviewers: ['morgan@puredental.com', 'kit@puredental.com'], sentAt: 1, emailedAt: 1, ...iv } }, ...over });
 
 function setup({ people = [person()], live = true } = {}) {
@@ -71,8 +71,8 @@ test('an interview after the weekend is said by its day', withSettings({}, async
   await s.calls.run(s.context, FRIDAY);
   assert.equal(s.sent[0].body.retell_llm_dynamic_variables.interview_when, 'Monday at 2 PM');
 }));
-test('nobody is called who is rejected, was never emailed, or whose interview is another day; a moved one is called again', withSettings({}, async () => {
-  for (const p of [person({ rejected: true }), person({}, { emailedAt: undefined }), person({}, { day: '2027-01-06' }), person({}, { call: { for: '2027-01-05 14:00' } })]) {
+test('nobody is called who is rejected, past that round, was never really emailed, or whose interview is another day; a moved one is called again', withSettings({}, async () => {
+  for (const p of [person({ rejected: true }), person({}, { emailedAt: undefined }), person({}, { emailTest: true }), person({ at: 'offer', stage: 'offer' }), person({ firstKind: 'ip' }), person({}, { day: '2027-01-06' }), person({}, { call: { for: '2027-01-05 14:00' } })]) {
     const s = setup({ people: [p] }); await s.calls.run(s.context, MONDAY); assert.equal(s.sent.length, 0);
   }
   const s = setup({ people: [person({}, { call: { for: '2027-01-04 09:00' } })] }); await s.calls.run(s.context, MONDAY); assert.equal(s.sent.length, 1);

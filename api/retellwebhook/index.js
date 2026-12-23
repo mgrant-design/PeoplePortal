@@ -6,8 +6,8 @@
           question / message → one email to HR with the caller's name, call-back number and
                                what they asked or said. Replies go to the address the caller
                                confirmed (reply_email / new_email), or the one on file.
-          callback_at        → Riley calls the new hire again at that time (a scheduled
-                               Retell batch call), with the same details as this call.
+          callback_at        → Riley calls the new hire again at that time (a planned
+                               call), with the same details as this call.
           no one reached     voicemail, no answer, no response, or someone else picked up and
                                the hire was not available: Riley tries again, up to two more
                                times, at least three hours later and inside calling hours,
@@ -40,6 +40,8 @@ const outbound = require('../_shared/outbound');
 const retell = require('../_shared/retell');
 const onboarding = require('../_shared/onboarding');
 const interviewCalls = require('../_shared/interviewcalls');
+const interviews = require('../_shared/interviews');
+const { broadcast } = require('../_shared/push');
 
 /* trying again when nobody was reached: how many calls in all, and how long to wait between */
 const TRIES = 3, WAIT_MS = 3 * 60 * 60 * 1000;
@@ -120,6 +122,16 @@ module.exports = async function (context, req) {
     context.res = { status: 204, body: '' };
     return;
   }
+  /* a screening call planned for later has begun: it joins the Messages page and the applicant */
+  if (call && call.metadata && call.metadata.join && call.metadata.planned) {
+    try {
+      if (await outbound.joinRang(call) && call.metadata.join === 'screening') {
+        await interviews.callRang(call);
+        await outbound.callStep(call.metadata.entryId, 'you', call.call_id);
+        broadcast(context, 'applicants-changed', { at: Date.now() });
+      }
+    } catch (e) { context.log.error('retellwebhook', 'planned call not saved', e); }
+  }
   const TRANSFER = { transfer_started: 'calling', transfer_bridged: 'connected', transfer_cancelled: 'noanswer' };
   if (call && call.metadata && call.metadata.join && TRANSFER[event]) {
     await outbound.callStep(call.metadata.entryId, TRANSFER[event], call.call_id);
@@ -147,12 +159,13 @@ module.exports = async function (context, req) {
     return;
   }
   done.saved = await outbound.recordCall(call);
+  const person = `${known.first_name || ''} ${known.last_name || ''}`.trim();
 
   /* a call confirming an interview: the manager is told what it came to, and none of the
      new-hire follow-ups apply */
   if (call.metadata && call.metadata.interview) {
     const end = outbound.callHow(call).toLowerCase();
-    if (end === 'wrong number' || end === 'asked not to be called') done.blocked = await outbound.blockNumber(call.to_number, end, `${known.first_name || ''} ${known.last_name || ''}`.trim());
+    if (end === 'wrong number' || end === 'asked not to be called') done.blocked = await outbound.blockNumber(call.to_number, end, person);
     try { done.interview = await interviewCalls.finished(context, call); } catch (e) { done.interview = { error: e.message }; }
     context.log('retellwebhook', call.call_id, JSON.stringify(done));
     context.res = { status: 200, headers: { 'Content-Type': 'application/json' }, body: done };
@@ -169,12 +182,7 @@ module.exports = async function (context, req) {
     const at = Date.parse(said.callback_at);
     if (Number.isFinite(at) && at > Date.now()) {
       try {
-        await retell.api('POST', '/create-batch-call', {
-          name: `Riley callback ${known.first_name || ''} ${known.last_name || ''}`.trim(),
-          from_number: process.env.RETELL_FROM_NUMBER,
-          trigger_timestamp: at,
-          tasks: [{ to_number: call.to_number, override_agent_id: process.env.RETELL_AGENT_ID, retell_llm_dynamic_variables: known, metadata: call.metadata }],
-        });
+        await retell.callLater({ name: `Riley callback ${person}`.trim(), at, to: call.to_number, vars: known, metadata: call.metadata });
         done.callback = { scheduled: new Date(at).toISOString() };
       } catch (e) {
         done.callback = { error: e.message };
@@ -194,7 +202,6 @@ module.exports = async function (context, req) {
   }
 
   const how = outbound.callHow(call).toLowerCase();
-  const person = `${known.first_name || ''} ${known.last_name || ''}`.trim();
 
   /* a number Riley must not ring again */
   if (how === 'wrong number' || how === 'asked not to be called') {
@@ -211,12 +218,7 @@ module.exports = async function (context, req) {
     else if ((await outbound.currentMode('call')) !== 'live') done.again = { stopped: 'Call is on Test' };
     else {
       try {
-        await retell.api('POST', '/create-batch-call', {
-          name: `Riley try ${tries + 1}: ${person || call.to_number}`,
-          from_number: process.env.RETELL_FROM_NUMBER,
-          trigger_timestamp: at,
-          tasks: [{ to_number: call.to_number, override_agent_id: process.env.RETELL_AGENT_ID, retell_llm_dynamic_variables: known, metadata: { ...(call.metadata || {}), attempt: tries + 1 } }],
-        });
+        await retell.callLater({ name: `Riley try ${tries + 1}: ${person || call.to_number}`, at, to: call.to_number, vars: known, metadata: { ...(call.metadata || {}), attempt: tries + 1 } });
         done.again = { scheduled: new Date(at).toISOString(), attempt: tries + 1 };
       } catch (e) { done.again = { error: e.message }; }
     }

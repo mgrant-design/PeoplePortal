@@ -1,0 +1,22 @@
+name: To Do Reminders
+# Starts before noon in New York, winter and summer, and waits for it.
+on:
+  schedule:
+    - cron: '37 15,16 * * 1-5'
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for noon Eastern, then call todochat
+        run: |
+          wait=$(( $(TZ=America/New_York date -d '12:00' +%s) - $(date +%s) ))
+          if [ "$wait" -gt 3600 ]; then echo "Too early"; exit 0; fi
+          if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
+          for i in $(seq 1 20); do
+            code=$(curl -s -o answer.json -w "%{http_code}" -X POST "https://nice-mud-064dd7610.7.azurestaticapps.net/api/todochat" \
+              -H "X-Retention-Secret: ${{ secrets.RETENTION_JOB_SECRET }}")
+            echo "Answered HTTP $code"
+            head -c 500 answer.json; echo
+            [ "$code" -lt 400 ] || exit 1
+            grep -q '"more":true' answer.json || exit 0
+          done

@@ -10,8 +10,8 @@ const ATS_STAGES = [
   { id: 'screening', label: 'Screening Call', badge: 'badge-prog' },
   { id: 'interview', label: 'First Round', badge: 'badge-prog' },
   { id: 'working',   label: 'Second Round', badge: 'badge-prog' },
-  { id: 'offer',     label: 'Offer Pending Approval', badge: 'badge-warn' },
-  { id: 'hired',     label: 'Offer Sent', badge: 'badge-ok' },
+  { id: 'offer',     label: 'Offer Sent', badge: 'badge-warn' },
+  { id: 'hired',     label: 'Offer Signed', badge: 'badge-ok' },
 ];
 const ATS_IDX = {}; ATS_STAGES.forEach((s, i) => ATS_IDX[s.id] = i);
 const ATS_SOURCES = ['Indeed', 'LinkedIn', 'Referral', 'Careers page', 'ZipRecruiter', 'Walk-in', 'Other'];
@@ -92,10 +92,13 @@ const JD_TEMPLATES = {
    Any one of them may approve and send an offer. An older save holds one address, so a
    single address reads as a list of one. `email` is the first of them, for code that
    only needs to know whether anyone is set; `name` is "A or B". */
+/* everyone at the company by name, job and office: a manager's own staff list holds only the people who report to them */
+const atsEveryone = () => (window.DIRECTORY || []).filter(e => String(e.status || '').toLowerCase() !== 'terminated');
+const atsByEmail = (email) => { const v = String(email || '').toLowerCase(); return (v && (window.DIRECTORY || []).find(e => e.emailLower === v)) || null; };
 function offerApprover() {
   const raw = (window.HR && window.HR.approvers && window.HR.approvers.offer) || [];
   const emails = [...new Set((Array.isArray(raw) ? raw : [raw]).map(x => String(x || '').trim().toLowerCase()).filter(Boolean))];
-  const names = emails.map(em => { const e = typeof findByEmail === 'function' ? findByEmail(em) : null; return e ? e.name : ''; }).filter(Boolean);
+  const names = emails.map(em => { const e = atsByEmail(em); return e ? e.name : ''; }).filter(Boolean);
   const name = names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1] : (names[0] || 'the offer approver');
   return { emails, email: emails[0] || '', name, many: names.length > 1 };
 }
@@ -133,12 +136,7 @@ function AttachPicker({ ownerId, onPick, onClose }) {
   };
 
   return (
-    <ModalShell onClose={onClose} width={520}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: 'var(--pad)', borderBottom: '1px solid var(--line-soft)' }}>
-        <h2 style={{ fontSize: 18 }}>Attach a document</h2>
-        <button className="btn btn-quiet" style={{ padding: 8 }} onClick={onClose}><Icon name="x" /></button>
-      </div>
-      <div style={{ padding: 'var(--pad)' }}>
+    <AtsPop title="Attach a Document" size="small" onClose={onClose}>
         <label style={{ display: 'block', cursor: 'pointer' }}>
           <input type="file" accept=".pdf,.doc,.docx,.txt,.png,.jpg" onChange={onFile} style={{ display: 'none' }} />
           <div style={{ border: '1.5px dashed var(--line)', borderRadius: 'var(--r-md)', padding: '26px 18px', textAlign: 'center', background: 'var(--surface-2)' }}>
@@ -147,8 +145,7 @@ function AttachPicker({ ownerId, onPick, onClose }) {
             <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 3 }}>{state || 'PDF, Word, or image'}</div>
           </div>
         </label>
-      </div>
-    </ModalShell>
+    </AtsPop>
   );
 }
 /* an earlier offer as a fresh draft: the letter (role, dates, pay, description, attachments)
@@ -211,6 +208,9 @@ function ModalShell({ onClose, width = 560, children }) {
 const blankDraft = (offices) => ({ _id: 'd' + Math.random().toString(36).slice(2, 8), id: 'ap' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), _file: null, first: '', last: '', role: '', dept: 'Front Desk', office: offices[0] || 'Manorville', source: 'Indeed', email: '', phone: '', address: '', years: '', provider: false, resumeText: '', fileName: '', parsing: false, parsed: false, noText: false });
 const draftReady = (d) => d.first.trim() && d.last.trim() && d.email.trim() && d.role.trim();
 
+const atsStaff = () => atsEveryone().sort((x, y) => String(x.name).localeCompare(String(y.name)));
+const atsReferral = (a) => a.source === 'Referral' && a.referredByName ? 'Referred by ' + a.referredByName : '';
+
 function DraftCard({ d, offices, onChange, onRemove }) {
   const [showText, setShowText] = useState(false);
   const set = (k, v) => onChange(d._id, { [k]: v });
@@ -226,24 +226,21 @@ function DraftCard({ d, offices, onChange, onRemove }) {
         <button className="btn btn-quiet" style={{ padding: 6, flex: 'none' }} onClick={() => onRemove(d._id)} title="Remove"><Icon name="x" style={{ width: 14, height: 14 }} /></button>
       </div>
       <div style={{ padding: 14 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <AF label="First name" req><input value={d.first} onChange={e => set('first', e.target.value)} style={atsFld} /></AF>
-          <AF label="Last name" req><input value={d.last} onChange={e => set('last', e.target.value)} style={atsFld} /></AF>
-          <AF label="Email" req><input value={d.email} onChange={e => set('email', e.target.value)} style={atsFld} /></AF>
-          <AF label="Cell phone"><input value={d.phone} onChange={e => set('phone', e.target.value)} style={atsFld} /></AF>
-        </div>
-        <div style={{ marginTop: 12 }}><AF label="Address"><input value={d.address} onChange={e => set('address', e.target.value)} style={atsFld} /></AF></div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
-          <AF label="Job Title" req><input list="ats-titles" value={d.role} onChange={e => set('role', e.target.value)} style={atsFld} /></AF>
-          <AF label="Department"><select value={d.dept} onChange={e => set('dept', e.target.value)} style={{ ...atsFld, appearance: 'auto' }}>{atsDepts().map(x => <option key={x}>{x}</option>)}</select></AF>
-          <AF label="Office"><select value={d.office} onChange={e => set('office', e.target.value)} style={{ ...atsFld, appearance: 'auto' }}>{offices.map(o => <option key={o}>{o}</option>)}</select></AF>
-          <AF label="Source"><select value={d.source} onChange={e => set('source', e.target.value)} style={{ ...atsFld, appearance: 'auto' }}>{ATS_SOURCES.map(s => <option key={s}>{s}</option>)}</select></AF>
+        <div className="ats-fm c3">
+          <AtsField label="First Name"><input className="ats-fld" value={d.first} onChange={e => set('first', e.target.value)} /></AtsField>
+          <AtsField label="Last Name"><input className="ats-fld" value={d.last} onChange={e => set('last', e.target.value)} /></AtsField>
+          <AtsField label="Phone" optional><input className="ats-fld" value={d.phone} onChange={e => set('phone', e.target.value)} /></AtsField>
+          <AtsField label="Email"><input className="ats-fld" value={d.email} onChange={e => set('email', e.target.value)} /></AtsField>
+          <div className="s2"><AtsField label="Address" optional><input className="ats-fld" value={d.address} onChange={e => set('address', e.target.value)} /></AtsField></div>
+          <AtsField label="Job Title"><input className="ats-fld" list="ats-titles" value={d.role} onChange={e => set('role', e.target.value)} /></AtsField>
+          <AtsField label="Department"><select className="ats-fld" value={d.dept} onChange={e => set('dept', e.target.value)}>{atsDepts().map(x => <option key={x}>{x}</option>)}</select></AtsField>
+          <AtsField label="Office"><select className="ats-fld" value={d.office} onChange={e => set('office', e.target.value)}>{offices.map(o => <option key={o}>{o}</option>)}</select></AtsField>
+          <AtsField label="Source"><select className="ats-fld" value={d.source} onChange={e => set('source', e.target.value)}>{ATS_SOURCES.map(x => <option key={x}>{x}</option>)}</select></AtsField>
+          <div style={{ visibility: d.source === 'Referral' ? 'visible' : 'hidden' }}><AtsField label="Referred By" optional><select className="ats-fld" value={d.referredBy || ''} onChange={e => set('referredBy', e.target.value)}><option value="">—</option>{atsStaff().map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></AtsField></div>
+          <label className="ats-ck"><input type="checkbox" checked={d.provider} onChange={e => set('provider', e.target.checked)} />Clinical provider</label>
         </div>
         <datalist id="ats-titles">{atsTitles().map(t => <option key={t} value={t} />)}</datalist>
         {atsInDirectory(d) && <div className="ats-mt">{atsInDirectory(d)}</div>}
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, cursor: 'pointer', fontSize: 13.5, fontWeight: 600 }}>
-          <input type="checkbox" checked={d.provider} onChange={e => set('provider', e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--accent)' }} /> Clinical provider (needs NPI / license)
-        </label>
         {d.resumeText && (
           <div style={{ marginTop: 12 }}>
             <button className="btn btn-quiet" style={{ fontSize: 12.5, padding: '4px 0', color: 'var(--accent-strong)' }} onClick={() => setShowText(v => !v)}><Icon name="chevron" style={{ width: 13, height: 13, transform: showText ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} /> {showText ? 'Hide text' : 'Show text'}</button>
@@ -259,6 +256,7 @@ function AddApplicant({ offices, onSave, onClose, flash }) {
   const [drafts, setDrafts] = useState([]);
   const [drag, setDrag] = useState(false);
   const [manual, setManual] = useState(false);
+  const [err, setErr] = useState('');
   const update = (id, patch) => setDrafts(ds => ds.map(d => d._id === id ? { ...d, ...patch } : d));
   const remove = (id) => setDrafts(ds => { const next = ds.filter(d => d._id !== id); if (next.length === 0) setManual(false); return next; });
   const addManual = () => { setManual(true); setDrafts(ds => [...ds, blankDraft(offices)]); };
@@ -287,18 +285,11 @@ function AddApplicant({ offices, onSave, onClose, flash }) {
   const ready = drafts.length > 0 && parsingCount === 0 && drafts.every(draftReady);
 
   return (
-    <ModalShell onClose={onClose} width={720}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: 'var(--pad)', borderBottom: '1px solid var(--line-soft)' }}>
-        <div>
-          <h2 style={{ fontSize: 19 }}>Add applicants</h2>
-        </div>
-        <button className="btn btn-quiet" style={{ padding: 8 }} onClick={onClose}><Icon name="x" /></button>
-      </div>
-      <div style={{ padding: 'var(--pad)' }}>
+    <AtsPop title="Add Applicants" size="wide" onClose={onClose} footer={<><span className={'ats-say' + (err ? ' bad' : '')} role="alert">{err}</span><AtsBtn main onClick={() => { if (!ready) return setErr(parsingCount ? 'Résumés are still being read' : 'First name, last name, email and job title are needed'); onSave(drafts); }}>Add</AtsBtn></>}>
         {!manual && (
           <label onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={onDrop} style={{ display: 'block', cursor: 'pointer', marginBottom: drafts.length ? 16 : 0 }}>
             <input type="file" accept=".pdf" multiple onChange={onFile} style={{ display: 'none' }} />
-            <div style={{ border: `1.5px dashed ${drag ? 'var(--accent)' : 'var(--line)'}`, borderRadius: 'var(--r-md)', padding: '26px 18px', textAlign: 'center', background: drag ? 'var(--accent-soft)' : 'var(--surface-2)', transition: '.15s' }}>
+            <div style={{ border: `1.5px dashed ${drag ? 'var(--accent)' : 'var(--line)'}`, borderRadius: 'var(--r-md)', padding: '16px 18px', textAlign: 'center', background: drag ? 'var(--accent-soft)' : 'var(--surface-2)', transition: '.15s' }}>
               <Icon name="upload" style={{ width: 26, height: 26, color: 'var(--accent)', margin: '0 auto 10px', display: 'block' }} />
               <div style={{ fontWeight: 600, fontSize: 14.5 }}>Drop résumé PDFs here to build the pool</div>
             </div>
@@ -307,19 +298,14 @@ function AddApplicant({ offices, onSave, onClose, flash }) {
 
         {drafts.length > 0 && (
           <>
-            <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)', margin: '4px 0 10px' }}>{drafts.length} applicant{drafts.length === 1 ? '' : 's'} to review{parsingCount ? ` · parsing ${parsingCount}…` : ''}</div>
+            <div className="ats-count">{drafts.length} applicant{drafts.length === 1 ? '' : 's'} to review{parsingCount ? ` · parsing ${parsingCount}…` : ''}</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {drafts.map(d => <DraftCard key={d._id} d={d} offices={offices} onChange={update} onRemove={remove} />)}
             </div>
           </>
         )}
-        <button className="btn btn-ghost" style={{ marginTop: 14 }} onClick={addManual}><Icon name="plus" /> Add manually</button>
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: 'var(--pad)', borderTop: '1px solid var(--line-soft)' }}>
-        <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" disabled={!ready} onClick={() => onSave(drafts)}><Icon name="plus" /> Add {drafts.length > 1 ? drafts.length + ' applicants' : 'applicant'}</button>
-      </div>
-    </ModalShell>
+        <AtsBtn onClick={addManual}>Add Manually</AtsBtn>
+    </AtsPop>
   );
 }
 
@@ -328,55 +314,20 @@ function AddApplicant({ offices, onSave, onClose, flash }) {
    first round (virtual or in person, `firstKind`), then a second round on site with the manager,
    which is on unless it is switched off for this person (`second`). `stage` follows `at`, for
    the server and the other screens that read it. */
+const { ATS_KINDS, ATS_ROUND_KEYS, atsKind, atsSecond, atsRounds, atsSeq, atsAt, offerLetterText } = window.PD_HIRING_RULES;   // hiring-rules.js, shared with the server
 const ATS_ROUNDS = { ip: 'First Round', vi: 'First Round', wi: 'Second Round' };
-const ATS_ROUND_KEYS = { ip: ['ip_s', 'ip_f'], vi: ['vi_s', 'vi_f'], wi: ['wi_s', 'wi_h'] };
-const ATS_KINDS = { ip: 'In Person', vi: 'Virtual' };
-function atsKind(a) {
-  if (ATS_KINDS[a.firstKind]) return a.firstKind;
-  const had = a.interviews || {};
-  if (had.ip) return 'ip';
-  if (had.vi) return 'vi';
-  return atsRemote(a) ? 'vi' : 'ip';
-}
-const atsSecond = (a) => a.second !== false;
-const atsRounds = (a) => atsSecond(a) ? [atsKind(a), 'wi'] : [atsKind(a)];
-function atsSeq(a) {
-  let q = ['review', 'call', 'note'];
-  atsRounds(a).forEach(r => { q = q.concat(ATS_ROUND_KEYS[r]); });
-  return q.concat(['offer', 'approve', 'sent', 'signed']);
-}
-function atsAt(a) {
-  const at = String(a.at || '').replace(/^(ip|vi)_/, atsKind(a) + '_');
-  if (at && atsSeq(a).includes(at)) return at;
-  const st = a.offer && a.offer.status;
-  if (st === 'signed' || a.stage === 'hired') return 'signed';
-  if (st === 'sent' || st === 'declined') return 'sent';
-  if (a.stage === 'offer') return st === 'pending_approval' ? 'approve' : 'offer';
-  if (a.stage === 'working') return a.workingInterview ? 'wi_h' : 'wi_s';
-  if (a.stage === 'interview') return 'ip_f';
-  return a.stage === 'screening' ? 'call' : 'review';
-}
-const atsStageOf = (at) => at === 'review' ? 'applied' : at === 'call' || at === 'note' ? 'screening' : /^(ip|vi)_/.test(at) ? 'interview' : /^wi_/.test(at) ? 'working' : at === 'signed' ? 'hired' : 'offer';
-const atsColumn = (at) => at === 'review' ? 0 : at === 'call' || at === 'note' ? 1 : /^(ip|vi)_/.test(at) ? 2 : /^wi_/.test(at) ? 3 : at === 'offer' || at === 'approve' ? 4 : 5;
+const atsStageOf = (at) => at === 'review' ? 'applied' : at === 'call' ? 'screening' : /^(ip|vi)_/.test(at) ? 'interview' : /^wi_/.test(at) ? 'working' : at === 'signed' ? 'hired' : 'offer';
+const atsColumn = (at) => at === 'review' ? 0 : at === 'call' ? 1 : /^(ip|vi)_/.test(at) ? 2 : /^wi_/.test(at) ? 3 : at === 'offer' || at === 'approve' ? 4 : 5;
 const atsRemote = (a) => String(a.office || '').toLowerCase() === 'remote';
 const atsIsRejected = (a) => !!a.rejected || a.stage === 'rejected';
 const atsFeedbackFor = (a, r) => (a.feedback || []).filter(f => (f.round || 'ip') === r);
 const atsInterviewers = (a, r) => (((a.interviews || {})[r] || {}).interviewers || []);
-/* is the work at this step finished, so Advance needs no question */
-function atsDone(a, at) {
-  if (at === 'review') return true;
-  if (at === 'call') return !!(a.screening && a.screening.connectedAt);
-  if (at === 'wi_h') return !!(a.workingInterview && a.workingInterview.status === 'sent');
-  const m = /^(ip|vi)_f$/.exec(at);
-  if (m) { const n = atsInterviewers(a, m[1]).length; return n > 0 && atsFeedbackFor(a, m[1]).length >= n; }
-  return false;
-}
 /* people who manage someone, or are titled as a manager; `keep` stays listed whatever they are */
 function atsManagers(keep) {
   const email = (v) => String(v || '').toLowerCase();
-  const leads = new Set((window.EMPLOYEES || []).map(e => email(e.managerEmail)).filter(Boolean));
-  return (window.EMPLOYEES || []).filter(e => e.workEmail && String(e.status || '').toLowerCase() !== 'terminated'
-    && (leads.has(email(e.workEmail)) || /manager/i.test(e.jobTitle || '') || email(e.workEmail) === email(keep)))
+  const all = atsEveryone(), leads = new Set(all.flatMap(e => [e.managerEmail, e.manager]).map(email).filter(Boolean));
+  return all.filter(e => e.workEmail
+    && (leads.has(email(e.workEmail)) || leads.has(email(e.name)) || /manager/i.test(e.jobTitle || '') || email(e.workEmail) === email(keep)))
     .sort((x, y) => String(x.name).localeCompare(String(y.name)));
 }
 /* whoever added them, when they manage people at that office */
@@ -387,13 +338,19 @@ function atsAdder(a) {
 function atsTitles() {
   return ((window.HR && window.HR.titles) || []).map(t => typeof t === 'string' ? t : t && t.name).filter(Boolean);
 }
-const atsPersonName = (email) => { const e = typeof findByEmail === 'function' ? findByEmail(email) : null; return e ? e.name : email; };
+const atsPersonName = (email) => { const e = atsByEmail(email); return e ? e.name : email; };
 /* someone being added who is already in the directory */
 function atsInDirectory(d) {
   const name = (d.first + ' ' + d.last).trim().toLowerCase(), email = String(d.email || '').trim().toLowerCase();
   if (!name && !email) return '';
-  const e = (window.EMPLOYEES || []).find(x => (email && [x.email, x.personalEmail, x.workEmail].some(v => String(v || '').toLowerCase() === email)) || (name && String(x.name || '').toLowerCase() === name));
+  const e = (window.DIRECTORY || []).find(x => (email && [x.email, x.personalEmail, x.workEmail].some(v => String(v || '').toLowerCase() === email)) || (name && String(x.name || '').toLowerCase() === name));
   return e ? ['In Directory', e.name, e.jobTitle || e.role, e.loc || e.location, e.status].filter(Boolean).join(' · ') : '';
+}
+/* a virtual interview that has not started yet: when it does, or 0 */
+function atsStartsAt(a) {
+  const v = atsAt(a) === 'vi_f' && !atsIsRejected(a) ? (a.interviews || {}).vi : null;
+  const t = v && v.day && v.time ? +new Date(v.day + 'T' + v.time) : 0;
+  return t > Date.now() ? t : 0;
 }
 const atsStamp = (ms) => atsFmt(atsDay(ms));
 function atsDays(a) {
@@ -405,10 +362,9 @@ function atsWaiting(a) {
   const at = atsAt(a), by = a.requestedByName || '—', m = /^(ip|vi)_f$/.exec(at);
   if (atsIsRejected(a)) return ['Rejected', a.rejectedAt ? atsStamp(a.rejectedAt) : ''];
   if (at === 'review') return ['Résumé', by];
-  if (at === 'call') return [atsRemote(a) ? 'Email' : 'Call', by];
-  if (at === 'note') { const s = a.screening || {}; return !atsRemote(a) || !s.emailedAt || s.note ? ['Note', by] : ['Reply', s.reply ? by : a.name]; }
+  if (at === 'call') { const s = a.screening || {}; return s.reply ? ['Reply', by] : s.emailedAt && !s.connectedAt ? ['Reply', a.name] : ['Call', by]; }
   if (/_s$/.test(at)) return ['Schedule', by];
-  if (m) { const n = atsInterviewers(a, m[1]).length; return ['Feedback', n ? n + (n === 1 ? ' interviewer' : ' interviewers') : by]; }
+  if (m) { const n = atsInterviewers(a, m[1]).length; if (atsStartsAt(a)) return ['Interview', atsFmt(a.interviews.vi.day)]; return ['Feedback', n ? n + (n === 1 ? ' interviewer' : ' interviewers') : by]; }
   if (at === 'wi_h') return ['Hours', by];
   if (at === 'offer') return ['Offer', by];
   if (at === 'approve') return ['Approval', offerApprover().name];
@@ -417,11 +373,11 @@ function atsWaiting(a) {
 }
 
 /* ------- pop-ups ------- */
-function AtsPop({ title, onClose, footer, narrow, children }) {
+function AtsPop({ title, a, size, onClose, footer, narrow, extra, children }) {
   return ReactDOM.createPortal((
     <div className="ats-ov" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" className={'card ats-pop' + (narrow ? ' narrow' : '')}>
-        <div className="ats-ph"><span>{title}</span><button type="button" className="btn btn-ghost ats-sm" onClick={onClose}>Close</button></div>
+      <div role="dialog" aria-modal="true" className={'card ats-pop' + (narrow ? ' narrow' : ' ' + (size || 'mid'))}>
+        <div className="ats-ph"><div className="ats-ti"><b>{title}</b>{a && <i>{[a.name, a.role, a.office].filter(Boolean).join(' · ')}</i>}</div>{extra}<button type="button" className="ats-x" aria-label="Close" onClick={onClose}><Icon name="x" /></button></div>
         {children && <div className="ats-pb">{children}</div>}
         {footer && <div className="ats-pf">{footer}</div>}
       </div>
@@ -429,10 +385,10 @@ function AtsPop({ title, onClose, footer, narrow, children }) {
   ), document.body);
 }
 const AtsBtn = ({ main, onClick, children }) => <button type="button" className={'btn ats-sm ' + (main ? 'btn-primary' : 'btn-ghost')} onClick={onClick}>{children}</button>;
-const AtsField = ({ label, wide, children }) => <label className={wide ? 'w' : ''}><span>{label}</span>{children}</label>;
+const AtsField = ({ label, wide, optional, hint, children }) => <label className={wide ? 'w' : ''}><span>{label}{optional && <em> (optional)</em>}</span>{children}{hint && <small>{hint}</small>}</label>;
 
 function AtsSure({ title, yes, onYes, onClose }) {
-  return <AtsPop narrow title={title} onClose={onClose} footer={<><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={onYes}>{yes}</AtsBtn></>} />;
+  return <AtsPop narrow title={title} onClose={onClose} footer={<><AtsBtn main onClick={onYes}>{yes}</AtsBtn></>} />;
 }
 
 function AtsDetails({ a, offices, onSave, onClose }) {
@@ -443,7 +399,7 @@ function AtsDetails({ a, offices, onSave, onClose }) {
   const pick = (k, list) => <select className="ats-fld" value={f[k]} onChange={set(k)}>{[...new Set([f[k], ...list])].map(x => <option key={x} value={x}>{x}</option>)}</select>;
   const save = () => { if (!f.first.trim() || !f.role.trim()) return setErr('First name and job title are needed'); onSave({ ...f, name: (f.first + ' ' + f.last).trim() }); };
   return (
-    <AtsPop title={'Details · ' + a.name} onClose={onClose} footer={<><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={save}>Save</AtsBtn></>}>
+    <AtsPop title="Applicant Details" a={a} size="wide" onClose={onClose} footer={<><AtsBtn main onClick={save}>Save</AtsBtn></>}>
       <div className="ats-fm">
         <AtsField label="First Name"><input className="ats-fld" value={f.first} onChange={set('first')} /></AtsField>
         <AtsField label="Last Name"><input className="ats-fld" value={f.last} onChange={set('last')} /></AtsField>
@@ -460,68 +416,91 @@ function AtsDetails({ a, offices, onSave, onClose }) {
   );
 }
 
-function AtsResume({ a, onClose }) {
+function AtsResume({ a, onAdvance, onReject, onClose }) {
   const files = a.resumes || [];
   return (
-    <AtsPop title={'Résumé · ' + a.name} onClose={onClose} footer={files.length ? files.map((f, i) => <a key={i} className="btn btn-ghost ats-sm" href={f.url} target="_blank" rel="noreferrer">{f.name || 'Open File'}</a>) : null}>
+    <AtsPop title="Résumé" a={a} onClose={onClose} footer={files.length || (atsAt(a) === 'review' && !atsIsRejected(a)) ? <>{files.map((f, i) => <a key={i} className="btn btn-ghost ats-sm" href={f.url} target="_blank" rel="noreferrer">{f.name || 'Open File'}</a>)}<span className="ats-sp" />{atsAt(a) === 'review' && !atsIsRejected(a) && <><AtsBtn onClick={onReject}>Reject</AtsBtn><AtsBtn main onClick={onAdvance}>Advance</AtsBtn></>}</> : null}>
       <div className="ats-pre">{a.resumeText || a.resume || 'No résumé on file'}</div>
     </AtsPop>
   );
 }
 
-/* Riley rings you, speaks to the applicant, and connects you */
-function AtsCall({ a, me, onConnected, onClose }) {
+/* reaching out: it opens on the call, and Email Instead swaps it for the email */
+/* a screening call set for later, until it is made */
+const atsCallAt = (s) => s.callAt && !s.connectedAt ? ('Call ' + atsFmt(s.callAt.day)).replace(/ /g, '\u00a0') + ' · ' + new Date(s.callAt.day + 'T' + s.callAt.time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, '\u00a0') : '';
+function AtsReach({ a, me, post, onConnected, onSent, onClose }) {
+  const sc = a.screening || {}, open = atsAt(a) === 'call' && !atsIsRejected(a);
+  const [email, setEmail] = useState(!!sc.emailedAt && !sc.connectedAt);
   const [number, setNumber] = useState(me.mobile || me.phone || '');
-  const [step, setStep] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const begin = () => {
-    if (busy) return;
-    setBusy(true); setError('');
-    pdApi('/api/applicants', { method: 'POST', body: { action: 'screeningCall', id: a.id, number } })
-      .then(r => { setStep('you'); onConnected(r.screening, false); })
-      .catch(e => setError(e.message || 'Not placed'))
-      .finally(() => setBusy(false));
-  };
+  const old = (a.before || {}).screening || {};
+  const [mail, setMail] = useState({ subject: sc.subject || '', message: sc.message || '' });
+  const [plan, setPlan] = useState(false), [day, setDay] = useState((sc.callAt || {}).day || ''), [time, setTime] = useState((sc.callAt || {}).time || '');
+  const [step, setStep] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => { if (email && open && !sc.emailedAt) post({ action: 'screeningDraft', id: a.id }).then(d => setMail({ subject: old.subject || d.subject || '', message: old.message || d.message || '' })).catch(e => setError((e && e.message) || 'No draft')); }, [email]);
+  const over = ['cant', 'noanswer', 'ended'].includes(step);
   useEffect(() => {
-    if (!step || ['connected', 'cant', 'noanswer', 'ended'].includes(step)) return;
+    if (!step || over) return;
     const t = setInterval(() => pdApi('/api/applicants?call=' + encodeURIComponent(a.id)).then(r => {
-      if (r.step) { setStep(r.step); if (r.step === 'connected') onConnected(r.screening, true); }
-    }).catch(() => {}), 2000);
+      if (r.step === 'connected') return onConnected(r.screening);   // the notes come up
+      if (r.step) setStep(r.step);
+    }).catch(() => {}), 1300);
     return () => clearInterval(t);
   }, [step]);
-  const them = a.name;
-  const status = { you: 'Calling you', calling: `Calling ${them}`, answered: 'Call answered; Routing now', connected: 'Calls Connected', cant: `${them} can’t talk right now`, noanswer: `${them} didn’t pick up`, ended: 'Call ended' }[step];
+  const run = (fn) => () => { if (busy) return; setBusy(true); setError(''); fn().catch(e => setError((e && e.message) || 'Not sent')).finally(() => setBusy(false)); };
+  const begin = run(() => pdApi('/api/applicants', { method: 'POST', body: { action: 'screeningCall', id: a.id, number } }).then(() => setStep('you')));
+  const send = run(() => post({ action: 'screeningEmail', id: a.id, ...mail }).then(d => onSent(d.applicant)));
+  const schedule = run(() => !day || !time ? Promise.reject(new Error('A day and a time are needed')) : new Date(day + 'T' + time) <= new Date() ? Promise.reject(new Error('That time has passed'))
+    : post({ action: 'screeningSchedule', id: a.id, day, time, number }).then(d => onSent(d.applicant)));
+  const set = (k) => (e) => setMail(x => ({ ...x, [k]: e.target.value }));
+  const status = { you: 'Calling you', calling: `Calling ${a.name}`, answered: 'Call answered; Routing now', cant: `${a.name} can’t talk right now`, noanswer: `${a.name} didn’t pick up`, ended: 'Call ended' }[step];
+  const button = !open ? null : email ? (sc.emailedAt ? null : <AtsBtn main onClick={send}>Send</AtsBtn>) : step && !over ? null : plan ? <AtsBtn main onClick={schedule}>Schedule</AtsBtn> : <><AtsBtn onClick={() => { setError(''); setStep(''); setPlan(true); }}>Schedule</AtsBtn><AtsBtn main onClick={begin}>Call</AtsBtn></>;
+  const name = a.first || String(a.name || '').split(' ')[0];
   return (
-    <AtsPop title={'Screening Call · ' + a.name} onClose={onClose}
-      footer={step ? null : <><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={begin}>Begin</AtsBtn></>}>
-      {step ? <div className="ats-status" aria-live="polite">{status}</div>
-        : <div className="ats-fm"><AtsField label="Your Number" wide><input className="ats-fld" value={number} onChange={e => setNumber(e.target.value)} inputMode="tel" autoComplete="tel" /></AtsField></div>}
-      {error && <div role="alert" className="ats-err">{error}</div>}
+    <AtsPop title={email ? 'Screening Email' : plan ? 'Schedule Call' : 'Screening Call'} a={a} size={email ? 'mid' : 'small'} onClose={onClose}
+      footer={<>{open && !email && !plan && (!step || over) && <AtsBtn onClick={() => { setError(''); setStep(''); setEmail(true); }}>Email Instead</AtsBtn>}<span className={'ats-say' + (error ? ' bad' : '')} role="status">{error || (email ? (sc.emailedAt ? 'Emailed · ' + atsStamp(sc.emailedAt) : '') : status || (plan ? '' : atsCallAt(sc) || (sc.placedAt ? 'Called · ' + atsStamp(sc.placedAt) : '')))}</span>{button}</>}>
+      {email && (sc.emailedAt || !open) ? <div className="ats-read"><b>{mail.subject}</b><i>To {a.email}</i><div className="ats-pre">{mail.message}</div></div>
+        : <div className="ats-fm ats-scr">
+          {email ? <>
+            <div className="w ats-to"><span>To</span>{a.email || '—'}</div>
+            <AtsField label="Subject" wide><input className="ats-fld" value={mail.subject} onChange={set('subject')} /></AtsField>
+            <AtsField label="Message" wide><textarea className="ats-fld" value={mail.message} onChange={set('message')} /></AtsField>
+          </> : <>{plan && <><AtsField label="Call Date"><input type="date" className="ats-fld" value={day} onChange={e => setDay(e.target.value)} /></AtsField><AtsField label="Call Time"><input type="time" className="ats-fld" value={time} onChange={e => setTime(e.target.value)} /></AtsField></>}<AtsField label="Your Phone Number" wide hint={`Riley will call you first, then ${name}, when you’re ready. ${name} will only see Riley’s number on their Caller ID.`}><input className="ats-fld ats-tel" value={number} readOnly={!open || (!!step && !over)} onChange={e => setNumber(e.target.value)} /></AtsField></>}
+        </div>}
     </AtsPop>
   );
 }
 
-function AtsNote({ a, onSave, onClose }) {
-  const [note, setNote] = useState((a.screening && a.screening.note) || '');
+/* the notes from the call: optional, and they keep themselves */
+function AtsBack({ a, onNote, onAdvance, onClose }) {
+  const sc = a.screening || {}, open = atsAt(a) === 'call' && !atsIsRejected(a);
+  const [note, setNote] = useState(sc.note || ((a.before || {}).screening || {}).note || '');
+  const changed = note.trim() !== (sc.note || '');
+  const who = sc.notedAt ? [sc.notedBy, atsStamp(sc.notedAt)].filter(Boolean).join(' · ') : '';
   return (
-    <AtsPop title={'Screening · ' + a.name} onClose={onClose}
-      footer={<><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={() => onSave(note.trim())}>Save</AtsBtn></>}>
-      <textarea className="ats-fld" aria-label="Note" placeholder="Note" value={note} onChange={e => setNote(e.target.value)} />
+    <AtsPop title="Screening Call" a={a} onClose={() => { if (changed) onNote(note.trim()); onClose(); }}
+      footer={<><span className="ats-say">{who}</span>{open && <AtsBtn main onClick={() => onAdvance(note.trim(), changed)}>Advance</AtsBtn>}</>}>
+      <div className="ats-fm ats-scr back"><AtsField label="Call Notes" optional wide><textarea className="ats-fld" value={note} onChange={e => setNote(e.target.value)} /></AtsField></div>
     </AtsPop>
   );
+}
+
+/* the average as stars, filled part way when it falls between two */
+function AvgStars({ value }) {
+  const row = (color) => <span style={{ display: 'inline-flex', gap: 2, color }}>{[1, 2, 3, 4, 5].map(n => <Icon key={n} name="star" style={{ width: 14, height: 14, flex: 'none' }} />)}</span>;
+  const whole = Math.floor(value), w = whole * 16 + (value - whole) * 14;
+  return <span className="ats-avg" role="img" aria-label={value.toFixed(1) + ' of 5 stars'}>{row('var(--line)')}<span style={{ width: w }}>{row('var(--warn)')}</span></span>;
 }
 
 function AtsSchedule({ a, round, onSend, onClose }) {
   const second = round === 'wi';
   const [kind, setKind] = useState(second ? 'wi' : round);
-  const was = second ? a.workingInterview || {} : (a.interviews || {})[round] || {};
+  const old = a.before || {}, was = second ? a.workingInterview || old.workingInterview || {} : (a.interviews || {})[round] || (old.interviews || {})[round] || {};
   const [day, setDay] = useState(was.day || was.date || '');
   const [time, setTime] = useState(was.time || '');
-  const [who, setWho] = useState(second ? [(was.interviewers || [])[0] || atsAdder(a)] : [0, 1, 2].map(i => (was.interviewers || [])[i] || ''));
+  const [who, setWho] = useState(second ? [(was.interviewers || [])[0] || atsAdder(a)] : [(was.interviewers || [])[0] || '']);
   const [err, setErr] = useState('');
   const staff = second ? atsManagers(who[0])
-    : (window.EMPLOYEES || []).filter(e => e.workEmail && String(e.status || '').toLowerCase() !== 'terminated' && (atsRemote(a) || normLoc(e.loc) === normLoc(a.office))).sort((x, y) => String(x.name).localeCompare(String(y.name)));
+    : atsEveryone().filter(e => e.workEmail && (atsRemote(a) || normLoc(e.loc) === normLoc(a.office))).sort((x, y) => String(x.name).localeCompare(String(y.name)));
   const send = () => {
     const interviewers = [...new Set(who.filter(Boolean))];
     if (!day || !time) return setErr('A day and a time are needed');
@@ -529,11 +508,11 @@ function AtsSchedule({ a, round, onSend, onClose }) {
     onSend({ kind, day, time, interviewers });
   };
   return (
-    <AtsPop title={ATS_ROUNDS[round] + ' · ' + a.name} onClose={onClose} footer={<><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={send}>Send</AtsBtn></>}>
+    <AtsPop title={ATS_ROUNDS[round] + ' Interview'} a={a} onClose={onClose} footer={<><AtsBtn main onClick={send}>Send</AtsBtn></>}>
       <div className="ats-fm">
-        {!second && <AtsField label="Type" wide><select className="ats-fld" value={kind} onChange={e => setKind(e.target.value)}>{Object.keys(ATS_KINDS).map(k => <option key={k} value={k}>{ATS_KINDS[k]}</option>)}</select></AtsField>}
-        <AtsField label="Day"><input type="date" className="ats-fld" value={day} onChange={e => setDay(e.target.value)} /></AtsField>
-        <AtsField label="Time"><input type="time" className="ats-fld" value={time} onChange={e => setTime(e.target.value)} /></AtsField>
+        <AtsField label="Interview Date"><input type="date" className="ats-fld" value={day} onChange={e => setDay(e.target.value)} /></AtsField>
+        <AtsField label="Interview Time"><input type="time" className="ats-fld" value={time} onChange={e => setTime(e.target.value)} /></AtsField>
+        {!second && <AtsField label="Interview Type"><select className="ats-fld" value={kind} onChange={e => setKind(e.target.value)}>{Object.keys(ATS_KINDS).map(k => <option key={k} value={k}>{ATS_KINDS[k]}</option>)}</select></AtsField>}
         {who.map((v, i) => (
           <AtsField key={i} label={second ? 'Manager' : 'Interviewer'}><select className="ats-fld" value={v} onChange={e => setWho(w => w.map((x, j) => j === i ? e.target.value : x))}>
             <option value="">—</option>{staff.map(s => <option key={s.id} value={String(s.workEmail).toLowerCase()}>{s.name}</option>)}
@@ -546,18 +525,18 @@ function AtsSchedule({ a, round, onSend, onClose }) {
 }
 
 function AtsHours({ a, canPay, onSave, onClose }) {
-  const wi = a.workingInterview || {};
+  const wi = a.workingInterview || {}, old = (a.before || {}).workingInterview || {};
   const [date, setDate] = useState(wi.date || wi.day || '');
-  const [hours, setHours] = useState(wi.hours || '');
-  const [rate, setRate] = useState(wi.rate || '');
+  const [hours, setHours] = useState(wi.hours || old.hours || '');
+  const [rate, setRate] = useState(wi.rate || old.rate || '');
   const [err, setErr] = useState('');
   const save = () => { if (!date || !(Number(hours) > 0)) return setErr('Enter the day and the hours worked first'); onSave({ date, hours, ...(canPay ? { rate } : {}) }); };
   return (
-    <AtsPop title={'Second Round · ' + a.name} onClose={onClose} footer={<><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={save}>Save</AtsBtn></>}>
-      <div className="ats-fm">
-        <AtsField label="Day"><input type="date" className="ats-fld" value={date} onChange={e => setDate(e.target.value)} /></AtsField>
-        <AtsField label="Hours"><input className="ats-fld" inputMode="decimal" value={hours} onChange={e => setHours(e.target.value.replace(/[^0-9.]/g, ''))} /></AtsField>
-        {canPay && <AtsField label="Rate"><input className="ats-fld" value={rate} onChange={e => setRate(e.target.value)} /></AtsField>}
+    <AtsPop title="Second Round Hours" a={a} onClose={onClose} footer={<><AtsBtn main onClick={save}>Save</AtsBtn></>}>
+      <div className={'ats-fm' + (canPay ? ' c3' : '')}>
+        <AtsField label="Date Worked"><input type="date" className="ats-fld" value={date} onChange={e => setDate(e.target.value)} /></AtsField>
+        <AtsField label="Hours Worked"><input className="ats-fld" inputMode="decimal" value={hours} onChange={e => setHours(e.target.value.replace(/[^0-9.]/g, ''))} /></AtsField>
+        {canPay && <AtsField label="Hourly Rate"><input className="ats-fld" value={rate} onChange={e => setRate(e.target.value)} /></AtsField>}
       </div>
       {err && <div role="alert" className="ats-err">{err}</div>}
     </AtsPop>
@@ -566,33 +545,48 @@ function AtsHours({ a, canPay, onSave, onClose }) {
 
 function AtsFeedback({ a, round, me, onPost, onClose }) {
   const list = atsFeedbackFor(a, round);
-  const [rating, setRating] = useState(0);
-  const [comment, setComment] = useState('');
+  const mine = ((a.before || {}).feedback || []).find(f => f.byId === me.id && (f.round || 'ip') === round && !list.some(x => x.byId === me.id)) || {};
+  const [rating, setRating] = useState(mine.rating || 0);
+  const [comment, setComment] = useState(mine.comment || '');
   const got = new Set(list.map(f => f.byId));
-  const waiting = atsInterviewers(a, round).filter(em => { const e = typeof findByEmail === 'function' ? findByEmail(em) : null; return !e || !got.has(e.id); });
+  const waiting = atsInterviewers(a, round).filter(em => { const e = atsByEmail(em); return !e || !got.has(e.id); });
   return (
-    <AtsPop title={'Interview Feedback · ' + a.name} onClose={onClose}
-      footer={<><AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={() => { if (rating || comment.trim()) onPost(rating, comment.trim()); }}>Post</AtsBtn></>}>
+    <AtsPop title="Interview Feedback" a={a} onClose={onClose}
+      footer={<><AtsBtn main onClick={() => { if (rating || comment.trim()) onPost(rating, comment.trim()); }}>Post</AtsBtn></>}>
       {list.map((f, i) => <div key={i} className="ats-cm"><b><span>{f.by}{f.role ? ' · ' + f.role : ''}</span>{f.rating ? <Stars value={f.rating} /> : null}</b>{f.comment}</div>)}
       {waiting.map(em => <div key={em} className="ats-cm"><b><span>{atsPersonName(em)}</span><i>Not answered</i></b></div>)}
-      <div className="ats-mine"><Stars value={rating} onChange={setRating} /><textarea className="ats-fld" aria-label="Your feedback" placeholder="Your feedback" value={comment} onChange={e => setComment(e.target.value)} /></div>
+      <div className="ats-fm ats-mine"><div className="w ats-gp"><span>Rating</span><Stars value={rating} onChange={setRating} /></div><AtsField label="Comments" wide><textarea className="ats-fld" value={comment} onChange={e => setComment(e.target.value)} /></AtsField></div>
     </AtsPop>
   );
 }
 
 /* ------- the offer ------- */
-function OfferLetter({ a, canPay, isApprover, onSave, onSubmit, onApprove, onSendBack, onSign, onDecline, onRevise, onClose }) {
+/* the letter, written from the offer. Benefits follow the employment type, and sick time follows how they are paid (the handbook's policy). */
+function OfferLetterPage({ a, o, me }) {
+  const signer = atsStaff().find(e => e.name === o.approvedBy) || (isOfferApprover(me) ? me : atsByEmail(offerApprover().email)), t = offerLetterText(a, o, signer);
+  return (
+    <article className="ats-letter">
+      <header>PURE DENTAL</header>
+      <p>{t.date}</p><p>Dear {t.dear},</p>
+      {t.body.map((p, i) => <p key={i}>{p}</p>)}
+      <footer><p>Sincerely,<b>{t.by}</b><i>{t.title}</i></p>
+        {o.status === 'signed' && <p>Accepted<b className="sg">{o.signature}</b><i>{atsStamp(o.signedAt)}</i></p>}
+        {o.status === 'declined' && <p>Declined<b>{o.declineReason || 'No reason given'}</b><i>{o.declineNote}</i></p>}</footer>
+    </article>
+  );
+}
+function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, onSendBack, onSign, onDecline, onRevise, onClose }) {
   const saved = a.offer || draftOffer(a);
-  // only a stored file is an attachment (older drafts carry a file name with nothing behind it)
-  const stored = { ...saved, attachments: (saved.attachments || []).filter(f => f.blobPath) };
+  const stored = saved;
   const [o, setO] = useState(stored);
   const [sig, setSig] = useState('');
   const [declining, setDeclining] = useState(false);
   const [dReason, setDReason] = useState('');
   const [dNote, setDNote] = useState('');
-  const [picker, setPicker] = useState(false);
   const [err, setErr] = useState('');
   const at = atsAt(a);
+  const whole = stored.role && stored.employmentType && stored.startDate && (stored.pay || stored.payOnFile);
+  const [reading, setReading] = useState(at === 'approve' && !!whole);   // the approver starts on the letter itself
   const editable = (at === 'offer' || at === 'approve') && o.status !== 'declined' && (isApprover || !['sent', 'signed'].includes(stored.status));
   // the offer can't go out without pay: an amount typed here, or one on file that this person may not see
   const noPay = !o || !(o.pay || o.payOnFile);
@@ -606,21 +600,24 @@ function OfferLetter({ a, canPay, isApprover, onSave, onSubmit, onApprove, onSen
   const managerEmail = o.managerEmail || met || atsAdder(a);
   const managers = atsManagers(managerEmail);
   const go = (fn) => () => {
-    if (noPay) return setErr('Add pay to send');
-    if (!o.startDate) return setErr('Add a start date to send');
-    if (!managerEmail) return setErr('Choose a manager to send');
-    fn({ ...o, managerEmail });
+    if (!String(o.role || '').trim()) return setErr('Add a job title');
+    if (!o.employmentType) return setErr('Choose an employment type');
+    if (noPay) return setErr('Add pay');
+    if (!o.startDate) return setErr('Add a start date');
+    if (!managerEmail) return setErr('Choose a manager');
+    setErr(''); fn({ ...o, managerEmail });
   };
   const close = () => { if (editable && JSON.stringify(o) !== JSON.stringify(stored)) onSave(o); onClose(); };
   const approver = offerApprover();
   let footer = null;
-  if (editable) footer = <>
-    <span className="ats-sp" />
+  if (editable && !reading) footer = <><span className="ats-say bad" role="alert">{err}</span><AtsBtn main onClick={go(() => setReading(true))}>Review</AtsBtn></>;
+  else if (editable) footer = <>
+    <AtsBtn onClick={() => setReading(false)}>Edit</AtsBtn>
     {at === 'approve' && isApprover && <AtsBtn onClick={() => onSendBack(o)}>Send Back</AtsBtn>}
     {isApprover ? <AtsBtn main onClick={go(onApprove)}>Send</AtsBtn> : at === 'offer' && approver.email ? <AtsBtn main onClick={go(onSubmit)}>Submit</AtsBtn> : null}
   </>;
   else if (at === 'sent' && o.status === 'sent' && isApprover) footer = declining ? <>
-    <AtsBtn onClick={() => setDeclining(false)}>Cancel</AtsBtn>
+    <AtsBtn onClick={() => setDeclining(false)}>Back</AtsBtn>
     <AtsBtn main onClick={() => { if (!dReason || (dReason === 'Other' && !dNote.trim())) return setErr('Choose a reason'); onDecline(dReason, dNote.trim()); }}>Save</AtsBtn>
   </> : <>
     <AtsBtn onClick={() => setDeclining(true)}>Declined</AtsBtn>
@@ -631,75 +628,33 @@ function OfferLetter({ a, canPay, isApprover, onSave, onSubmit, onApprove, onSen
   </>;
   else if (o.status === 'declined' && isApprover) footer = <AtsBtn main onClick={onRevise}>Revise</AtsBtn>;
   return (
-    <AtsPop title={'Offer · ' + a.name} onClose={close} footer={footer}>
-      {editable ? (
-        <div className="ats-fm">
+    <AtsPop title="Offer Letter" a={a} size={editable && !reading ? 'wide' : 'wide paper'} onClose={close} footer={footer}>
+      {editable && !reading ? (
+        <div className="ats-fm c3 ats-offer">
+          <h3 className="w"><span>Position</span></h3>
           <AtsField label="Job Title"><input className="ats-fld" value={o.role || ''} onChange={e => set('role', e.target.value)} /></AtsField>
           <AtsField label="Employment Type"><select className="ats-fld" value={o.employmentType || ''} onChange={e => set('employmentType', e.target.value)}><option value="">—</option><option>Full-time</option><option>Part-time</option><option>Per diem</option></select></AtsField>
           <AtsField label="Manager"><select className="ats-fld" value={managerEmail} onChange={e => set('managerEmail', e.target.value)}><option value="">—</option>{managers.map(m => <option key={m.id} value={email(m.workEmail)}>{m.name}</option>)}</select></AtsField>
-          <AtsField label="Start"><input type="date" className="ats-fld" value={o.startDate || ''} onChange={e => set('startDate', e.target.value)} /></AtsField>
-          <AtsField label="Arrival"><input className="ats-fld" value={o.arrival || ''} onChange={e => set('arrival', e.target.value)} /></AtsField>
+          <AtsField label="Start Date"><input type="date" className="ats-fld" value={o.startDate || ''} onChange={e => set('startDate', e.target.value)} /></AtsField>
+          <AtsField label="Arrival Time"><input className="ats-fld" value={o.arrival || ''} onChange={e => set('arrival', e.target.value)} /></AtsField>
+          <h3 className="w"><span>Pay</span></h3>
           <AtsField label="Pay Type"><select className="ats-fld" value={o.payType || 'Hourly'} onChange={e => set('payType', e.target.value)}><option>Hourly</option><option>Salary</option></select></AtsField>
           <AtsField label="Pay"><input className="ats-fld" value={o.pay || ''} onChange={e => set('pay', e.target.value)} placeholder={!o.pay && o.payOnFile ? 'On file' : ''} /></AtsField>
-          <AtsField label="Job Description" wide><textarea className="ats-fld" value={o.jobDescription || ''} onChange={e => set('jobDescription', e.target.value)} /></AtsField>
-          <AtsField label="Additional Details" wide><textarea className="ats-fld" value={o.extra || ''} onChange={e => set('extra', e.target.value)} /></AtsField>
-          <div className="w ats-files">
-            {(o.attachments || []).map((f, i) => <span key={i} className="ats-chip">{f.name}<button type="button" aria-label={'Remove ' + f.name} onClick={() => set('attachments', o.attachments.filter((_, j) => j !== i))}>×</button></span>)}
-            <AtsBtn onClick={() => setPicker(true)}>Attach</AtsBtn>
-          </div>
         </div>
       ) : (
-        <>
-          {o.status === 'declined' && <div className="ats-mt">Declined · {o.declineReason || 'No reason given'}{o.declineNote ? ' · ' + o.declineNote : ''}</div>}
-          {o.status === 'signed' && <div className="ats-mt">Signed · {o.signature} · {atsStamp(o.signedAt)}</div>}
-          <dl className="ats-dl">
-            <dt>Job Title</dt><dd>{o.role}</dd>
-            <dt>Start</dt><dd>{atsFmt(o.startDate)}{o.arrival ? ' · ' + o.arrival : ''}</dd>
-            {canPay && o.pay && <><dt>Pay</dt><dd>{o.pay}</dd></>}
-          </dl>
-          <div className="ats-pre">{o.jobDescription}{o.extra ? '\n\n' + o.extra : ''}</div>
-        </>
+        !declining && <OfferLetterPage a={a} o={o} me={me} />
       )}
       {declining && <div className="ats-fm">
         <AtsField label="Reason" wide><select className="ats-fld" value={dReason} onChange={e => setDReason(e.target.value)}><option value="">—</option>{OFFER_DECLINE_REASONS.map(r => <option key={r} value={r}>{r}</option>)}</select></AtsField>
         <AtsField label="Notes" wide><textarea className="ats-fld" value={dNote} onChange={e => setDNote(e.target.value.slice(0, 600))} /></AtsField>
       </div>}
-      {err && <div role="alert" className="ats-err">{err}</div>}
-      {picker && <AttachPicker ownerId={a.id} onPick={(att) => { set('attachments', [...(o.attachments || []), att]); setPicker(false); }} onClose={() => setPicker(false)} />}
-    </AtsPop>
-  );
-}
-
-/* the screening email, filled in from the server's draft; the portal sends it */
-function AtsMail({ a, post, onSent, onClose }) {
-  const [f, setF] = useState({ subject: '', message: '' });
-  const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
-  const set = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }));
-  useEffect(() => {
-    post({ action: 'screeningDraft', id: a.id }).then(d => setF({ subject: d.subject || '', message: d.message || '' }))
-      .catch(e => setErr((e && e.message) || 'No draft'));
-  }, []);
-  const send = () => {
-    if (busy) return;
-    if (!a.email) return setErr('No email on file');
-    setBusy(true); setErr('');
-    post({ action: 'screeningEmail', id: a.id, subject: f.subject, message: f.message })
-      .then(d => { if (d.screeningResult && d.screeningResult.sent) return onSent(d.applicant); setBusy(false); setErr('Not sent: ' + ((d.screeningResult || {}).reason || 'unknown')); })
-      .catch(e => { setBusy(false); setErr((e && e.message) || 'Not sent'); });
-  };
-  return (
-    <AtsPop title={'Screening Email · ' + a.name} onClose={onClose} footer={<>{err && <span role="alert">{err}</span>}<AtsBtn onClick={onClose}>Cancel</AtsBtn><AtsBtn main onClick={send}>Send</AtsBtn></>}>
-      <div className="ats-fm ats-mail">
-        <AtsField label="To" wide><input className="ats-fld" value={a.email || ''} readOnly /></AtsField>
-        <AtsField label="Subject" wide><input className="ats-fld" value={f.subject} onChange={set('subject')} /></AtsField>
-        <AtsField label="Message" wide><textarea className="ats-fld" rows={9} value={f.message} onChange={set('message')} /></AtsField>
-      </div>
+      {err && !(editable && !reading) && <div role="alert" className="ats-err">{err}</div>}
     </AtsPop>
   );
 }
 
 /* ------- the person: one row per stage ------- */
-function atsRows(a) {
+function atsRows(a, approver) {
   const at = atsAt(a), q = atsSeq(a), ix = q.indexOf(at), by = a.requestedByName || '—';
   const remote = atsRemote(a), o = a.offer || {}, s = a.screening || {}, told = a.told || {}, wi = a.workingInterview || {};
   const rows = [];
@@ -708,54 +663,55 @@ function atsRows(a) {
     rows.push({ key: name, name, state, ...(on ? cur() : state === 'done' ? done() : {}) });
   };
   add('New Applicant', ['review'],
-    () => ({ text: [by, a.source, atsFmt(a.applied)].filter(Boolean).join(' · '), pop: 'resume', button: ['Review', 'resume'] }),
-    () => ({ chip: ['Reviewed', 'ok'], text: [by, atsFmt(a.applied)].filter(Boolean).join(' · '), pop: 'resume' }));
-  const reached = remote ? s.emailedAt : s.placedAt;
-  const called = [s.by || by, reached ? atsStamp(reached) : ''].filter(Boolean).join(' · ');
-  const reply = s.reply ? 'Replied ' + atsStamp(s.reply.at) : '';
-  add(remote ? 'Screening Email' : 'Screening Call', ['call', 'note'],
-    () => at === 'call'
-      ? { text: [by, remote ? a.email : a.phone].filter(Boolean).join(' · '), button: [remote ? 'Email' : 'Call', remote ? 'email' : 'call'] }
-      : { chip: [s.note ? 'Noted' : remote ? (s.emailedAt ? (s.test ? 'Sent · Test' : 'Sent') : 'Not Sent') : s.connectedAt ? 'Called' : 'No Note', s.note || s.connectedAt || s.emailedAt ? 'ok' : ''], text: called, reply, pop: 'note', button: ['Note', 'note'] },
-    () => ({ chip: [!remote ? 'Called' : s.reply ? 'Answered' : s.emailedAt ? 'Sent' : 'Done', 'ok'], text: called || by, reply, pop: 'note' }));
+    () => ({ text: [by, atsReferral(a) || a.source, atsFmt(a.applied)].filter(Boolean).join(' · '), pop: 'resume', button: ['Review', 'resume'] }),
+    () => ({ chip: ['Reviewed', 'ok'], text: [by, atsReferral(a), atsFmt(a.applied)].filter(Boolean).join(' · '), pop: 'resume' }));
+  const did = [s.emailedAt && ['Emailed', s.emailedAt], s.placedAt && ['Called', s.placedAt]].filter(Boolean).sort((x, y) => x[1] - y[1]).map(x => x[0] + ' ' + atsStamp(x[1])).join(' · ');
+  const set = atsCallAt(s), kept = s.note ? ['Notes', 'ok'] : null, reply = s.reply ? 'Replied ' + atsStamp(s.reply.at) : '';
+  const record = s.emailedAt && !s.connectedAt ? 'reach' : s.placedAt ? 'back' : '';
+  add('Screening', ['call'],
+    () => ({ chip: s.note ? ['Notes', 'ok'] : null, text: [did, set].filter(Boolean).join(' · ') || by, pop: record || 'reach', reply, button: s.emailedAt && !s.connectedAt ? null : ['Begin', 'reach'] }),
+    () => ({ chip: kept || (did ? ['Done', 'ok'] : null), text: did || by, pop: record, reply }));
   const kind = atsKind(a), iv = (a.interviews || {})[kind] || {}, got = atsFeedbackFor(a, kind), n = atsInterviewers(a, kind).length;
-  const when = [ATS_KINDS[kind], iv.day ? atsFmt(iv.day) : '', iv.time].filter(Boolean).join(' · ');
+  const when = [ATS_KINDS[kind], iv.day ? atsFmt(iv.day) : '', iv.time && new Date('2027-01-04T' + iv.time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })].filter(Boolean).join(' · ');
   const avg = got.filter(f => f.rating);
+  const answered = iv.reply ? 'Replied ' + atsStamp(iv.reply.at) : '';
   add(ATS_ROUNDS[kind], ATS_ROUND_KEYS[kind],
     () => /_s$/.test(at) ? { text: by, button: ['Schedule', 'sched_' + kind] }
-      : { chip: [n ? `${got.length} of ${n} In` : `${got.length} In`, n && got.length >= n ? 'ok' : ''], text: when, pop: 'fb_' + kind, button: ['Feedback', 'fb_' + kind] },
+      : { chip: [n ? `${got.length} of ${n} In` : `${got.length} In`, n && got.length >= n ? 'ok' : ''], text: when, reply: answered, ...(atsStartsAt(a) ? {} : { pop: 'fb_' + kind, button: ['Feedback', 'fb_' + kind] }) },
     () => iv.sentAt || got.length
-      ? { chip: [n ? `${got.length} of ${n} In` : 'Done', 'ok'], text: [when, avg.length ? (avg.reduce((t, f) => t + f.rating, 0) / avg.length).toFixed(1) + ' average' : ''].filter(Boolean).join(' · '), pop: 'fb_' + kind }
-      : { chip: ['None'] });
+      ? { chip: [n ? `${got.length} of ${n} In` : 'Done', 'ok'], text: when, reply: answered, stars: avg.length ? avg.reduce((t, f) => t + f.rating, 0) / avg.length : 0, pop: 'fb_' + kind }
+      : { text: by });
   if (!atsSecond(a)) rows.push({ key: ATS_ROUNDS.wi, name: ATS_ROUNDS.wi, state: ix > q.indexOf(kind + '_f') ? 'done' : 'later', off: true, second: true });
   else {
     const met = wi.date || wi.day;
     add(ATS_ROUNDS.wi, ATS_ROUND_KEYS.wi,
       () => at === 'wi_s' ? { text: by, button: ['Schedule', 'sched_wi'] }
         : { chip: wi.status === 'sent' ? ['Hours Sent', 'ok'] : null, text: [...(wi.interviewers || []).map(atsPersonName), atsFmt(met), wi.status === 'sent' ? wi.hours + ' hours' : ''].filter(v => v && v !== '—').join(' · '), button: ['Hours', 'hours'] },
-      () => ({ chip: wi.status === 'sent' ? ['Hours Sent', 'ok'] : met ? ['Done'] : ['None'], text: wi.date && wi.hours ? atsFmt(wi.date) + ' · ' + wi.hours + ' hours' : '' }));
+      () => ({ chip: wi.status === 'sent' ? ['Hours Sent', 'ok'] : met ? ['Done'] : null, text: wi.date && wi.hours ? atsFmt(wi.date) + ' · ' + wi.hours + ' hours' : '' }));
     rows[rows.length - 1].second = true;
   }
   const money = o.pay || (o.payOnFile ? 'Pay on file' : '');
-  add('Offer Pending Approval', ['offer', 'approve'],
+  add('Offer Sent', ['offer', 'approve'],
     () => at === 'offer' ? { text: by, pop: 'letter', button: ['Offer', 'letter'] }
-      : { text: [offerApprover().name, o.submittedAt ? atsStamp(o.submittedAt) : ''].filter(Boolean).join(' · '), pop: 'letter', button: ['Offer', 'letter'] },
-    () => ({ chip: ['Approved', 'ok'], text: [o.approvedBy, atsStamp(o.approvedAt), money].filter(v => v && v !== '—').join(' · '), pop: 'letter' }));
+      : { text: [offerApprover().name, o.submittedAt ? atsStamp(o.submittedAt) : ''].filter(Boolean).join(' · '), pop: 'letter', button: approver ? ['Approve', 'letter'] : ['Approval Pending'] },
+    () => ({ chip: o.testOnly ? ['Sent · Test', 'warn'] : ['Sent', 'ok'], text: [o.approvedBy, atsStamp(o.sentAt || o.approvedAt), money].filter(v => v && v !== '—').join(' · '), pop: 'letter' }));
   const signed = () => ({ chip: ['Signed', 'ok'], text: [a.name, atsStamp(o.signedAt)].join(' · '), pop: 'letter', green: true });
-  add('Offer Sent', ['sent', 'signed'],
+  add('Offer Signed', ['sent', 'signed'],
     () => at === 'signed' ? signed()
       : o.status === 'declined' ? { chip: ['Declined', 'warn'], text: [o.declineReason, atsStamp(o.declinedAt)].filter(Boolean).join(' · '), pop: 'letter', button: ['Offer', 'letter'] }
-      : { chip: o.testOnly ? ['Sent · Test', 'warn'] : ['Sent', 'ok'], text: [a.name, atsStamp(o.sentAt)].join(' · '), pop: 'letter', button: ['Offer', 'letter'] },
+      : { text: a.name, pop: 'letter', button: approver ? ['Offer', 'letter'] : ['Signature Pending'] },
     signed);
-  if (told.offer && at === 'approve') rows.forEach(r => { if (r.key === 'Offer Pending Approval') r.text += ' · Test send'; });
+  if (told.offer && at === 'approve') rows.forEach(r => { if (r.key === 'Offer Sent') r.text += ' · Test send'; });
   return rows;
 }
 
-function AtsPerson({ a, onPop, onBack, onAdvance, onReject, onReopen, onSecond, onMessages, admin, onTest, onReset }) {
+/* what they press next: the reply to read, Advance after the call, otherwise the step's own button */
+function atsDue(a) { const s = a.screening || {}; return atsAt(a) !== 'call' ? 'button' : s.connectedAt ? 'advance' : s.reply ? 'reply' : 'button'; }
+function AtsPerson({ a, needed, approver, onPop, onBack, onAdvance, onReject, onReopen, onSecond, onOutbox, admin, onTest, onReset }) {
   const at = atsAt(a), rejected = atsIsRejected(a);
   const signed = !!(a.offer && a.offer.status === 'signed');
   const initials = String(a.name || '').split(' ').map(x => x[0]).slice(0, 2).join('');
-  const rows = atsRows(a);
+  const rows = atsRows(a, approver), due = needed ? atsDue(a) : '';
   return (
     <div className="card ats-box ats-one">
       <div className="ats-stripe" />
@@ -767,55 +723,242 @@ function AtsPerson({ a, onPop, onBack, onAdvance, onReject, onReopen, onSecond, 
           {signed && a.employeeId
             ? <AtsBtn onClick={() => window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: a.employeeId } }))}>Directory</AtsBtn>
             : <AtsBtn onClick={() => onPop('edit')}>Edit</AtsBtn>}
+          {rejected ? <span className="ats-chip">Rejected</span> : !signed && <AtsBtn onClick={onReject}>Reject</AtsBtn>}
         </div>
         <div className="ats-ctr">
           <div className="ats-ct"><div>{[a.email, a.phone].filter(Boolean).join(' · ')}</div><div>{a.address}</div></div>
-          {rejected ? <span className="ats-chip">Rejected</span> : !signed && <AtsBtn onClick={onReject}>Reject</AtsBtn>}
         </div>
       </div>
       <div className="ats-stages">
         {rows.map(r => (
           <div key={r.key} className={'ats-sr ' + r.state + (r.pop ? ' op' : '') + (r.off ? ' off' : '')} onClick={r.pop ? () => onPop(r.pop) : undefined}>
             <div className="ats-sn"><span className="ats-nm">{r.name}{r.second && <button type="button" role="switch" aria-checked={!r.off} aria-label="Second Round" className={'ats-sw' + (r.off ? '' : ' on')} onClick={e => { e.stopPropagation(); if (!rejected && at !== 'signed') onSecond(); }}><i /></button>}</span>{r.chip && <span className={'ats-chip ' + (r.chip[1] || '')}>{r.chip[0]}</span>}</div>
-            <div className="ats-tx">{r.text || '\u00a0'}{r.reply && <> · <a href="#" className="ats-ln" onClick={e => { e.preventDefault(); e.stopPropagation(); onMessages(); }}>{r.reply}</a></>}</div>
+            <div className="ats-tx">{r.text || '\u00a0'}{r.reply && <> · <a href="#" className={'ats-ln' + (due === 'reply' ? ' ats-due' : '')} onClick={e => { e.preventDefault(); e.stopPropagation(); onOutbox(); }}>{r.reply}</a></>}{r.stars ? <AvgStars value={r.stars} /> : null}</div>
             <div className="ats-nd">
               {r.button && !rejected
-                ? <button type="button" className="ats-nb" onClick={e => { e.stopPropagation(); onPop(r.button[1]); }}>{r.button[0]}</button>
+                ? r.button[1]
+                  ? <button type="button" className={'ats-nb' + (due === 'button' ? ' ats-due' : '')} onClick={e => { e.stopPropagation(); onPop(r.button[1]); }}>{r.button[0]}</button>
+                  : <button type="button" className="ats-nb wait" disabled>{r.button[0]}</button>
                 : <span className={'ats-dt' + (r.green ? ' sg' : '')} />}
             </div>
           </div>
         ))}
       </div>
       {(at !== 'signed' || (admin && a.test)) && <div className="ats-ft">
-        {rejected ? <AtsBtn onClick={onReopen}>Reopen</AtsBtn> : <>
+        {rejected ? <AtsBtn onClick={onReopen}>Start Over</AtsBtn> : <>
           {at !== 'review' ? <AtsBtn onClick={onBack}>Back</AtsBtn> : <span />}
           {admin && a.test && a.employeeId && <AtsBtn onClick={onReset}>Reset</AtsBtn>}
-          {at !== 'signed' && <AtsBtn main onClick={onAdvance}>Advance</AtsBtn>}
+          {at !== 'signed' && <button type="button" className={'btn ats-sm btn-primary' + (due === 'advance' ? ' ats-due' : '')} onClick={onAdvance}>Advance</button>}
         </>}
       </div>}
     </div>
   );
 }
 
+
+/* ------- metrics: where hiring stands, worked out from the records -------
+   Open positions and what each source costs are not kept anywhere yet, so those show a dash. */
+const MX_DATES = { 'Last 30 Days': () => Date.now() - 30 * 864e5, 'Last 90 Days': () => Date.now() - 90 * 864e5, 'This Year': () => new Date(new Date().getFullYear(), 0, 1).getTime(), 'Last 12 Months': () => Date.now() - 366 * 864e5 };
+const MX_STAGES = ['New Applicant', 'Screening', 'First Round', 'Second Round', 'Offer Sent', 'Offer Signed'];
+const mxAvg = (l) => l.length ? l.reduce((t, n) => t + n, 0) / l.length : null;
+const mxDays = (n) => n === null ? '—' : Math.round(n) === 1 ? '1 day' : Math.round(n) + ' days';
+const mxMoney = (n) => n === null ? '—' : '$' + (n >= 1000 ? Math.round(n).toLocaleString('en-US') : (Math.round(n * 100) / 100).toFixed(2));
+const mxPct = (l, ok) => l.length ? Math.round(l.filter(ok).length / l.length * 100) + '%' : '—';
+function mxFilters() { return { dates: 'Last 12 Months', office: '', role: '' }; }
+/* one applicant as Metrics counts them: the stages they reached and the days each took, how they
+   left and why, and how long they stayed once hired. What nobody recorded is null, never guessed. */
+function mxPerson(a) {
+  const at = {}, o = a.offer || {}, s = a.screening || {}, here = atsColumn(atsAt(a)), DAY = 864e5, pay = Number(String(o.pay || '').replace(/[^0-9.]/g, ''));
+  const mark = (k, ms) => { if (ms && !(at[k] <= ms)) at[k] = ms; };
+  mark(0, Date.parse(a.applied));
+  Object.entries(a.reached || {}).forEach(([k, ms]) => mark(k === 'signed' ? 6 : atsColumn(k), ms));
+  const days = MX_STAGES.map((_, k) => { const next = [1, 2, 3, 4, 5, 6].find(n => n > k && at[n]); return at[k] && next ? Math.max(0, (at[next] - at[k]) / DAY) : null; });
+  const rejected = atsIsRejected(a), noReply = rejected && atsAt(a) === 'call' && s.emailedAt && !s.reply && !s.connectedAt, declined = o.status === 'declined';
+  const signed = o.status === 'signed' ? o.signedAt : 0, e = signed && a.employeeId ? (window.EMPLOYEES || []).find(x => x.id === a.employeeId) : null;
+  return { a, role: a.role, office: a.office, source: a.source || '', applied: at[0] || 0, reached: here, days, second: atsSecond(a) && here >= 3, rating: atsStars(a), years: Number(a.years) || 0,
+    offered: o.sentAt || 0, pay: pay || null, signed, known: !!e, left: e && /terminated/i.test(e.status || '') ? Date.parse(e.termDate || '') || Date.now() : 0,
+    out: declined || noReply ? 'them' : rejected ? 'us' : '', at: declined ? o.declinedAt : a.rejectedAt || 0, why: declined ? o.declineReason : noReply ? 'No Reply' : '',
+    waited: declined && o.sentAt ? (o.declinedAt - o.sentAt) / DAY : noReply && a.rejectedAt ? (a.rejectedAt - s.emailedAt) / DAY : null };
+}
+/* people whose last day is coming up: approved offboarding notices, and last days on staff records */
+function useMxGaps() {
+  const [notices, setNotices] = useState([]);
+  useEffect(() => { let on = true; pdApi('/api/approvals', { query: { kind: 'offboarding' } }).then(d => { if (on) setNotices(d.offboarding || []); }).catch(() => {}); return () => { on = false; }; }, []);
+  return useMemo(() => {
+    const staff = window.EMPLOYEES || [], out = new Map(), today = new Date(); today.setHours(0, 0, 0, 0);
+    const add = (e, day) => { const on = Date.parse(day + 'T12:00:00'); if (e && on >= +today) out.set(e.id, { role: e.jobTitle || '', office: e.location || '', on }); };
+    staff.forEach(e => { if (e.termDate) add(e, e.termDate); });
+    notices.filter(n => n.approval === 'approved').forEach(n => add(staff.find(e => e.id === n.empId), n.effective));
+    return [...out.values()];
+  }, [notices]);
+}
+function MetricsFilters({ f, setF, list }) {
+  const of = (k) => [...new Set([...list.map(p => p[k]), f[k]].filter(Boolean))].sort();
+  const pick = (k, label, opts) => <select className="ats-fld" aria-label={label} value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })}>{k !== 'dates' && <option value="">{label}</option>}{opts.map(o => <option key={o}>{o}</option>)}</select>;
+  return <>{pick('dates', 'Dates', Object.keys(MX_DATES))}{pick('office', 'All Offices', of('office'))}{pick('role', 'All Job Titles', of('role'))}</>;
+}
+function Metrics({ f, list, onOpen }) {
+  const from = MX_DATES[f.dates](), here = (p) => (!f.office || p.office === f.office) && (!f.role || p.role === f.role);
+  const live = list.filter(a => here(a) && !a.test), past = live.map(mxPerson), coming = useMxGaps();
+  const playing = live.filter(a => !atsIsRejected(a) && atsAt(a) !== 'signed');
+  // the stages: everyone who applied in these dates, those still in play included
+  const cohort = past.filter(p => p.applied >= from);
+  const strip = MX_STAGES.map((name, k) => ({ name, n: cohort.filter(p => k === 5 ? p.signed : p.reached >= (k === 4 ? 5 : k) && !(k === 3 && !p.second)).length, days: mxAvg(cohort.map(p => p.days[k]).filter(d => d != null)) }));
+  const day = (ms) => atsFmt(new Date(ms).toISOString().slice(0, 10));
+  const gaps = coming.filter(here).sort((a, b) => a.on - b.on);
+  // waiting on us: not the ones who owe us a reply or a signature
+  const quiet = playing.filter(a => !(atsAt(a) === 'call' && (a.screening || {}).emailedAt && !(a.screening || {}).reply) && atsAt(a) !== 'sent')
+    .map(a => ({ a, days: Math.floor((Date.now() - (((a.screening || {}).reply && atsAt(a) === 'call' && a.screening.reply.at) || a.atSince || Date.now())) / 864e5) })).sort((x, y) => y.days - x.days).slice(0, 4);
+  const gone = past.filter(p => p.out && p.at >= from), gaveUp = mxAvg(gone.map(p => p.waited).filter(Boolean));
+  const why = (by) => { const c = {}; gone.filter(p => p.out === by).forEach(p => { if (p.why) c[p.why] = (c[p.why] || 0) + 1; }); return Object.entries(c).sort((x, y) => y[1] - x[1]).slice(0, 3); };
+  const offers = past.filter(p => p.offered && p.offered >= from && (p.signed || p.out)), jobs = [...new Set(offers.map(p => p.role))].map(role => { const l = offers.filter(p => p.role === role); return { role, n: l.length, yes: mxAvg(l.filter(p => p.signed).map(p => p.pay).filter(Boolean)), no: mxAvg(l.filter(p => !p.signed).map(p => p.pay).filter(Boolean)), pct: mxPct(l, p => p.signed) }; }).sort((a, b) => b.n - a.n);
+  // hires old enough to have reached 90 days
+  const hires = past.filter(p => p.signed >= from), aged = hires.filter(p => p.known && p.signed <= Date.now() - 90 * 864e5), stayed = (p) => !p.left || p.left - p.signed >= 90 * 864e5;
+  const sources = [...new Set(cohort.map(p => p.source).filter(Boolean))].map(source => { const l = aged.filter(p => p.source === source), kept = l.filter(stayed).length; return { source, hires: hires.filter(p => p.source === source).length, aged: l.length, kept }; }).sort((a, b) => b.kept - a.kept || b.hires - a.hires);
+  const signs = [['Rated 4 or Higher', p => p.rating >= 4], ['Second Round', p => p.second], ['2 Years or More', p => p.years >= 2]];
+  const none = (l) => l.length ? null : <div className="mx-r"><span>—</span></div>;
+  return <>
+    <div className="card mx-strip">{strip.map((s, i) => <div key={s.name} className={(i === 0 ? 'first' : '') + (i === 5 ? 'last' : '')}><b>{s.n}<small>{mxDays(s.days)}</small></b><i><span className="ats-dot" /></i><strong>{s.name}</strong></div>)}</div>
+    <div className="mx-cols">
+      <section className="card">
+        <h2>Staffing Needs</h2>
+        <div className="mx-t mx-open"><div className="mx-h"><span>Open Positions</span><span>Closest</span><span>Open · Fill</span></div>
+          {none([])}</div>
+        <div className="mx-t mx-gap"><div className="mx-h"><span>Gaps Coming Up</span></div>
+          {gaps.map((g, i) => <div key={i} className="mx-r"><span>{g.role} · {g.office}</span><b>{day(g.on)}</b></div>)}{none(gaps)}</div>
+      </section>
+      <section className="card">
+        <h2>Lost Applicants</h2>
+        <div className="mx-t"><div className="mx-h"><span>Longest Silence</span><span>Gave Up After {mxDays(gaveUp).replace('d', 'D')}</span></div>
+          <div className="mx-2">{quiet.map(q => <div key={q.a.id} className="mx-r"><button type="button" onClick={() => onOpen(q.a.id)}>{q.a.name}</button><b>{q.days ? mxDays(q.days) : 'Today'}</b></div>)}{none(quiet)}</div></div>
+        <div className="mx-t mx-2">{[['We Said No', 'us'], ['They Said No', 'them']].map(([t, k]) => <div key={k}><div className="mx-h"><span>{t}</span></div>{why(k).map(([w, n]) => <div key={w} className="mx-r"><span>{w}</span><b>{n}</b></div>)}{none(why(k))}</div>)}</div>
+        <div className="mx-t mx-4"><div className="mx-h"><span>Pay Against Acceptance</span><span>Signed</span><span>Declined</span><span>Accepted</span></div>
+          {jobs.map(j => <div key={j.role} className="mx-r"><span>{j.role}</span><span>{mxMoney(j.yes)}</span><span>{mxMoney(j.no)}</span><b>{j.pct}</b></div>)}{none(jobs)}</div>
+      </section>
+      <section className="card">
+        <h2>Hire Retention</h2>
+        <div className="mx-t mx-4"><div className="mx-h"><span>Cost per Hire That Stayed</span><span>Hires</span><span>90 Days</span><span>Cost</span></div>
+          {sources.map(x => <div key={x.source} className="mx-r"><span>{x.source}</span><span>{x.hires}</span><span>{x.aged ? x.kept + ' of ' + x.aged : '—'}</span><b>—</b></div>)}{none(sources)}</div>
+        <div className="mx-t mx-3"><div className="mx-h"><span>Still Here After 90 Days</span><span>With</span><span>Without</span></div>
+          {signs.map(([t, is]) => <div key={t} className="mx-r"><span>{t}</span><b>{mxPct(aged.filter(is), stayed)}</b><span>{mxPct(aged.filter(p => !is(p)), stayed)}</span></div>)}</div>
+      </section>
+    </div>
+  </>;
+}
+
+/* ------- the order of the list ------- */
+const ATS_SORTS = [['wait', 'Oldest'], ['stars', 'Star Rating'], ['new', 'Newest'], ['name', 'Name']];
+/* the average of every rating their interviewers gave, 0 when there is none */
+function atsStars(a) { const r = (a.feedback || []).map(f => f.rating).filter(Boolean); return r.length ? r.reduce((t, n) => t + n, 0) / r.length : 0; }
+function atsSorted(list, by) {
+  const word = (k) => (a, b) => String(a[k] || '').localeCompare(String(b[k] || ''), 'en', { sensitivity: 'base' });
+  const first = { stars: (a, b) => atsStars(b) - atsStars(a), new: (a, b) => String(b.applied || '').localeCompare(String(a.applied || '')), name: word('name') }[by] || (() => 0);
+  return list.slice().sort((a, b) => first(a, b) || atsDays(b) - atsDays(a) || word('name')(a, b));
+}
+/* a panel under its pill: shut by a press anywhere else, or Escape */
+function useAtsPanel() {
+  const [open, setOpen] = useState(false), box = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e) => { if (e.key ? e.key === 'Escape' : !box.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', away); document.addEventListener('keydown', away);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', away); };
+  }, [open]);
+  return [open, setOpen, box];
+}
+/* is the next piece of work this person's to do */
+function atsMine(a, me) {
+  const at = atsAt(a), s = a.screening || {}, mine = String(me.workEmail || '').toLowerCase(), m = /^(ip|vi)_f$/.exec(at), same = (e) => String(e || '').toLowerCase() === mine;
+  if (at === 'signed' || at === 'sent' || atsIsRejected(a) || atsStartsAt(a) || (at === 'call' && s.emailedAt && !s.connectedAt && !s.reply)) return false;
+  if (at === 'approve') return offerApprover().emails.some(same);
+  if (m && atsInterviewers(a, m[1]).length) return atsInterviewers(a, m[1]).some(same) && !atsFeedbackFor(a, m[1]).some(f => f.byId === me.id);
+  return same(a.requestedByEmail);
+}
+const ATS_STAGE_NAMES = ['New Applicant', 'Screening', 'First Round', 'Second Round', 'Offer Sent', 'Offer Signed'];
+const atsFits = (a, f, me) => (!f.office || a.office === f.office) && (!f.role || a.role === f.role) && (f.stage === '' || (atsAt(a) !== 'signed' && !atsIsRejected(a) && atsColumn(atsAt(a)) === Number(f.stage))) && (!f.mine || atsMine(a, me));
+const ATS_NO_FILTER = { mine: false, office: '', role: '', stage: '' };
+function AtsFilter({ value, list, onChange }) {
+  const [open, setOpen, box] = useAtsPanel();
+  const n = Object.values(value).filter(Boolean).length, set = (k, v) => onChange({ ...value, [k]: v });
+  const pick = (k, label, options) => <label><span>{label}</span><select className="ats-fld" value={value[k]} onChange={e => set(k, e.target.value)}><option value="">All</option>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>;
+  const from = (k) => [...new Set([...list.map(a => a[k]), value[k]].filter(Boolean))].sort((x, y) => x.localeCompare(y)).map(x => [x, x]);
+  return (
+    <div className="ats-sort" ref={box}>
+      <button type="button" className={'ats-sortb' + (n ? ' set' : '')} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" /></svg>
+        <span><i className={n ? '' : 'on'}>Filter</i><i className={n ? 'on' : ''}>Filter · {n || 4}</i></span>
+      </button>
+      {open && <div className="card ats-sortm ats-filt" role="dialog" aria-label="Filter">
+        <button type="button" role="switch" aria-checked={value.mine} onClick={() => set('mine', !value.mine)}>Action Needed</button>
+        {pick('office', 'Office', from('office'))}
+        {pick('role', 'Job Title', from('role'))}
+        {pick('stage', 'Stage', ATS_STAGE_NAMES.map((t, i) => [String(i), t]))}
+      </div>}
+    </div>
+  );
+}
+function AtsSort({ value, onChange }) {
+  const [open, setOpen, box] = useAtsPanel();
+  return (
+    <div className="ats-sort" ref={box}>
+      <button type="button" className="ats-sortb" aria-haspopup="menu" aria-expanded={open} aria-label={'Sort: ' + ATS_SORTS.find(s => s[0] === value)[1]} onClick={() => setOpen(o => !o)}>
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5" /></svg>
+        <span>{ATS_SORTS.map(([id, label]) => <i key={id} className={id === value ? 'on' : ''}>{label}</i>)}</span>
+      </button>
+      {open && <div className="card ats-sortm" role="menu" aria-label="Sort">
+        {ATS_SORTS.map(([id, label]) => <button type="button" key={id} role="menuitemradio" aria-checked={id === value} onClick={() => { onChange(id); setOpen(false); }}>{label}</button>)}
+      </div>}
+    </div>
+  );
+}
+
 /* ------- the page ------- */
-function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onMessages }) {
+/* a virtual interview starts while the page is open: its Feedback comes up for whoever is interviewing, as the notes do on a screening call */
+function AtsStarts({ list, person, onStart }) {
+  const soonest = Math.min(...list.map(atsStartsAt).filter(Boolean)), theirs = person ? atsStartsAt(person) : 0, told = useRef(onStart);
+  told.current = onStart;
+  useEffect(() => {
+    if (!Number.isFinite(soonest)) return;
+    let t; const wait = () => { t = setTimeout(() => Date.now() < soonest ? wait() : told.current(theirs === soonest), Math.min(Math.max(soonest - Date.now(), 0) + 50, 36e5)); };
+    wait(); return () => clearTimeout(t);
+  }, [soonest, theirs]);
+  return null;
+}
+function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onOpenOutbox }) {
   const offices = useMemo(() => Array.from(new Set([...(window.HR.offices || []).map(o => o.name), me.loc, 'Remote'].filter(Boolean))), [me]);
   const [list, setList] = useState(null);
   const [sel, setSel] = useState(null);
-  const [pop, setPop] = useState(null);
+  const [pop, setPop] = useState(null), [, setStarted] = useState(0);
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState('');
   const listRef = useRef(null);
+  const [sort, setSort] = useState('wait');
+  const [only, setOnly] = useState(ATS_NO_FILTER);
+  useEffect(() => { if (listRef.current) listRef.current.scrollTop = 0; }, [sort, only]);
   const [hiredOpen, setHiredOpen] = useState(false);
+  const [tab, setTab] = useState('Applicants'), [mf, setMf] = useState(mxFilters);
+  const [rejectedOpen, setRejectedOpen] = useState(false);
   const page = useRef(null);
   const latest = useRef([]);
   latest.current = list || [];
 
+  /* read again when an applicant changes anywhere, but never over a save made since, or under an open pop-up */
+  const saves = useRef(0), alive = useRef(true), held = useRef(false), shut = useRef(true);
+  shut.current = !pop && !adding;
+  const read = () => {
+    if (!shut.current) { held.current = true; return; }
+    held.current = false;
+    const at = saves.current;
+    pdApi('/api/applicants').then(d => { if (alive.current && at === saves.current) setList(Array.isArray(d.applicants) ? d.applicants : []); }).catch(() => { if (alive.current) setList(l => l || []); });
+  };
   useEffect(() => {
-    let alive = true;
-    pdApi('/api/applicants').then(d => { if (alive) setList(Array.isArray(d.applicants) ? d.applicants : []); }).catch(() => { if (alive) setList([]); });
-    return () => { alive = false; };
+    let soon;
+    const later = () => { clearTimeout(soon); soon = setTimeout(read, 500 + Math.random() * 1000); };
+    read();
+    window.addEventListener('pd-applicants-changed', later);
+    return () => { alive.current = false; clearTimeout(soon); window.removeEventListener('pd-applicants-changed', later); };
   }, []);
+  useEffect(() => { if (shut.current && held.current) read(); }, [pop, adding]);
   useEffect(() => {
     if (openApplicantId && list) { setSel(openApplicantId); if (onOpenedApplicant) onOpenedApplicant(); }
   }, [openApplicantId, list]);
@@ -839,16 +982,17 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onM
     fit();
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
-  }, [list === null]);
+  }, [list === null, tab]);
+  useEffect(() => { const on = tab === 'Applicants' && listRef.current && listRef.current.querySelector('.ats-li.on'); if (on) on.scrollIntoView({ block: 'nearest' }); }, [tab]);
 
-  const post = (rec) => pdApi('/api/applicants', { method: 'POST', body: rec });
+  const post = (rec) => { saves.current++; return pdApi('/api/applicants', { method: 'POST', body: rec }).finally(() => { saves.current++; }); };
   const put = (next) => setList(cur => (cur || []).map(a => a.id === next.id ? next : a));
   /* save one record; the server's copy replaces the screen's when it answers */
   const commitOne = async (next) => {
     put(next);
     try {
       const d = await post(next); if (d.applicant) put({ ...d.applicant });
-      if (d.screeningResult && !d.screeningResult.sent && flash) flash('Screening email not sent: ' + (d.screeningResult.reason || 'unknown'));
+      if (d.interviewResult && !d.interviewResult.sent && !d.interviewResult.recorded && flash) flash('Interview email not sent: ' + (d.interviewResult.reason || 'unknown'));
       return d;
     }
     catch (e) { if (flash) flash('Couldn’t save to the server (' + ((e && e.message) || 'error') + ')'); return null; }
@@ -863,15 +1007,20 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onM
     if (to === 'sent' && next.offer && next.offer.status === 'signed') to = 'signed';
     if (to) move(next, to);
   };
-  const back = (r) => { const q = atsSeq(r), i = q.indexOf(atsAt(r)); if (i > 0) move(r, q[i - 1]); };
+  const back = (r) => {
+    const q = atsSeq(r), met = (k) => k === 'wi_h' ? !!(r.workingInterview || {}).date : !!((r.interviews || {})[atsKind(r)] || {}).sentAt;
+    let i = q.indexOf(atsAt(r)) - 1;
+    if (i > 0 && /_(f|h)$/.test(q[i]) && !met(q[i])) i--;   // a round that was never scheduled goes back to scheduling
+    if (i >= 0) move(r, q[i]);
+  };
   const advance = (r) => {
     const at = atsAt(r);
-    if (at === 'note') return forward(r);
     if (at === 'offer' || at === 'approve' || at === 'sent') return r.offer && r.offer.status === 'signed' ? forward(r) : setPop('letter');
-    if (atsDone(r, at)) return forward(r);
-    return setPop('sure');
+    const q = atsSeq(r), to = q.slice(q.indexOf(at)).find(k => atsColumn(k) > atsColumn(at));
+    if (to) move(r, to);
   };
 
+  const reject = (r) => { update(r.id, { rejected: true, rejectedAt: Date.now(), rejectedFrom: r.stage }); setSel(null); };
   /* switching the second round off while they are waiting on it moves them on to the offer */
   const setSecond = (r, on) => {
     const next = { ...r, second: on };
@@ -922,11 +1071,7 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onM
   const sendWIHours = async (id, extra) => {
     const r = find(id); if (!r) return;
     const next = { ...r, workingInterview: { ...(r.workingInterview || {}), ...extra, status: 'sent', sentAt: Date.now() } };
-    try {
-      await pdApi('/api/applicants', { method: 'POST', body: next });
-      put(next);
-      if (flash) flash(`${next.workingInterview.hours}h sent to Accounting for ${atsFirst(r.name)}`);
-    } catch (e) { if (flash) flash('Couldn’t send the hours (' + ((e && e.message) || 'error') + ')'); }
+    forward(next);
   };
   const postFeedback = (r, round, rating, comment) => {
     const now = Date.now();
@@ -934,7 +1079,8 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onM
     const arr = (r.feedback || []).slice();
     const i = arr.map(f => f.byId === me.id && (f.round || 'ip') === round).lastIndexOf(true);
     if (i >= 0 && now - (arr[i].postedAt || 0) < 24 * 60 * 60 * 1000) arr[i] = entry; else arr.push(entry);   // a day to correct it, then it stands
-    update(r.id, { feedback: arr });
+    const people = atsInterviewers(r, round).map(em => (atsByEmail(em) || {}).id), inAll = people.length > 0 && people.every(id => arr.some(f => f.byId === id && (f.round || 'ip') === round));
+    if (inAll && atsAt(r) === round + '_f') forward(r, { feedback: arr }); else update(r.id, { feedback: arr });
   };
   const addApplicant = async (drafts) => {
     const today = new Date().toISOString().slice(0, 10);
@@ -950,7 +1096,7 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onM
       }
       built.push({
         id, first: f.first, last: f.last, name, address: f.address || '',
-        role: f.role, dept: f.dept, office: f.office, source: f.source, email: f.email, phone: f.phone,
+        role: f.role, dept: f.dept, office: f.office, source: f.source, ...(f.source === 'Referral' && f.referredBy ? { referredBy: f.referredBy, referredByName: (atsStaff().find(s => s.id === f.referredBy) || {}).name } : {}), email: f.email, phone: f.phone,
         years: f.years ? parseInt(f.years, 10) || undefined : undefined, provider: !!f.provider,
         resume: (f.resumeText || '').replace(/\s+/g, ' ').trim().slice(0, 240), resumeText: f.resumeText || '', resumes,
         stage: 'applied', at: 'review', atSince: Date.now(), rating: 0, applied: today, feedback: [], notes: [],
@@ -965,70 +1111,79 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onM
 
   if (list === null) return <div className="fade-in" style={{ display: 'grid', placeItems: 'center', minHeight: '40vh', color: 'var(--ink-3)' }}><span className="spin" style={{ width: 22, height: 22, border: '2px solid var(--line)', borderTopColor: 'var(--accent)', borderRadius: '50%', display: 'block' }} /></div>;
 
-  const scoped = access.caps.viewAll ? list : list.filter(a => normLoc(a.office) === me.loc || (a.requestedByEmail || '').toLowerCase() === (me.workEmail || '').toLowerCase());
+  const mineToo = (a) => [a.requestedByEmail, ...['ip', 'vi'].flatMap(k => atsInterviewers(a, k)), ...((a.workingInterview || {}).interviewers || [])].some(e => String(e || '').toLowerCase() === (me.workEmail || '').toLowerCase());
+  const scoped = access.caps.viewAll ? list : list.filter(a => normLoc(a.office) === me.loc || mineToo(a));
   const term = search.trim().toLowerCase();
-  // the rejected are found by searching; the list itself holds the people still in play
-  const found = scoped.filter(a => term ? [a.name, a.role, a.office].join(' ').toLowerCase().includes(term) : !atsIsRejected(a));
+  const found = scoped.filter(a => atsFits(a, only, me) && (term ? [a.name, a.role, a.office].join(' ').toLowerCase().includes(term) : true));
   const isHired = (a) => !atsIsRejected(a) && atsAt(a) === 'signed';
-  const shown = found.filter(a => !isHired(a)).sort((a, b) => atsDays(b) - atsDays(a) || String(a.name).localeCompare(String(b.name)));
+  const shown = atsSorted(found.filter(a => !isHired(a) && !atsIsRejected(a)), sort);
   const hired = found.filter(isHired).sort((a, b) => ((b.offer || {}).signedAt || 0) - ((a.offer || {}).signedAt || 0));
   const hiredShown = hiredOpen || !!term;
-  const person = scoped.find(a => a.id === sel) || shown[0] || hired[0] || null;
+  const rejected = found.filter(atsIsRejected).sort((a, b) => (b.rejectedAt || 0) - (a.rejectedAt || 0));
+  const rejectedShown = rejectedOpen || !!term;
+  const person = scoped.find(a => a.id === sel) || shown[0] || hired[0] || rejected[0] || null;
   const round = pop && /^(sched|fb)_/.test(pop) ? pop.split('_')[1] : '';
   const close = () => setPop(null);
   const openPop = (k) => {
     setPop(k);
   };
   const canPay = access.caps.payroll;
+  const unread = (a) => [...Object.values(a.interviews || {}), a.workingInterview].some(v => v && v.reply && !v.reply.readAt);
   const listRow = (a) => {
-            const col = atsColumn(atsAt(a)), w = atsWaiting(a), d = atsDays(a), done = isHired(a);
+            const col = atsColumn(atsAt(a)), w = atsWaiting(a), d = atsDays(a), done = isHired(a) || atsIsRejected(a);
             return (
               <button type="button" key={a.id} className={'ats-gr ats-li' + (person && a.id === person.id ? ' on' : '')} onClick={() => setSel(a.id)}>
                 <span className="ats-who"><b>{a.name}</b><i>{[a.role, a.office].filter(Boolean).join(' · ')}</i></span>
                 {[0, 1, 2, 3, 4, 5].map(k => <span key={k} className={'ats-st' + (k === 0 ? ' first' : '') + (k === 5 ? ' last' : '') + (k < col ? ' past' : k === col ? ' cur' : '') + (k === 3 && !atsSecond(a) ? ' skip' : '')}><span className="ats-dot" /></span>)}
                 <span className="ats-wait"><b>{w[0]}</b><i>{w[1]}</i></span>
-                <span className={'ats-days' + (!done && d >= 4 ? ' long' : '')}>{done ? '' : d ? d + (d === 1 ? ' day' : ' days') : 'Today'}</span>
+                <span className={'ats-days' + (!done && d >= 4 && sort !== 'stars' ? ' long' : '')}>{done ? '' : sort === 'stars' ? (atsStars(a) ? <span className="ats-lv" aria-label={atsStars(a).toFixed(1) + ' of 5 stars'}>{atsStars(a).toFixed(1)}<Icon name="star" /></span> : '—') : !d ? 'Today' : done ? '' : d ? d + (d === 1 ? ' day' : ' days') : 'Today'}</span>
               </button>
             );
   };
 
   return (
-    <div className="fade-in ats-pg" ref={page}>
+    <div className={'fade-in ats-pg' + (tab === 'Metrics' ? ' mx' : '')} ref={page}>
       <div className="ats-hd">
-        <h1>Applicants</h1>
+        <h1 className="ats-tabs">{['Applicants', 'Metrics'].map(t => <button key={t} type="button" data-t={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{t}</button>)}</h1>
+        {tab === 'Metrics' ? <MetricsFilters f={mf} setF={setMf} list={list} /> : <>
+        <AtsFilter value={only} list={scoped} onChange={f => { setOnly(f); if (person && !atsFits(person, f, me)) setSel(null); else if (person) setSel(person.id); }} />
+        <AtsSort value={sort} onChange={v => { if (person) setSel(person.id); setSort(v); }} />
         <input className="ats-fld" placeholder="Search" aria-label="Search" value={search} onChange={e => setSearch(e.target.value)} />
-        <button type="button" className="btn btn-primary ats-sm" onClick={() => setAdding(true)}>Add</button>
+        <button type="button" className="btn btn-primary ats-sm" onClick={() => setAdding(true)}>Add</button></>}
       </div>
+      {tab === 'Metrics' ? <Metrics f={mf} list={scoped} onOpen={(id) => { setSearch(''); setSel(id); setTab('Applicants'); }} /> : <>
       <div className="card ats-box ats-list">
         <div className="ats-grid" ref={listRef}>
-          <div className="ats-gr ats-cols"><span>Person</span><span>New</span><span>Screening</span><span>First</span><span>Second</span><span>Approval</span><span>Sent</span><span>Waiting</span><span>Days</span></div>
+          <div className="ats-gr ats-cols"><span>Person</span><span>New</span><span>Screening</span><span>First</span><span>Second</span><span>Sent</span><span>Signed</span><span>Waiting</span><span>{sort === 'stars' ? 'Stars' : 'Days'}</span></div>
           {shown.map(listRow)}
+          {!shown.length && <div className="ats-none">No applicants</div>}
           <button type="button" className="ats-gr ats-hired" aria-expanded={hiredShown} onClick={() => setHiredOpen(o => !o)}>
             <span><Icon name="chevron" style={{ width: 14, height: 14, transform: hiredShown ? 'rotate(90deg)' : 'none' }} />Hired · {hired.length}</span>
           </button>
           {hiredShown && hired.map(listRow)}
+          <button type="button" className="ats-gr ats-hired" aria-expanded={rejectedShown} onClick={() => setRejectedOpen(o => !o)}>
+            <span><Icon name="chevron" style={{ width: 14, height: 14, transform: rejectedShown ? 'rotate(90deg)' : 'none' }} />Rejected · {rejected.length}</span>
+          </button>
+          {rejectedShown && rejected.map(listRow)}
         </div>
       </div>
-      {person ? <AtsPerson a={person} onPop={openPop} onBack={() => atsAt(person) === 'signed' ? testAction({ action: 'testBack', id: person.id }) : back(person)} onAdvance={() => advance(person)} onReject={() => setPop('surerj')}
-        admin={!!(access.flags && access.flags.isAdmin)} onTest={(on) => testAction({ action: 'setTest', id: person.id, on })} onReset={() => setPop('surereset')} onMessages={() => onMessages(person)}
-        onSecond={() => { if (atsSecond(person) && (person.workingInterview || {}).status === 'scheduled') setPop('suresec'); else setSecond(person, !atsSecond(person)); }}
-        onReopen={() => { commitOne({ ...person, offer: offerAsDraft(person.offer), rejected: false, rejectedAt: null, rejectedFrom: null, stage: 'applied', at: 'review', _offerAction: 'reopen' }); }} />
-        : <div className="card ats-box ats-one" />}
+      {person ? <AtsPerson a={person} approver={isOfferApprover(me)} needed={only.mine && atsMine(person, me)} onPop={openPop} onBack={() => atsAt(person) === 'signed' ? testAction({ action: 'testBack', id: person.id }) : back(person)} onAdvance={() => advance(person)} onReject={() => reject(person)}
+        admin={!!(access.flags && access.flags.isAdmin)} onTest={(on) => testAction({ action: 'setTest', id: person.id, on })} onReset={() => setPop('surereset')} onOutbox={() => { if (unread(person)) post({ action: 'replyRead', id: person.id }).catch(() => {}); onOpenOutbox(person); }}
+        onSecond={() => setSecond(person, !atsSecond(person))}
+        onReopen={() => { const { screening, interviews, workingInterview, ...r } = person; commitOne({ ...r, feedback: [], before: { ...(r.before || {}), ...(screening ? { screening } : {}), ...(interviews ? { interviews } : {}), ...(workingInterview ? { workingInterview } : {}), ...((r.feedback || []).length ? { feedback: r.feedback } : {}) }, offer: offerAsDraft(person.offer), rejected: false, rejectedAt: null, rejectedFrom: null, stage: 'applied', at: 'review', _offerAction: 'reopen' }); }} />
+        : <div className="card ats-box ats-one" />}</>}
 
       {adding && <AddApplicant offices={offices} onSave={addApplicant} onClose={() => setAdding(false)} flash={flash} />}
-      {person && pop === 'sure' && <AtsSure title="Are you sure?" yes="Advance" onClose={close} onYes={() => { close(); forward(person); }} />}
-      {person && pop === 'surerj' && <AtsSure title="Are you sure?" yes="Reject" onClose={close} onYes={() => { close(); update(person.id, { rejected: true, rejectedAt: Date.now(), rejectedFrom: person.stage }); setSel(null); }} />}
-      {person && pop === 'suresec' && <AtsSure title="Are you sure?" yes="Turn Off" onClose={close} onYes={() => { close(); setSecond(person, false); }} />}
       {person && pop === 'surereset' && <AtsSure title="Are you sure?" yes="Reset" onClose={close} onYes={() => { close(); testAction({ action: 'resetTest', id: person.id }); }} />}
       {person && pop === 'edit' && <AtsDetails a={person} offices={offices} onClose={close} onSave={(f) => { close(); update(person.id, f); }} />}
-      {person && pop === 'resume' && <AtsResume a={person} onClose={close} />}
-      {person && pop === 'email' && <AtsMail a={person} post={post} onClose={close} onSent={(next) => { close(); if (next) put(next); }} />}
-      {person && pop === 'call' && <AtsCall a={person} me={me} onClose={close} onConnected={(screening, connected) => {
-        const r = find(person.id); if (!r) return;
-        if (connected) move({ ...r, screening }, 'note'); else put({ ...r, screening });
-      }} />}
-      {person && pop === 'note' && <AtsNote a={person} onClose={close}
-        onSave={(note) => { close(); update(person.id, { screening: { ...(person.screening || {}), note, notedBy: who(), notedAt: Date.now() } }); }} />}
+      {person && pop === 'resume' && <AtsResume a={person} onClose={close} onAdvance={() => { close(); forward(person); }} onReject={() => { close(); reject(person); }} />}
+      <AtsStarts list={scoped} person={person} onStart={(theirs) => { setStarted(n => n + 1); const r = theirs && find(person.id); if (r && !pop && !adding && atsAt(r) === 'vi_f' && atsMine(r, me)) setPop('fb_vi'); }} />
+      {person && pop === 'reach' && <AtsReach key={person.id} a={person} me={me} post={post} onClose={close}
+        onSent={(next) => { close(); if (next) put(next); }}
+        onConnected={(screening) => { const r = find(person.id); if (r) commitOne({ ...r, screening: { ...(r.screening || {}), ...screening } }); setPop('back'); }} />}
+      {person && pop === 'back' && <AtsBack key={person.id} a={person} onClose={close}
+        onNote={(note) => { const r = find(person.id); if (r) commitOne({ ...r, screening: { ...(r.screening || {}), note, notedBy: who(), notedAt: Date.now() } }); }}
+        onAdvance={(note, changed) => { close(); const r = find(person.id); if (r) forward(r, changed ? { screening: { ...(r.screening || {}), note, notedBy: who(), notedAt: Date.now() } } : {}); }} />}
       {person && /^sched_/.test(pop || '') && <AtsSchedule a={person} round={round} onClose={close} onSend={({ kind, day, time, interviewers }) => {
         close();
         if (kind === 'wi') return forward(person, { workingInterview: { ...(person.workingInterview || {}), status: 'scheduled', date: day, time, interviewers, sentAt: Date.now() } });
@@ -1036,7 +1191,7 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onM
       }} />}
       {person && pop === 'hours' && <AtsHours a={person} canPay={canPay} onClose={close} onSave={(extra) => { close(); sendWIHours(person.id, extra); }} />}
       {person && /^fb_/.test(pop || '') && <AtsFeedback a={person} round={round} me={me} onClose={close} onPost={(rating, comment) => { close(); postFeedback(person, round, rating, comment); }} />}
-      {person && pop === 'letter' && <OfferLetter a={person} canPay={canPay} isApprover={isOfferApprover(me)} onClose={close}
+      {person && pop === 'letter' && <OfferLetter a={person} me={me} canPay={canPay} isApprover={isOfferApprover(me)} onClose={close}
         onSave={(offer) => update(person.id, { offer })}
         onSubmit={(offer) => submitOffer(person, offer)}
         onApprove={(offer, resend) => approveOffer(person, offer, resend)}
@@ -1048,4 +1203,3 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onM
   );
 }
 
-Object.assign(window, { Applicants, ATS_STAGES, atsRoleKey });

@@ -1,5 +1,5 @@
-/* api/_shared/gchat.js — the People Portal Google Chat app: post a card to a space, and
-   delete a card it posted. Only api/_shared/outbound.js calls this.
+/* api/_shared/gchat.js — the People Portal Google Chat app: post a card to a space or a message
+   to one person, and delete a card it posted. Only api/_shared/outbound.js calls this.
 
    The app signs in as the service account the portal already uses for email
    (GOOGLE_SERVICE_ACCOUNT_KEY), with the Chat app scope. The Chat app has to be set up in
@@ -26,6 +26,16 @@ function auth() {
   const key = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_KEY);
   cachedAuth = new google.auth.JWT({ email: key.client_email, key: key.private_key, scopes: [SCOPE] });
   return cachedAuth;
+}
+/* The private chat between one person and the Chat app, started if there isn't one → its space.
+   Only that person can start it, so the app asks as them (chat.spaces.create); that permission
+   is used for nothing else, and the message itself is posted as the app. Throws. */
+async function directSpace(email) {
+  const { google } = require('googleapis');
+  const key = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_KEY);
+  const them = new google.auth.JWT({ email: key.client_email, key: key.private_key, scopes: ['https://www.googleapis.com/auth/chat.spaces.create'], subject: email });
+  const r = await them.request({ url: API + 'spaces:setup', method: 'POST', data: { space: { spaceType: 'DIRECT_MESSAGE', singleUserBotDm: true } } });
+  return r.data.name;
 }
 const why = (e) => {
   const s = e && e.response && e.response.status;
@@ -72,4 +82,4 @@ async function listSpaces() {
   return out.sort((a, b) => a.displayName.localeCompare(b.displayName, 'en', { sensitivity: 'base' }));
 }
 
-module.exports = { appConfigured, spaceName, createMessage, deleteMessage, listSpaces };
+module.exports = { directSpace, appConfigured, spaceName, createMessage, deleteMessage, listSpaces };

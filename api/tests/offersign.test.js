@@ -21,7 +21,8 @@ const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 
 test('the candidate opens the offer with their link and sees the pay', async () => {
   const r = await page(rec()).open();
-  assert.equal(r.status, 200); assert.equal(r.body.offer.pay, '$41.50');
+  assert.equal(r.status, 200); assert.equal(r.body.offer.pay, '$41.50 per hour'); assert.equal(r.body.offer.first, 'Cal');
+  assert.match(r.body.offer.letterDate, /^[A-Z][a-z]+ \d+, \d{4}$/);
 });
 test('an expired link is refused', async () => {
   const p = page(rec({ signTokenExpires: Date.now() - 1000 }));

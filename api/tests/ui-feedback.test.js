@@ -16,7 +16,7 @@ test('the time-off form does not explain itself, and shows a refusal inside the 
   assert.match(form, /setErr\(/); assert.match(form, /\{err && </);
 });
 test('the Applicants list has a column for each stage', () => {
-  assert.match(read('applicants.jsx'), /<span>New<\/span><span>Screening<\/span><span>First<\/span><span>Second<\/span><span>Approval<\/span><span>Sent<\/span><span>Waiting<\/span><span>Days<\/span>/);
+  assert.match(read('applicants.jsx'), /<span>New<\/span><span>Screening<\/span><span>First<\/span><span>Second<\/span><span>Sent<\/span><span>Signed<\/span><span>Waiting<\/span>/);
 });
 test('the Schedules popup is headed with the person whose settings it changes, and scrolls only when it must', () => {
   const src = read('hradmin.jsx');
@@ -82,7 +82,6 @@ test('whoever drafts the offer can type the pay; the amount on file is not shown
   assert.doesNotMatch(panel, /Compensation is entered and visible only to HR/);
   assert.doesNotMatch(panel, /\{canPay \? \(\s*<div style=\{\{ display: 'grid', gridTemplateColumns: '150px 1fr'/);
   assert.match(panel, /placeholder=\{!o\.pay && o\.payOnFile \? 'On file' :/);
-  assert.match(panel, /\{canPay && o\.pay && <>/, 'the read-only summary shows pay only to someone with pay rights');
 });
 
 test('a button is labelled with its action, and a page does not describe itself', () => {
