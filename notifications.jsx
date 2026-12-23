@@ -1,8 +1,9 @@
-/* notifications.jsx — the bell panel, in four tabs:
+/* notifications.jsx — the bell panel, in four tabs, To-Do first:
      Inbox    messages, mentions and reactions
-     Sent     requests this person sent that nobody has answered yet, one row per batch, with who has to answer
-     To Do    approvals waiting on this person, and notices that need them to act
-     History  finished: their requests that were approved, denied or cancelled, and notices they dismissed (to restore)
+     Sent     requests this person sent that nobody has answered yet, one row per batch, and the messages they wrote
+     To-Do    approvals waiting on this person, and notices that need them to act
+     History  finished: their requests that were approved, denied or cancelled, and notices they dismissed (to restore);
+              Delete takes one off for good
    The alert sound lives behind the settings button. Colors and fonts follow the theme. */
 
 /* Empty-state: no "0 notifications" noise — just a soft, satisfied kaomoji that
@@ -128,7 +129,7 @@ function MessageComposer({ me, access, onSend, onCancel }) {
   );
 }
 
-const NOTIF_TABS = ['Inbox', 'Sent', 'To Do', 'History'];
+const NOTIF_TABS = ['To-Do', 'Inbox', 'Sent', 'History'];
 const SENT_GROUP = { swapOffer: 'Coverage Requests', swapAccept: 'Shifts You Asked For', timeoff: 'Time Off', schedEdit: 'Schedule Changes', uniform: 'Uniform Orders', offboarding: 'Offboarding Notices', offer: 'Job Offers' };
 
 /* "Dec 15" today's year, "Dec 15, 2025" otherwise; "" when there's no time */
@@ -173,7 +174,7 @@ function sentStatus(r) {
   return approvalStep(r) < 0 ? '' : 'Waiting for approval';
 }
 
-function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, onMarkRead, onDelete, onRestore, onOpenDeepLink, openTo }) {
+function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, onMarkRead, onDelete, onRemove, onRestore, onOpenDeepLink, openTo }) {
   /* openTo: { tab, shiftIds } opens on that tab and brings that request into view */
   const [tab, setTab] = useState((openTo && !openTo.delay && openTo.tab) || 'Inbox');
   useEffect(() => {   // opened from a link: land on Inbox as usual, then move to the tab asked for
@@ -206,6 +207,15 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
     .then(res => { reloadApprovals(); const bad = res.filter(x => x.status === 'rejected'); flash && flash(bad.length ? 'Couldn’t cancel (' + ((bad[0].reason && bad[0].reason.message) || 'error') + ')' : 'Request cancelled.');
       // opened from a link on the schedule to deal with this one request: once it's cancelled, close
       if (!bad.length && openTo && openTo.shiftIds && onClose) onClose(); });
+  // the messages this person wrote, reloaded after each one
+  const [wrote, setWrote] = useState([]);
+  const reloadWrote = () => fetchSentMessages().then(setWrote).catch(e => flash && flash('Couldn’t load your sent messages (' + ((e && e.message) || 'error') + ')'));
+  useEffect(() => { reloadWrote(); }, []);
+  // takes a finished request off History (a batch of offered shifts is one row)
+  const clearRow = (row) => Promise.allSettled(row.records.map(r => clearApproval(r.id))).then(res => {
+    const bad = res.find(x => x.status === 'rejected');
+    reloadApprovals(); if (bad && flash) flash('Not deleted (' + ((bad.reason && bad.reason.message) || 'error') + ')');
+  });
   const pendingIds = new Set(appr.toApprove.map(r => r.id));
   // approvals waiting here show as their rows, so their notices stay out of To Do
   const aboutApproval = (n) => !!(n.deepLink && n.deepLink.approvalId);
@@ -222,7 +232,7 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
   const counts = {
     'Inbox': inbox.filter(n => !n.read && catOf(n) !== 'social').length,
     'Sent': sent.filter(row => stillActive(row.records[0])).length,
-    'To Do': appr.toApprove.length + offerNotices.length + otherToDo.length,
+    'To-Do': appr.toApprove.length + offerNotices.length + otherToDo.length,
     'History': 0,
   };
 
@@ -260,7 +270,10 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
         {n.urgent && <span className="badge badge-todo" style={{ flex: 'none' }}>Urgent</span>}
         {action}
         {history
-          ? <button onClick={() => onRestore && onRestore(n.id)} className="btn btn-ghost" style={pill()}><Icon name="refresh" style={{ width: 13, height: 13 }} /> Restore</button>
+          ? <div style={{ flex: 'none', display: 'flex', gap: 6 }}>
+            <button onClick={() => onRestore && onRestore(n.id)} className="btn btn-ghost" style={pill()}>Restore</button>
+            <button onClick={() => onRemove && onRemove(n.id)} className="btn btn-ghost" style={pill()}>Delete</button>
+          </div>
           : dismissBtn(n)}
       </div>
     );
@@ -304,15 +317,23 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
         {dot(false)}
         {lines(main, [sub, sentStatus(first), note ? `“${note}”` : ''])}
         {pending && typeof cancelApproval === 'function' && <button onClick={() => cancelSent(row)} className="btn btn-ghost" style={pill()}>Cancel</button>}
+        {!stillActive(first) && <button onClick={() => clearRow(row)} className="btn btn-ghost" style={pill()}>Delete</button>}
       </div>
     );
   };
+  const wroteRow = (n, i) => (
+    <div key={n.id} style={rowStyle(i, false, false)}>
+      {dot(false)}
+      {lines(n.title || '(no subject)', [n.body, [n.toName, noticeDay(n.createdAt)].filter(Boolean).join(' · ')])}
+      {n.urgent && <span className="badge badge-todo" style={{ flex: 'none' }}>Urgent</span>}
+    </div>
+  );
   const empty = (text) => <div style={{ display: 'grid', placeItems: 'center', minHeight: 260, fontSize: 15, fontWeight: 700, color: 'var(--ink-2)' }}>{text}</div>;
 
   // Sent: requests still waiting on someone, one group per kind; finished ones go to History
   const groupByKind = (rows) => { const out = []; rows.forEach(row => { let g = out.find(x => x.kind === row.kind); if (!g) { g = { kind: row.kind, rows: [] }; out.push(g); } g.rows.push(row); }); return out; };
   const sentGroups = groupByKind(sent.filter(row => stillActive(row.records[0])));
-  const finishedGroups = groupByKind(sent.filter(row => !stillActive(row.records[0])));
+  const finishedGroups = groupByKind(sent.filter(row => !stillActive(row.records[0]) && !row.records.every(r => r.clearedAt)));
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 85, background: 'oklch(0.3 0.03 250 / 0.4)', display: 'flex', justifyContent: 'flex-end' }}>
@@ -351,18 +372,23 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
             {inbox.length > 0 && <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '2px 4px 10px' }}>
               <button className="btn btn-primary" style={pill(true)} onClick={() => setComposing(c => !c)}><Icon name="plus" /> New Message</button>
             </div>}
-            {composing && <MessageComposer me={me} access={access} onCancel={() => setComposing(false)} onSend={(body) => { setComposing(false); Promise.resolve(onSend && onSend(body)).then(() => flash && flash('Message sent.')).catch(err => flash && flash((err && err.message) || 'Send failed.')); }} />}
+            {composing && <MessageComposer me={me} access={access} onCancel={() => setComposing(false)} onSend={(body) => { setComposing(false); Promise.resolve(onSend && onSend(body)).then(() => { reloadWrote(); flash && flash('Message sent.'); }).catch(err => flash && flash((err && err.message) || 'Send failed.')); }} />}
             {inbox.length ? list(inbox.map((n, i) => noticeRow(n, i))) : (!composing && <div style={{ display: 'flex', minHeight: 320 }}><ZenEmpty isMgr={access.caps.viewAll || access.caps.viewTeam} onCompose={() => setComposing(true)} /></div>)}
           </>}
 
-          {tab === 'Sent' && (sentGroups.length ? sentGroups.map(g => (
+          {tab === 'Sent' && (sentGroups.length || wrote.length ? <>{sentGroups.map(g => (
             <div key={g.kind} style={{ marginBottom: 18 }}>
               {groupHead(SENT_GROUP[g.kind] || (APPROVAL_KIND_LABEL[g.kind] || 'Requests'), g.rows.length)}
               {list(g.rows.map(sentRow))}
             </div>
-          )) : empty('Nothing Sent'))}
+          ))}
+            {wrote.length > 0 && <div style={{ marginBottom: 18 }}>
+              {groupHead('Messages', wrote.length)}
+              {list(wrote.map(wroteRow))}
+            </div>}
+          </> : empty('Nothing Sent'))}
 
-          {tab === 'To Do' && (counts['To Do'] ? <>
+          {tab === 'To-Do' && (counts['To-Do'] ? <>
             {appr.toApprove.length > 0 && <div style={{ marginBottom: 18 }}>
               {groupHead('Requests to Approve', appr.toApprove.length)}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{appr.toApprove.map(r => <ApprovalRow key={r.id} record={r} onDecide={decide} />)}</div>

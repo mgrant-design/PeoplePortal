@@ -223,3 +223,14 @@ test('a cancelled offboarding notice does not block starting a new one', async (
   const again = await as(st, mia.workEmail).call({ method: 'POST', body: { action: 'submit', kind: 'offboarding', payload: OB } });
   assert.equal(again.status, 200);
 });
+test('a finished request is deleted from History by the person who sent it, and stays saved', async () => {
+  const st = store();
+  const { id } = (await as(st, eli.workEmail).call({ method: 'POST', body: { action: 'submit', kind: 'timeoff', payload: TO } })).body.record;
+  const clear = (who) => as(st, who).call({ method: 'POST', body: { action: 'clear', id } });
+  assert.equal((await clear(eli.workEmail)).status, 409, 'still waiting');
+  await as(st, eli.workEmail).call({ method: 'POST', body: { action: 'cancel', id } });
+  assert.equal((await clear(mia.workEmail)).status, 403);
+  assert.equal((await clear(eli.workEmail)).status, 200);
+  assert.ok(st.docs[id].clearedAt); assert.equal(st.docs[id].status, 'cancelled'); assert.deepEqual(st.docs[id].payload.start, TO.start);
+  assert.ok((await as(st, eli.workEmail).call({ method: 'GET' })).body.mine[0].clearedAt);
+});

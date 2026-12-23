@@ -1,12 +1,14 @@
 /* api/notify/index.js — direct notices from one person to another, pushed live.
    GET  → the caller's own notices, newest first, with what they have to do about applicants
           (_shared/todo.js). ?after=<ms> asks for records no older than that.
-   POST { action: 'read' | 'delete' | 'restore', id } → change one of the caller's notices.
+   GET ?sent=1 → the messages the caller wrote, newest first, with who each went to.
+   POST { action: 'read' | 'delete' | 'restore' | 'remove', id } → change one of the caller's notices;
+        delete moves it to History, remove takes it off History. Both stay saved.
    POST { toEmail, title, body, urgent, category, deepLink } → send. Anyone with company-wide
    view can send to anyone; everyone else sends within their own office. */
 
 const { handler, resolveCaller, HttpError } = require('../_shared/caller');
-const { cosmos, listAll, strip } = require('../_shared/cosmos');
+const { cosmos, listAll, queryAll, strip } = require('../_shared/cosmos');
 const { writeNotice, NOTICES } = require('../_shared/notices');
 const todo = require('../_shared/todo');
 
@@ -31,20 +33,27 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const c = await resolveCaller(req);
   const email = c.identity.email;
 
+  if (req.method === 'GET' && req.query && req.query.sent) {
+    /* what the portal sends on someone's behalf links to its page; a message they wrote does not */
+    const sent = (await queryAll(NOTICES, [['fromEmail', '=', email], ['category', '=', 'message']])).filter(n => n.kind === 'notice' && !n.deepLink)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+      .map(({ id, toName, title, body: text, urgent, createdAt }) => ({ id, toName, title, body: text, urgent, createdAt }));
+    return { status: 200, body: { sent } };
+  }
   if (req.method === 'GET') {
     let items = [];
     try { items = todo.forPerson(await todo.applicants({ after: Number(req.query && req.query.after) || 0, log: context.log.warn }), c.me, c); }
     catch (e) { context.log.warn('to do not read', e); }
-    const notices = todo.withItems((await listAll(NOTICES, { partitionKey: email })).map(strip), items)
+    const notices = todo.withItems((await listAll(NOTICES, { partitionKey: email })).map(strip), items).filter(n => !n.removedAt)
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     return { status: 200, body: { notices } };
   }
 
   const input = body || {};
-  if (['read', 'delete', 'restore'].includes(input.action) && todo.isItem(input.id)) {
+  if (['read', 'delete', 'restore', 'remove'].includes(input.action) && todo.isItem(input.id)) {
     const id = todo.flagId(input.id), r = await cosmos({ verb: 'GET', resId: `${NOTICES}/docs/${id}`, path: `/${NOTICES}/docs/${id}`, partitionKey: email });
     const had = r.status === 200 && r.body && r.body.kind === todo.FLAG ? strip(r.body) : { id, kind: todo.FLAG, about: String(input.id).slice(0, 200), toEmail: email };
-    await saveNotice({ ...had, read: true, dismissed: input.action === 'delete' ? true : input.action === 'restore' ? false : !!had.dismissed, ...(input.action === 'delete' ? { dismissedAt: new Date().toISOString() } : {}) }, email);
+    await saveNotice({ ...had, read: true, ...(input.action === 'remove' ? { removedAt: new Date().toISOString() } : {}), dismissed: input.action === 'delete' ? true : input.action === 'restore' ? false : !!had.dismissed, ...(input.action === 'delete' ? { dismissedAt: new Date().toISOString() } : {}) }, email);
     return { status: 200, body: { ok: true } };
   }
   if (input.action === 'read') {
@@ -56,6 +65,12 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     // soft delete: hidden from the inbox, kept in the database
     const next = { ...(await myNotice(email, input.id)), dismissed: true, dismissedAt: new Date().toISOString() };
     await saveNotice(next, email);
+    return { status: 200, body: { ok: true } };
+  }
+  if (input.action === 'remove') {
+    const had = await myNotice(email, input.id);
+    if (!had.dismissed) throw new HttpError(409, 'Only something in History can be deleted');
+    await saveNotice({ ...had, removedAt: new Date().toISOString() }, email);
     return { status: 200, body: { ok: true } };
   }
   if (input.action === 'restore') {

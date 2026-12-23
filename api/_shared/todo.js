@@ -92,7 +92,7 @@ const replaced = (n) => n.category === 'action' && !n.since && !!(n.deepLink && 
 function withItems(stored, items) {
   const flags = {};
   stored.filter(d => d.kind === FLAG).forEach(d => { flags[d.about] = d; });
-  return [...stored.filter(d => d.kind !== FLAG && !replaced(d)), ...items.map(n => { const f = flags[n.id]; return f ? { ...n, read: !!f.read, ...(f.dismissed ? { dismissed: true, dismissedAt: f.dismissedAt } : {}) } : n; })];
+  return [...stored.filter(d => d.kind !== FLAG && !replaced(d)), ...items.map(n => { const f = flags[n.id]; return f ? { ...n, read: !!f.read, ...(f.dismissed ? { dismissed: true, dismissedAt: f.dismissedAt } : {}), ...(f.removedAt ? { removedAt: f.removedAt } : {}) } : n; })];
 }
 
 /* Second Round Hours go to Accounting. The people building the portal hold every role, so they

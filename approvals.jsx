@@ -3,6 +3,7 @@
 
 function fetchApprovals() { return pdApi('/api/approvals'); }
 function submitApproval(kind, payload) { return pdApi('/api/approvals', { method: 'POST', body: { action: 'submit', kind, payload } }); }
+function clearApproval(id) { return pdApi('/api/approvals', { method: 'POST', body: { action: 'clear', id } }); }
 function cancelApproval(id) { return pdApi('/api/approvals', { method: 'POST', body: { action: 'cancel', id } }); }
 function decideApproval(id, decision, note, option) { return pdApi('/api/approvals', { method: 'POST', body: { action: 'decide', id, decision, note, option } }); }
 
@@ -72,4 +73,4 @@ function MyRequestRow({ record }) {
   );
 }
 
-Object.assign(window, { fetchApprovals, submitApproval, decideApproval, cancelApproval, ApprovalRow, MyRequestRow });
+Object.assign(window, { fetchApprovals, submitApproval, decideApproval, cancelApproval, clearApproval, ApprovalRow, MyRequestRow });

@@ -190,6 +190,7 @@ test('the bell shows what is waiting, remembers what was read or dismissed, and 
   await s.post({ action: 'read', id: list[0].id }); list = await bell(); assert.equal(list.length, 1); assert.equal(list[0].read, true);
   await s.post({ action: 'delete', id: list[0].id }); assert.equal((await bell())[0].dismissed, true);
   await s.post({ action: 'restore', id: list[0].id }); assert.ok(!(await bell())[0].dismissed);
+  { const gone = list[0].id; await s.post({ action: 'delete', id: gone }); await s.post({ action: 'remove', id: gone }); assert.ok(!(await bell()).some(n => n.id === gone), 'deleted from History'); }
 });
 test('offer news goes to the manager and to whoever sent it, never to whoever did it', async () => {
   const told = (r) => (r.context.bindings.signalRMessages || []).filter(m => m.target === 'notify').map(m => [m.userId, m.arguments[0].title, m.arguments[0].category]);

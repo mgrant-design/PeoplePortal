@@ -44,9 +44,11 @@ async function saveAccessOverride(body) { return pdApi('/api/accesscontrol', { m
 
 /* direct notices, person to person */
 async function fetchNotices(after) { return (await pdApi('/api/notify', after ? { query: { after } } : undefined)).notices || []; }
+async function fetchSentMessages() { return (await pdApi('/api/notify', { query: { sent: 1 } })).sent || []; }
 async function sendNotice(body) { return pdApi('/api/notify', { method: 'POST', body }); }
 async function markNoticeRead(id) { return pdApi('/api/notify', { method: 'POST', body: { action: 'read', id } }); }
 async function deleteNotice(id) { return pdApi('/api/notify', { method: 'POST', body: { action: 'delete', id } }); }
+async function removeNotice(id) { return pdApi('/api/notify', { method: 'POST', body: { action: 'remove', id } }); }
 async function restoreNotice(id) { return pdApi('/api/notify', { method: 'POST', body: { action: 'restore', id } }); }
 /* Open the live SignalR connection so notices pushed to me arrive instantly. Returns the
    connection (call .stop() to close) or null when unavailable — no client library, not
@@ -78,6 +80,6 @@ async function connectNotifications(email, onNotice, extra) {
 
 Object.assign(window, {
   REVIEW_SCALE, REVIEW_QUESTIONS,
-  fetchNotices, sendNotice, markNoticeRead, deleteNotice, restoreNotice, connectNotifications, fetchAccessControl, saveAccessOverride,
+  fetchNotices, fetchSentMessages, sendNotice, markNoticeRead, deleteNotice, removeNotice, restoreNotice, connectNotifications, fetchAccessControl, saveAccessOverride,
   fetchFeedback, feedbackAction, searchGifs,
 });

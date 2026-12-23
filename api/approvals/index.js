@@ -462,6 +462,18 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
     return { status: 200, body: { record: saved } };
   }
 
+  if (input.action === 'clear') {
+    // the person who sent a finished request takes it off their History; the request itself stays saved
+    const id = String(input.id || '');
+    const got = await cosmos({ verb: 'GET', resId: `${COLL}/docs/${id}`, path: `/${COLL}/docs/${id}`, partitionKey: id });
+    if (!id || got.status !== 200) throw new HttpError(404, 'Request not found');
+    const record = strip(got.body);
+    if (String(record.submittedBy || '').toLowerCase() !== email) throw new HttpError(403, 'Only the person who sent a request can delete it from their History');
+    if (record.status === 'pending') throw new HttpError(409, 'This is still waiting for an answer.');
+    await save({ ...record, clearedAt: new Date().toISOString() }, got.body._etag);
+    return { status: 200, body: { ok: true } };
+  }
+
   if (input.action === 'markSent') {
     // the uniform approver marks approved orders as sent to the vendor, or back
     const approver = String(((c.support || {}).approvers || {}).uniform || '').toLowerCase();
@@ -480,7 +492,7 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
     return { status: 200, body: { changed } };
   }
 
-  throw new HttpError(400, "action must be 'submit', 'decide', 'cancel' or 'markSent'");
+  throw new HttpError(400, "action must be 'submit', 'decide', 'cancel', 'clear' or 'markSent'");
 });
 
 fn.EFFECTS = EFFECTS;

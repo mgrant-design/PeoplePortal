@@ -56,6 +56,26 @@ test('notify: a manager cannot message someone at another office', async () => {
   const r = await loadEndpoint('notify', as(mia.workEmail)).call({ method: 'POST', body: { toEmail: oz.workEmail, title: 'hi' } });
   assert.equal(r.status, 403);
 });
+test('notify: something in History can be deleted; it stays saved', async () => {
+  const box = { a: { id: 'a', kind: 'notice', toEmail: eli.workEmail, title: 'A' } };
+  const ep = () => loadEndpoint('notify', { ...as(eli.workEmail), cosmos: async (c) => {
+    if (!/\/notices/.test(c.resId)) return undefined;
+    if (c.verb === 'POST') { box[c.body.id] = c.body; return { status: 200, body: c.body }; }
+    return c.resId.endsWith('/docs/a') ? { status: 200, body: box.a } : { status: 200, body: { Documents: Object.values(box) } };
+  } });
+  const post = (action) => ep().call({ method: 'POST', body: { action, id: 'a' } });
+  assert.equal((await post('remove')).status, 409, 'not in History yet');
+  await post('delete'); assert.equal((await ep().call({})).body.notices.length, 1);
+  assert.equal((await post('remove')).status, 200);
+  assert.equal((await ep().call({})).body.notices.length, 0); assert.ok(box.a.removedAt); assert.equal(box.a.title, 'A');
+});
+test('notify: Sent lists the messages the caller wrote and nothing the portal sent for them', async () => {
+  const n = (id, x) => ({ id, kind: 'notice', category: 'message', fromEmail: mia.workEmail, toEmail: eli.workEmail, toName: 'Eli', title: id, body: 'b', read: true, dismissed: true, createdAt: '2026-01-0' + id.slice(1), ...x });
+  const docs = [n('n1'), n('n3'), n('n2', { fromEmail: eli.workEmail }), n('n4', { deepLink: { view: 'approvals', approvalId: 'a' } }), n('n5', { category: 'action' })];
+  const r = await loadEndpoint('notify', { ...as(mia.workEmail), cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/notices') ? { status: 200, body: { Documents: docs } } : undefined) }).call({ query: { sent: '1' } });
+  assert.deepEqual(r.body.sent.map(x => x.id), ['n3', 'n1']);
+  assert.deepEqual(Object.keys(r.body.sent[0]).sort(), ['body', 'createdAt', 'id', 'title', 'toName'], 'whether it was read or dismissed stays with the recipient');
+});
 test('notify: a message to a colleague is pushed live to that person', async () => {
   const r = await loadEndpoint('notify', as(mia.workEmail)).call({ method: 'POST', body: { toEmail: eli.workEmail, title: 'hi' } });
   assert.equal(r.status, 200);
