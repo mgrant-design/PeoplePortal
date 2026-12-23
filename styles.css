@@ -471,7 +471,8 @@ button { font-family: inherit; cursor: pointer; }
 
 /* progress ring handled inline */
 
-.fade-in { animation: fadeIn .45s cubic-bezier(.2,.7,.3,1) both; }
+/* 'backwards', not 'both': a finished move that is still held keeps every pop-up inside the page area it was opened from */
+.fade-in { animation: fadeIn .45s cubic-bezier(.2,.7,.3,1) backwards; }
 @keyframes fadeIn { from { transform: translateY(10px); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .fade-in { animation: none; } }
 .spin { animation: spin .7s linear infinite; }
@@ -548,6 +549,7 @@ html.pd-mobile-view .app { width: 390px; height: 844px; min-height: 0; max-heigh
    Tap targets: 44px is the smallest comfortable touch target, so inputs inside a dialog
    get there on small screens even though 32px is fine with a mouse. */
 .pd-form2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pd-form-wide { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
 
 /* one day of a standing week: name, start, end, break, office, total */
 .reg-day { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; padding: 7px 10px; border-radius: var(--r-md); }
