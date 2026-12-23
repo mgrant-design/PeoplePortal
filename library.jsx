@@ -130,7 +130,8 @@ function LearnForm({ training, data, cats, onClose, onSaved, onRemoved, flash })
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [asking, setAsking] = useState(false);
-  const fileRef = useRef(null), uploaded = useRef(null), newId = useRef(null);
+  const fileRef = useRef(null), uploaded = useRef(null);
+  const newId = useRef('tr-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));   // the same on every try, so trying again never adds a second copy
   const fmt = learnFormat(d.format), useFile = !!fmt.files && d.how === 'file';
   const names = new Map(data.people.map(p => [p.id, p.name])), nameOf = (id) => names.get(id) || 'Unknown';
   const set = (patch) => { setErr(''); setD(x => ({ ...x, ...patch })); };
@@ -166,9 +167,9 @@ function LearnForm({ training, data, cats, onClose, onSaved, onRemoved, flash })
       let sendFile = null;
       if (useFile && file) {
         if (!uploaded.current) { setPart(0); uploaded.current = await learnUpload(file, t.id || undefined, setPart); }
-        newId.current = uploaded.current.id; sendFile = uploaded.current.file;
+        sendFile = uploaded.current.file;
       } else if (useFile && kept) sendFile = { name: kept.name };
-      const out = { id: t.id || (sendFile && newId.current) || undefined, title: d.title, category: d.category, format: d.format, managersOnly: d.managersOnly, url: useFile ? '' : d.url.trim(), file: sendFile,
+      const out = { id: t.id || (sendFile && uploaded.current && uploaded.current.id) || undefined, newId: newId.current, title: d.title, category: d.category, format: d.format, managersOnly: d.managersOnly, url: useFile ? '' : d.url.trim(), file: sendFile,
         rules: rules.map(({ key, locked: _l, ...r }) => r) };
       await learnCall({ action: 'save', training: out });
       await onSaved(`“${locked ? t.title : d.title.trim()}” saved`);
@@ -459,8 +460,8 @@ function LearningLibrary({ me, access, flash }) {
 
   const manage = data.can.manage, list = data.trainings;
   const due = list.filter(t => t.mine && t.mine.state !== 'done').sort((a, b) => a.mine.due.localeCompare(b.mine.due));
-  const dueIds = new Set(due.map(t => t.id)), byCat = {};
-  list.filter(t => !dueIds.has(t.id)).forEach(t => { (byCat[t.category] = byCat[t.category] || []).push(t); });
+  const byCat = {};
+  list.forEach(t => { (byCat[t.category] = byCat[t.category] || []).push(t); });
   const cats = [...new Set([...LIBRARY_CATEGORIES, ...list.map(t => t.category)])];
   const sections = [...(due.length ? [['Assigned to you', due]] : []), ...Object.entries(byCat).sort((a, b) => a[0].localeCompare(b[0]))];
 

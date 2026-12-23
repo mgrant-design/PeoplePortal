@@ -3,6 +3,8 @@
    GET  → { runs, canCheck, notStarted: [{ empId, name }] }
           runs the caller may see: everyone's for company-wide view or See Everyone on the
           Onboarding page, otherwise the hires in the caller's reporting tree.
+          Each run carries `trainings`: what is assigned to the hire in Learning and where they
+          stand today, for a caller who may see that hire's trainings.
    POST (IT/HR: administrators and HR)
      { action: 'check', id, item, username? }  marks one account made; saves who and when
      { action: 'npiCheck', id }                 looks the NPI up again (the one on the staff record now)
@@ -11,10 +13,11 @@
      { action: 'start', empId }                 starts a run for a hire signed before runs existed
    Every change posts the hire's Chat card again and broadcasts onboarding-changed. */
 
-const { handler, resolveCaller, HttpError } = require('../_shared/caller');
+const { handler, resolveCaller, accessFor, HttpError } = require('../_shared/caller');
 const db = require('../_shared/cosmos');
-const { reportingTree, seesAllOn, normLoc } = require('../_shared/access-rules');
+const { reportingTree, seesAllOn, appAllowed, normLoc } = require('../_shared/access-rules');
 const ob = require('../_shared/onboarding');
+const learning = require('../_shared/learning');
 const { broadcast } = require('../_shared/push');
 
 const nameOf = (e) => e.name || `${e.first || ''} ${e.last || ''}`.trim();
@@ -24,6 +27,26 @@ function visible(c, runs) {
   if (seesAllOn(c.access, 'onboardingstatus')) return runs;
   const ids = new Set(reportingTree(c.me, c.employees).map(e => e.id));
   return runs.filter(r => ids.has(r.empId));
+}
+
+/* runs, each with the hire's assigned trainings. The same people see them here as in Learning:
+   everyone's with company-wide view, otherwise the caller's own reporting tree. Onboarding
+   still opens when the trainings can't be read. */
+async function withTrainings(context, c, runs) {
+  if (!runs.length || appAllowed('library', c.access, c.identity.email, c.support && c.support.appAccess) === false) return runs;
+  try {
+    const [all, people] = await Promise.all([learning.trainings(), learning.people()]);
+    const everyone = seesAllOn(c.access, 'library'), tree = new Set(reportingTree(c.me, c.employees).map(e => e.id));
+    const isManager = (e) => { const { caps } = accessFor(e, c); return !!(caps.viewAll || caps.viewTeam); };
+    const today = learning.dayOf(Date.now());
+    return runs.map(run => {
+      const emp = c.employees.find(e => e.id === run.empId);
+      if (!emp || !(everyone || tree.has(emp.id))) return run;
+      const trainings = all.map(t => { const s = learning.stand(t, emp, learning.doneTimes(people[emp.id], t.id), today, isManager); return s && { id: t.id, title: t.title, state: s.state, due: s.due || '', completedAt: s.completedAt || '' }; })
+        .filter(Boolean).sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || a.title.localeCompare(b.title));
+      return { ...run, trainings };
+    });
+  } catch (e) { context.log.warn('trainings not read for onboarding', e); return runs; }
 }
 
 module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
@@ -36,7 +59,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const notStarted = canCheck(c)
       ? c.employees.filter(e => e.hiredFromApplicantId && e.status !== 'Terminated' && !have.has(e.id)).map(e => ({ empId: e.id, name: nameOf(e) }))
       : [];
-    return { body: { runs, canCheck: canCheck(c), notStarted } };
+    return { body: { runs: await withTrainings(context, c, runs), canCheck: canCheck(c), notStarted } };
   }
 
   const input = body || {};
@@ -46,7 +69,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const done = async (id) => {
     const run = await ob.refreshCard(context, id);
     broadcast(context, 'onboarding-changed', { id });
-    return { body: { run: run || (await ob.getRun(id) || {}).run } };
+    const [next] = await withTrainings(context, c, [run || (await ob.getRun(id) || {}).run].filter(Boolean));
+    return { body: { run: next } };
   };
   const mustExist = async (id) => {
     const got = await ob.getRun(String(id || ''));

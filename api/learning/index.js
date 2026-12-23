@@ -4,7 +4,8 @@
          Each training carries `mine` (where the caller stands). Someone who can manage also gets
          its assignments and `progress`, for the people they may see.
    POST { action }
-     save         { training }                         add or change a training and its assignments
+     save         { training }                         add or change a training and its assignments; a new one
+                                                       carries newId, so sending it again never adds a second copy
      remove       { id }                               take a training out of the library
      complete     { id }                               the caller finished it
      open         { id }                               a link to its file, good for four hours
@@ -181,8 +182,10 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     needManage();
     const t = input.training || {}, now = new Date().toISOString();
     if (t.id && !TRAINING_ID.test(String(t.id))) throw new HttpError(400, 'Not a training');
-    const id = t.id || mint('tr-');
-    const had = t.id ? await learning.getTraining(id) : null;
+    const again = !t.id && TRAINING_ID.test(String(t.newId || ''));
+    const id = t.id || (again ? t.newId : mint('tr-'));
+    const had = t.id || again ? await learning.getTraining(id) : null;
+    if (again && had && had.byEmail !== email) throw new HttpError(409, 'That training was not saved. Close this and add it again.');
     if (had && had.removedAt) throw new HttpError(404, 'That training is no longer in the library');
     // a new training only ever brings an id with a file that was uploaded under it
     if (t.id && !had && !(t.file && String(t.file.blobPath || '').startsWith(id + '/'))) throw new HttpError(404, 'That training is no longer in the library');
@@ -239,6 +242,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (!mayEdit(t)) throw new HttpError(403, 'You can remove only trainings you added');
     // kept, with its file, so past completions still say what was completed
     await learning.changeTraining(t.id, (cur) => ({ ...cur, removedAt: new Date().toISOString(), removedBy: email }));
+    try { await learning.withdraw(t.id, c.employees); } catch (e) { context.log.warn('training notices not withdrawn', e); }
     return { body: { ok: true } };
   }
 

@@ -8,7 +8,7 @@ const HELP_PAGES = [
   { id: 'timeclock', label: 'Time clock', icon: 'clock', desc: 'Clock in/out by location, take breaks, and view your timesheet. Clock-ins are matched to your scheduled shift. Managers approve & export to Paychex.' },
   { id: 'library', label: 'Learning', icon: 'book', desc: 'Trainings assigned to you, with their due dates, and the rest of the library. Managers add trainings, assign them and see who has finished.' },
   { id: 'reviews', label: 'Reviews', icon: 'star', desc: 'Performance reviews. HR/exec set the questions; you complete a self-review; your manager reviews you and shares the results.' },
-  { id: 'onboarding', label: 'Onboarding', icon: 'bolt', desc: 'Managers and HR: the people hired through a signed offer, with their start date and work email.' },
+  { id: 'onboarding', label: 'Onboarding', icon: 'bolt', desc: 'Managers and HR: the people hired through a signed offer, with each step of their checklist, including the trainings assigned to them.' },
   { id: 'scheduler', label: 'Scheduling', icon: 'calendar', desc: 'Build the week by clicking a slot or dragging a shift, copy a prior week, fill from regular hours, open shifts to claim, and publish. View by team & location.' },
   { id: 'offboarding', label: 'Offboarding', icon: 'bell', desc: 'Termination & resignation requests with checklist (resignation letter, exit interview) and links to the employee record.' },
   { id: 'offices', label: 'Offices', icon: 'building', desc: 'View all locations with live headcounts; add or edit an office.' },

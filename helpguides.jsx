@@ -79,7 +79,7 @@ const HELP_GUIDES = [
     updated: '2026-12-23',
     sections: [
       { title: 'Your trainings', blocks: [
-        ['p', '**Assigned to you** lists what you still have to finish, soonest first. Everything else in the library is below it, by category.'],
+        ['p', '**Assigned to you** lists what you still have to finish, soonest first. Below it is the whole library, by category.'],
         ['ol', ['Choose **Open**. An uploaded video plays on the page; everything else opens in a new tab or downloads.', 'When you have finished it, come back and choose **Mark complete**.']],
         ['p', 'You get a notice in the bell when a training is assigned to you, and reminders in the bell and by email before it is due.'],
       ] },
@@ -103,7 +103,8 @@ const HELP_GUIDES = [
       ] },
       { title: 'Seeing who has finished', blocks: [
         ['p', 'Each assigned training shows how many people are done and how many are overdue. Choose that count to see the names, overdue first. Managers see their own team; HR, leadership and administrators see everyone.'],
-        ['p', '**Remove training** takes it out of the library for everyone. The record of who completed it is kept.'],
+        ['p', 'A new hire’s trainings are also the last step on their **Onboarding** checklist, with each due date and what is done. The hire marks them complete in Learning.'],
+        ['p', '**Remove training** takes it out of the library for everyone, along with its notices in the bell. The record of who completed it is kept.'],
       ] },
     ] },
 ];

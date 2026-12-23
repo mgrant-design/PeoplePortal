@@ -147,7 +147,19 @@
     const c = r.chat || {};
     if (c.outcome === 'posted' || c.outcome === 'test') steps.push({ key: 'chat', label: 'Team Recap in Google Chat', state: 'done', chip: 'Posted', text: 'Card · ' + time(c.at), card: '' });
     else steps.push(err('chat', 'Team Recap in Google Chat', label('chat', c.reason)));
+    if ((r.trainings || []).length) steps.push(trainingStep(r.trainings));
     return steps;
+  }
+
+  /* the Trainings step, from run.trainings: [{ title, state: 'todo' | 'overdue' | 'done', due, completedAt }].
+     The server adds them as the page asks (they are not saved on the run), so the page always
+     shows today's. No step when nothing is assigned, and none on the Chat card. */
+  function trainingStep(list) {
+    const day = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    const done = list.filter(t => t.state === 'done').length, late = list.filter(t => t.state === 'overdue').length;
+    return { key: 'trainings', label: 'Trainings', state: done === list.length ? 'done' : late ? 'flag' : 'pending',
+      chip: `${done} of ${list.length} Done`, text: '', card: '',
+      items: list.map(t => ({ ...t, line: t.state === 'done' ? 'Done ' + when(t.completedAt) : (t.state === 'overdue' ? 'Overdue since ' : 'Due ') + day(t.due) })) };
   }
 
   /* the step a link or a card points at: the first one waiting on a person, else the first not done */

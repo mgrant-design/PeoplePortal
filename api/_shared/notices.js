@@ -6,13 +6,18 @@ const { cosmos, collPath } = require('./cosmos');
 
 const NOTICES = collPath('notices');
 const CATS = ['action', 'message', 'mention', 'social'];
+/* The live service refuses a request that sends about 100 at once, and that fails the whole
+   request after its work is saved. Past this many, notices are only saved: every open portal
+   looks for new ones by itself every few seconds. */
+const MAX_LIVE = 50;
 const LINK_IDS = ['applicantId', 'feedbackId', 'approvalId'];
 
 /* to: recipient email; from: { email, name }; recipient: their roster record, if known;
    toName: the name to show when there is no roster record;
+   live: false saves it without the live push, for anything sent to many people;
    since, line: when it began waiting on them, and its words in the noon Google Chat message.
    Throws when the database write fails. */
-async function writeNotice(context, { to, from = {}, recipient, toName, title, body, deepLink, category = 'action', urgent = false, id, why, since, line }) {
+async function writeNotice(context, { to, from = {}, recipient, toName, title, body, deepLink, category = 'action', urgent = false, id, why, since, line, live = true }) {
   const toEmail = String(to || '').toLowerCase();
   const notice = {
     id: id || 'nt-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
@@ -34,7 +39,8 @@ async function writeNotice(context, { to, from = {}, recipient, toName, title, b
   }
   const r = await cosmos({ verb: 'POST', resId: NOTICES, path: `/${NOTICES}/docs`, body: notice, partitionKey: toEmail, upsert: true });
   if (r.status !== 200 && r.status !== 201) throw new Error('notice write failed: ' + r.status);
-  context.bindings.signalRMessages = [...(context.bindings.signalRMessages || []), { userId: toEmail, target: 'notify', arguments: [notice] }];
+  const queued = live ? context.bindings.signalRMessages || [] : null;
+  if (queued && queued.length < MAX_LIVE) context.bindings.signalRMessages = [...queued, { userId: toEmail, target: 'notify', arguments: [notice] }];
   return notice;
 }
 

@@ -204,3 +204,69 @@ test('the daily job needs its secret', async () => {
     assert.equal((await s.call({ method: 'POST', headers: { 'x-retention-secret': 'right' } })).status, 200);
   } finally { delete process.env.RETENTION_JOB_SECRET; }
 });
+
+/* ---- a big company ---- */
+const CROWD = [hr, boss, ...Array.from({ length: 150 }, (_, i) => P('c' + i, 'Crowd' + i))];
+test('a link training for all employees saves in a company of 150, with a notice for each and nothing sent to the live service', async () => {
+  const p = portal(CROWD), r = await p.session(hr).post({ action: 'save', training: url({ newId: 'tr-again123', rules: [rule('everyone')] }) });
+  assert.equal(r.status, 200); assert.equal(r.body.id, 'tr-again123');
+  assert.equal((r.context.bindings.signalRMessages || []).length, 0);
+  for (const e of CROWD) assert.equal(p.notices(e).length, 1, e.first);
+});
+test('sending a new training again changes the one saved, and nobody else can take its id', async () => {
+  const p = portal(), t = url({ newId: 'tr-again123', rules: [rule('everyone')] });
+  await p.session(hr).post({ action: 'save', training: t });
+  assert.equal((await p.session(hr).post({ action: 'save', training: { ...t, title: 'OSHA 2027' } })).status, 200);
+  const got = await p.session(hr).get();
+  assert.deepEqual(got.trainings.map(x => [x.title, x.rules.length]), [['OSHA 2027', 1]]);
+  assert.equal(p.notices(eli).length, 1, 'told once');
+  assert.equal((await p.session(boss).post({ action: 'save', training: url({ newId: 'tr-again123' }) })).status, 409);
+});
+test('removing a training takes its notices out of the bell, and leaves the others', async () => {
+  const p = portal(), s = p.session(hr);
+  const a = await s.post({ action: 'save', training: url({ title: 'A', rules: [rule('everyone')] }) });
+  await s.post({ action: 'save', training: url({ title: 'B', rules: [rule('everyone')] }) });
+  assert.equal(p.notices(eli).length, 2);
+  assert.equal((await p.session(hr).post({ action: 'remove', id: a.body.id })).status, 200);
+  assert.deepEqual(p.notices(eli).filter(n => !n.removedAt).map(n => n.title), ['New training: B']);
+  assert.equal(p.notices(eli).length, 2, 'both still saved');
+});
+test('past fifty in one request, notices are saved without the live push', async () => {
+  loadEndpoint('learning', {});
+  const { writeNotice } = require(path.join(SHARED, 'notices.js')), db = require(path.join(SHARED, 'cosmos.js'));
+  let saved = 0; db.cosmos = async () => { saved++; return { status: 201, body: {} }; };
+  delete require.cache[require.resolve(path.join(SHARED, 'notices.js'))];
+  const fresh = require(path.join(SHARED, 'notices.js')), context = { bindings: {} };
+  for (let i = 0; i < 120; i++) await (fresh.writeNotice || writeNotice)(context, { to: `x${i}@puredental.com`, title: 'x' });
+  assert.equal(saved, 120); assert.equal(context.bindings.signalRMessages.length, 50);
+});
+
+/* ---- on the onboarding checklist ---- */
+test('a new hire’s checklist lists the trainings assigned to them, with due dates and what is done', async () => {
+  const learn = learning(), today = learn.dayOf(Date.now());
+  const kid = P('k1', 'Kit', { startDate: today, managerEmail: 'mo@puredental.com', hiredFromApplicantId: 'a1' });
+  const staff = [...STAFF, kid], p = portal(staff);
+  const a = await p.session(hr).post({ action: 'save', training: url({ title: 'Harassment', rules: [rule('newhires', { due: { days: 14 }, from: today })] }) });
+  await p.session(hr).post({ action: 'save', training: url({ title: 'OSHA', rules: [rule('everyone', { repeat: 'yearly' })] }) });
+  await p.session(hr).post({ action: 'save', training: url({ title: 'Lead', rules: [rule('managers')] }) });
+  await p.session(kid).post({ action: 'complete', id: a.body.id });
+  const run = { id: 'onb-k1', type: 'onboarding-run', empId: 'k1', name: 'Kit Test', accounts: [] };
+  const see = async (who, broken) => {
+    const ep = loadEndpoint('onboarding', { identity: { email: who.workEmail }, employees: staff, cosmos: (c) => {
+      if (c.resId.includes('/colls/appState') && c.partitionKey === 'onboarding-run') return { status: 200, body: { Documents: [run] } };
+      if (c.resId.includes('/colls/notices')) return broken ? { status: 503, body: {} } : { status: 200, body: { Documents: [...p.docs].filter(([k]) => k.startsWith(c.partitionKey + '|')).map(([, d]) => d) } };
+    } });
+    return (await ep.call()).body.runs[0];
+  };
+  const R = require('../../onboarding-rules.js'), step = (r) => R.stepsFor(r).find(s => s.key === 'trainings');
+  for (const who of [hr, boss]) {
+    const s = step(await see(who));
+    assert.equal(s.chip, '1 of 2 Done'); assert.equal(s.state, 'pending');
+    assert.deepEqual(s.items.map(t => [t.title, t.state]).sort(), [['Harassment', 'done'], ['OSHA', 'todo']]);
+    assert.match(s.items.find(t => t.title === 'OSHA').line, /^Due [A-Z][a-z]{2} \d+, \d{4}$/);
+  }
+  const without = await see(hr, true);
+  assert.equal(without.id, 'onb-k1', 'onboarding opens even when trainings cannot be read'); assert.equal(step(without), undefined);
+  assert.equal(step({ trainings: [] }), undefined);
+  assert.equal(step({ trainings: [{ id: 'x', title: 'X', state: 'overdue', due: '2026-12-01' }] }).items[0].line, 'Overdue since Dec 1, 2026');
+});

@@ -173,7 +173,7 @@ async function remind(context, { list: some, roster, isManager, now = Date.now()
       return { ...p, sent };
     });
     for (const m of msgs) {
-      await writeNotice(context, { id: m.id, to: emp.workEmail, from: { name: 'Learning' }, recipient: emp, title: m.title, body: m.body, category: 'action', deepLink: { view: 'library' }, why: 'Training' });
+      await writeNotice(context, { id: m.id, to: emp.workEmail, from: { name: 'Learning' }, recipient: emp, title: m.title, body: m.body, category: 'action', deepLink: { view: 'library' }, why: 'Training', live: false });
       if (m.email) {
         const html = `<p>Hi ${escape(emp.nickname || emp.first || 'there')},</p><p><b>${escape(m.title.replace('Training reminder: ', ''))}</b></p><p>${escape(m.body)}</p><p><a href="${escape(BASE)}">Open the People Portal</a> and choose Learning.</p><p>Pure Dental</p>`;
         const r = await outbound.sendEmail({ to: emp.workEmail, toName: emp.name || `${emp.first || ''} ${emp.last || ''}`.trim(), subject: m.title, html, fromName: 'Pure Dental', why: 'Training reminder' });
@@ -189,4 +189,25 @@ async function remind(context, { list: some, roster, isManager, now = Date.now()
   return out;
 }
 
-module.exports = { LIBRARY, PEOPLE, FILES, REMINDERS, dayOf, isDay, addDays, addYears, startOf, standOne, stand, doneTimes, trainings, getTraining, changeTraining, people, getPerson, changePerson, nextMessage, remind };
+/* A training taken out of the library: its notices leave the bell of everyone who got one.
+   They stay saved, marked removed, like any notice a person removes. */
+async function withdraw(trainingId, roster, room = 20000) {
+  const began = Date.now(), saved = await people(), todo = [];
+  for (const emp of roster) {
+    const sent = (saved[emp.id] && saved[emp.id].sent) || {}, key = String(emp.workEmail || '').toLowerCase();
+    if (!key) continue;
+    for (const [k, mark] of Object.entries(sent)) {
+      const [id, due] = k.split('|');
+      if (id === trainingId) ['new', ...REMINDERS.filter(n => n >= mark)].forEach(stage => todo.push({ key, id: `lr-${id}-${emp.id}-${due}-${stage}` }));
+    }
+  }
+  const one = async ({ id, key }) => {
+    const { doc, etag } = await read(id, key);
+    if (!doc || doc.removedAt) return;
+    const r = await db.cosmos({ verb: 'POST', resId: COLL, path: `/${COLL}/docs`, body: { ...doc, read: true, removedAt: new Date().toISOString() }, partitionKey: key, upsert: true, ifMatch: etag || undefined });
+    if (![200, 201, 412].includes(r.status)) throw new Error('notice not removed: ' + r.status);
+  };
+  for (let i = 0; i < todo.length && Date.now() - began < room; i += 10) await Promise.all(todo.slice(i, i + 10).map(one));
+}
+
+module.exports = { withdraw, LIBRARY, PEOPLE, FILES, REMINDERS, dayOf, isDay, addDays, addYears, startOf, standOne, stand, doneTimes, trainings, getTraining, changeTraining, people, getPerson, changePerson, nextMessage, remind };

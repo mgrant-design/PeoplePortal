@@ -45,7 +45,7 @@ function obDay(iso) {
 
 /* ---------- the onboarding run: a hire's steps, from api/onboarding ---------- */
 const OB = () => window.PD_ONBOARDING;
-const OB_STEP_ICON = { offer: 'pen', record: 'users', email: 'mail', text: 'chat', npi: 'shield', license: 'shield', dea: 'shield', accounts: 'list', call: 'phone', chat: 'comment' };
+const OB_STEP_ICON = { offer: 'pen', record: 'users', email: 'mail', text: 'chat', npi: 'shield', license: 'shield', dea: 'shield', accounts: 'list', call: 'phone', chat: 'comment', trainings: 'book' };
 const obTone = (s) => (s.state === 'error' ? 'error' : s.state === 'done' ? 'ok' : 'neutral');
 const OB_CHIP = {
   ok: { background: 'var(--ok-soft)', color: 'var(--ok)' },
@@ -342,6 +342,17 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
                                     {canCheck && <button className="btn btn-primary" onClick={() => setChecking(a)} style={{ borderRadius: 'var(--r-pill)' }}>Mark Done</button>}
                                   </>}
                           {a.doneAt && a.error && <div style={{ flexBasis: '100%', fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: 13, color: 'var(--danger)', paddingLeft: 38 }}>{a.error}</div>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {s.key === 'trainings' && (
+                    <div style={{ marginTop: 10, border: '1px solid var(--line)', borderRadius: 14, overflow: 'hidden' }}>
+                      {s.items.map((t, j) => (
+                        <div key={t.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 14px', padding: '12px 14px', borderTop: j ? '1px solid var(--line)' : 'none' }}>
+                          <div style={{ flex: 'none', width: 24, height: 24, borderRadius: 7, boxSizing: 'border-box', display: 'grid', placeItems: 'center', ...(t.state === 'done' ? { background: 'var(--accent)', color: '#fff' } : { border: '1.5px solid var(--ink-3)', background: 'var(--surface)' }) }}>{t.state === 'done' && <Icon name="check" style={{ width: 14, height: 14 }} />}</div>
+                          <div style={{ flex: 1, minWidth: 200, fontWeight: 600 }}>{t.title}</div>
+                          <span style={{ fontSize: 13, fontWeight: 600, color: t.state === 'done' ? 'var(--ok)' : t.state === 'overdue' ? 'var(--danger)' : 'var(--ink-2)' }}>{t.line}</span>
                         </div>
                       ))}
                     </div>
