@@ -202,3 +202,32 @@ test('offer news goes to the manager and to whoever sent it, never to whoever di
   const signed = await page.post({ id: 'a1', token: s.now().offer.signToken, decision: 'signed', signature: 'Rae Ng' });
   assert.equal(signed.status, 200); assert.deepEqual(told(signed).map(t => t[0]).sort(), ['hal@puredental.com', 'mia@puredental.com']);
 });
+
+/* the offer letter's own wording */
+const { offerLetterText, letterWords, letterFollow } = require('../_shared/hiring-rules');
+const offered = (x) => ({ role: 'Hygienist', employmentType: 'Full-time', payType: 'Hourly', pay: '52', startDate: '2027-01-11', managerEmail: 'mia@puredental.com', status: 'draft', ...x });
+test('a changed letter keeps its words and still follows the start date, the pay and the benefits', () => {
+  const a = someone(), o = offered(), read = (x) => offerLetterText(a, x).text.join('\n\n'), typed = read(o).replace('Payroll is biweekly,', 'Your schedule is Monday to Thursday. Payroll is biweekly,');
+  assert.equal(letterWords(a, o, read(o)), '', 'the standard letter is not kept as a copy');
+  const own = { ...o, letter: letterWords(a, o, typed) };
+  assert.equal(read(own), typed); assert.doesNotMatch(own.letter, /52|January/);
+  assert.match(read({ ...own, pay: '55', startDate: '2027-02-01' }), /February 1, 2027.*\$55\.00 per hour\. Your schedule is Monday/);
+  const part = letterFollow(own, { ...own, employmentType: 'Part-time' });
+  assert.match(read(part), /part-time position.*Your schedule is Monday/); assert.doesNotMatch(read(part), /Medical insurance|vacation/);
+  assert.equal(read(letterFollow(part, { ...part, employmentType: 'Full-time' })), typed);
+  assert.match(read(letterFollow(own, { ...own, payType: 'Salary', pay: '90000' })), /your salary will be \$90,000 per year\. Your schedule[^]*40 hours of paid sick time at the beginning/);
+});
+test('the offer email carries the changed words', async () => {
+  const o = offered({ status: 'pending_approval' }), s = setup(someone({ stage: 'offer', at: 'approve', offer: o }), { who: hal });
+  const r = await s.post({ ...s.now(), offer: { ...o, status: 'sent', letter: '[[name]],\n\nCome work with us from [[start]].\nBring lunch & a <smile>.' }, _offerAction: 'approve' });
+  assert.equal(r.status, 200);
+  const mail = s.mail.find(m => /Your offer/.test(m.subject));
+  assert.match(mail.html, /Dear Rae,<\/p>.*Come work with us from Monday, January 11, 2027\.<br>Bring lunch &amp; a &lt;smile&gt;\./); assert.doesNotMatch(mail.html, /Medical insurance/);
+});
+test('an amount typed into the letter is hidden from someone without pay rights, and their save keeps it', async () => {
+  const letter = '[[name]],\n\nYour pay rises to $58 after 90 days.', s = setup(someone({ stage: 'offer', at: 'offer', offer: offered({ letter }) }));
+  const seen = (await s.ep.call({ method: 'GET' })).body; const rec = (seen.applicants || seen).find(x => x.id === 'a1');
+  assert.equal(rec.offer.pay, undefined); assert.doesNotMatch(rec.offer.letter, /58/); assert.equal(rec.offer.letterHeld, true);
+  await s.post({ ...rec, phone: '631-555-0100' });
+  assert.equal(s.now().phone, '631-555-0100'); assert.equal(s.now().offer.letter, letter); assert.equal('letterHeld' in s.now().offer, false);
+});

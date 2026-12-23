@@ -25,7 +25,7 @@ const screener = require('../_shared/screening-email');
 const interviews = require('../_shared/interviews');
 const { offerEmail } = require('../_shared/hiring-mail');
 const { offerNews, hoursNews } = require('../_shared/hiring-news');
-const { atsReached } = require('../_shared/hiring-rules');
+const { atsReached, letterSaysPay } = require('../_shared/hiring-rules');
 const { broadcast } = require('../_shared/push');
 const messages = require('../_shared/messages');
 
@@ -124,12 +124,16 @@ function withoutPay(rec) {
   PAY_FIELDS.forEach(([part, field]) => {
     if (out[part] && typeof out[part] === 'object') { const { [field]: pay, ...rest } = out[part]; out[part] = { ...rest, payOnFile: !!String(pay || '').trim() }; }
   });
+  /* a letter with an amount typed into its wording: the amount is left out, and the wording is then not theirs to change */
+  if (out.offer && letterSaysPay(out.offer.letter)) out.offer = { ...out.offer, letter: withoutAmounts(out.offer.letter), letterHeld: true };
   return out;
 }
+const withoutAmounts = (t) => String(t).replace(/\$\s*\d[\d,.]*k?|\b\d[\d,.]*(?=\s*(?:k\b|dollars|(?:\/|per|an|a)\s*(?:hour|hr|year|yr|week|month)))/gi, '(on file)');
 /* the on-file marker is for the screen only and never stored */
 function withoutPayMarker(rec) {
   const out = { ...rec };
-  PAY_FIELDS.forEach(([part]) => { if (out[part] && typeof out[part] === 'object' && 'payOnFile' in out[part]) { const { payOnFile, ...rest } = out[part]; out[part] = rest; } });
+  PAY_FIELDS.forEach(([part]) => { if (out[part] && typeof out[part] === 'object' && 'payOnFile' in out[part]) { const { payOnFile, letterHeld, ...rest } = out[part]; out[part] = rest; } });
+  if (out.offer && typeof out.offer === 'object' && 'letterHeld' in out.offer) { const { letterHeld, ...rest } = out.offer; out.offer = rest; }
   return out;
 }
 function withStoredPay(rec, stored) {
@@ -138,6 +142,10 @@ function withStoredPay(rec, stored) {
     const had = stored && stored[part] && typeof stored[part] === 'object' && field in stored[part];
     if (had && out[part] && typeof out[part] === 'object') out[part] = { ...out[part], [field]: stored[part][field] };
   });
+  if (out.offer && typeof out.offer === 'object') {
+    const held = stored && stored.offer && letterSaysPay(stored.offer.letter);
+    out.offer = { ...out.offer, letter: (held ? stored.offer : rec.offer).letter };
+  }
   return out;
 }
 
@@ -184,7 +192,7 @@ async function withFileLinks(rec) {
 /* what the letter says. Two offers with the same print are the same offer. */
 function offerPrint(o) {
   if (!o) return '';
-  const said = [o.role, o.employmentType, o.startDate, o.arrival, o.payType, o.pay, o.jobDescription, o.extra, o.managerEmail, (o.attachments || []).map(f => f.blobPath || f.name)];
+  const said = [o.role, o.employmentType, o.startDate, o.arrival, o.payType, o.pay, o.jobDescription, o.extra, o.managerEmail, (o.attachments || []).map(f => f.blobPath || f.name), ...(o.letter ? [o.letter] : [])];
   return crypto.createHash('sha1').update(JSON.stringify(said.map(v => v || ''))).digest('hex');
 }
 /* how far that call has got, and whether the two were connected */
@@ -413,6 +421,10 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (!seesPay) doc = newHireSubmission ? withoutPayMarker(doc) : withStoredPay(doc, prevRec);
     if (draftPay) doc = { ...doc, offer: { ...doc.offer, pay: draftPay } };
     doc = withStoredLink(doc, prevRec);
+    if (doc.offer && typeof doc.offer === 'object') {
+      const { letter, ...offer } = doc.offer, words = String(letter || '').trim().slice(0, 12000);
+      doc = { ...doc, offer: words ? { ...offer, letter: words } : offer };
+    }
     doc = withStoredTextAsk(doc, prevRec);
 
     // Both offer-flow transitions (submit-for-approval, approve-and-send) are tagged by the

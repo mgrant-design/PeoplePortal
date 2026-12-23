@@ -19,7 +19,7 @@ function offerEmail(rec, by, link) {
   const t = offerLetterText(rec, rec.offer, by);
   return {
     subject: `Your offer from Pure Dental: ${rec.offer.role || rec.role || ''}`.replace(/: $/, ''),
-    html: TOP + words([t.date, 'Dear ' + t.dear + ',', ...t.body].map(p => say(esc(p))).join('') + signed(t.by, t.title), '28px 40px 0')
+    html: TOP + words([t.date, ...t.text].map(p => say(esc(p).replace(/\n/g, '<br>'))).join('') + signed(t.by, t.title), '28px 40px 0')
       + `<tr><td align="center" style="padding:26px 24px 30px;font-family:${FONT}"><a href="${esc(link)}" style="display:inline-block;padding:13px 34px;border-radius:999px;background:#2e7bb0;color:#ffffff;font-size:16px;line-height:20px;font-weight:600;text-decoration:none">Sign Offer</a></td></tr>` + END,
   };
 }

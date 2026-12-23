@@ -314,7 +314,7 @@ function AddApplicant({ offices, onSave, onClose, flash }) {
    first round (virtual or in person, `firstKind`), then a second round on site with the manager,
    which is on unless it is switched off for this person (`second`). `stage` follows `at`, for
    the server and the other screens that read it. */
-const { ATS_KINDS, ATS_ROUND_KEYS, atsKind, atsSecond, atsRounds, atsSeq, atsAt, offerLetterText } = window.PD_HIRING_RULES;   // hiring-rules.js, shared with the server
+const { ATS_KINDS, ATS_ROUND_KEYS, atsKind, atsSecond, atsRounds, atsSeq, atsAt, offerLetterText, letterWords, letterFollow } = window.PD_HIRING_RULES;   // hiring-rules.js, shared with the server
 const ATS_ROUNDS = { ip: 'First Round', vi: 'First Round', wi: 'Second Round' };
 const atsStageOf = (at) => at === 'review' ? 'applied' : at === 'call' ? 'screening' : /^(ip|vi)_/.test(at) ? 'interview' : /^wi_/.test(at) ? 'working' : at === 'signed' ? 'hired' : 'offer';
 const atsColumn = (at) => at === 'review' ? 0 : at === 'call' ? 1 : /^(ip|vi)_/.test(at) ? 2 : /^wi_/.test(at) ? 3 : at === 'offer' || at === 'approve' ? 4 : 5;
@@ -563,14 +563,20 @@ function AtsFeedback({ a, round, me, onPost, onClose }) {
 }
 
 /* ------- the offer ------- */
+/* the letter's wording, typed straight onto the page; the box grows with it, so the whole letter scrolls as one */
+function LetterWords({ text, onChange }) {
+  const [words, setWords] = useState(text), box = useRef(null);
+  React.useLayoutEffect(() => { const b = box.current; if (!b) return; b.style.height = '0'; b.style.height = b.scrollHeight + 3 + 'px'; }, [words]);
+  return <textarea ref={box} aria-label="Letter" value={words} onChange={e => { setWords(e.target.value); onChange(e.target.value); }} />;
+}
 /* the letter, written from the offer. Benefits follow the employment type, and sick time follows how they are paid (the handbook's policy). */
-function OfferLetterPage({ a, o, me }) {
+function OfferLetterPage({ a, o, me, onWords }) {
   const signer = atsStaff().find(e => e.name === o.approvedBy) || (isOfferApprover(me) ? me : atsByEmail(offerApprover().email)), t = offerLetterText(a, o, signer);
   return (
     <article className="ats-letter">
       <header>PURE DENTAL</header>
-      <p>{t.date}</p><p>Dear {t.dear},</p>
-      {t.body.map((p, i) => <p key={i}>{p}</p>)}
+      <p>{t.date}</p>
+      {onWords ? <LetterWords text={t.text.join('\n\n')} onChange={onWords} /> : t.text.map((p, i) => <p key={i}>{p}</p>)}
       <footer><p>Sincerely,<b>{t.by}</b><i>{t.title}</i></p>
         {o.status === 'signed' && <p>Accepted<b className="sg">{o.signature}</b><i>{atsStamp(o.signedAt)}</i></p>}
         {o.status === 'declined' && <p>Declined<b>{o.declineReason || 'No reason given'}</b><i>{o.declineNote}</i></p>}</footer>
@@ -586,16 +592,17 @@ function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, o
   const [dReason, setDReason] = useState('');
   const [dNote, setDNote] = useState('');
   const [err, setErr] = useState('');
+  const [blank, setBlank] = useState(false);   // every word was deleted
   const at = atsAt(a);
   const whole = stored.role && stored.employmentType && stored.startDate && (stored.pay || stored.payOnFile);
   const [reading, setReading] = useState(at === 'approve' && !!whole);   // the approver starts on the letter itself
   const editable = (at === 'offer' || at === 'approve') && o.status !== 'declined' && (isApprover || !['sent', 'signed'].includes(stored.status));
   // the offer can't go out without pay: an amount typed here, or one on file that this person may not see
   const noPay = !o || !(o.pay || o.payOnFile);
-  /* changing the start date or the pay makes a new letter: it has to be sent and signed again */
+  /* changing the start date, the pay or the wording makes a new letter: it has to be sent and signed again */
   const set = (k, v) => setO(x => {
-    const next = { ...x, [k]: v };
-    return (k === 'startDate' || k === 'pay') && ['sent', 'signed'].includes(x.status) ? { ...offerAsDraft(next) } : next;
+    const next = k === 'payType' || k === 'employmentType' ? letterFollow(x, { ...x, [k]: v }) : { ...x, [k]: v };
+    return (k === 'startDate' || k === 'pay' || k === 'letter') && ['sent', 'signed'].includes(x.status) ? { ...offerAsDraft(next) } : next;
   });
   const email = (v) => String(v || '').toLowerCase();
   const met = ((a.workingInterview || {}).interviewers || [])[0];   // who they met at the second round
@@ -607,6 +614,7 @@ function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, o
     if (noPay) return setErr('Add pay');
     if (!o.startDate) return setErr('Add a start date');
     if (!managerEmail) return setErr('Choose a manager');
+    if (blank) return setErr('The letter is empty');
     setErr(''); fn({ ...o, managerEmail });
   };
   const close = () => { if (editable && JSON.stringify(o) !== JSON.stringify(stored)) onSave(o); onClose(); };
@@ -614,7 +622,7 @@ function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, o
   let footer = null;
   if (editable && !reading) footer = <><span className="ats-say bad" role="alert">{err}</span><AtsBtn main onClick={go(() => setReading(true))}>Review</AtsBtn></>;
   else if (editable) footer = <>
-    <AtsBtn onClick={() => setReading(false)}>Edit</AtsBtn>
+    <AtsBtn onClick={() => { setBlank(false); setErr(''); setReading(false); }}>Edit</AtsBtn>
     {at === 'approve' && isApprover && <AtsBtn onClick={() => onSendBack(o)}>Send Back</AtsBtn>}
     {isApprover ? <AtsBtn main onClick={go(onApprove)}>Send</AtsBtn> : at === 'offer' && approver.email ? <AtsBtn main onClick={go(onSubmit)}>Submit</AtsBtn> : null}
   </>;
@@ -644,7 +652,7 @@ function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, o
           <AtsField label="Pay"><input className="ats-fld" value={o.pay || ''} onChange={e => set('pay', e.target.value)} placeholder={!o.pay && o.payOnFile ? 'On file' : ''} /></AtsField>
         </div>
       ) : (
-        !declining && <OfferLetterPage a={a} o={o} me={me} />
+        !declining && <OfferLetterPage a={a} o={o} me={me} onWords={editable && !o.letterHeld ? (typed) => { setBlank(!typed.trim()); set('letter', letterWords(a, o, typed)); } : null} />
       )}
       {declining && <div className="ats-fm">
         <AtsField label="Reason" wide><select className="ats-fld" value={dReason} onChange={e => setDReason(e.target.value)}><option value="">—</option>{OFFER_DECLINE_REASONS.map(r => <option key={r} value={r}>{r}</option>)}</select></AtsField>
