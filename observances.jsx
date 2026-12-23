@@ -73,7 +73,8 @@ function obsWhen(o) {
 }
 const obsIso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 
-/* one org section kept in state; a save shows the server's copy (which carries who posted and when) */
+/* one org section kept in state; a save shows the server's copy (which carries who posted and when)
+   and resolves to '' once saved, or to what went wrong */
 function useHomeSection(section) {
   const [value, setValue] = useState(() => (window.HR && Array.isArray(window.HR[section]) ? window.HR[section] : []));
   const [status, setStatus] = useState('idle');
@@ -85,9 +86,11 @@ function useHomeSection(section) {
       if (window.HR) window.HR[section] = saved;
       setValue(saved); setStatus('saved');
       setTimeout(() => setStatus(s => (s === 'saved' ? 'idle' : s)), 1600);
+      return '';
     } catch (e) {
       setValue(window.HR && Array.isArray(window.HR[section]) ? window.HR[section] : []);
       setStatus(e.message === 'conflict' ? 'conflict' : 'error');
+      return e.message === 'conflict' ? 'Someone else just saved. Copy your text, then reload the page and try again.' : e.message;
     }
   }, [section]);
   return [value, save, status];
@@ -125,20 +128,131 @@ function DashBanners() {
   );
 }
 
+/* ---- an announcement's picture or file (api/announcementfile keeps it; the server checks the type and size too) ---- */
+const ANN_PICTURES = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+const ANN_FILES = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv'];
+const ANN_MAX = 10 * 1024 * 1024;
+const annExt = (n) => (String(n).includes('.') ? String(n).split('.').pop().toLowerCase() : '');
+const annSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+const annLink = (id) => pdApi('/api/announcementfile', { query: { id } }).then(r => r.url);
+
+/* a big photo is made smaller first, so Home stays quick to open; anything else goes up as it is */
+async function annShrink(file) {
+  const ext = annExt(file.name);
+  if (!ANN_PICTURES.includes(ext) || ext === 'gif') return file;
+  const src = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That picture could not be opened')); i.src = src; });
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    if (k === 1 && file.size <= 1048576) return file;
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+    const g = c.getContext('2d');
+    g.fillStyle = 'white'; g.fillRect(0, 0, c.width, c.height);   // JPEG has no transparency
+    g.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.88));
+    return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
+  } finally { URL.revokeObjectURL(src); }
+}
+async function annUpload(announcementId, picked) {
+  const file = await annShrink(picked);
+  if (file.size > ANN_MAX) throw new Error('That file is larger than 10 MB');
+  const contentBase64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => no(new Error('That file could not be read')); r.readAsDataURL(file); });
+  return (await pdApi('/api/announcementfile', { method: 'POST', body: { announcementId, filename: file.name, contentBase64 } })).attachment;
+}
+
+const annPicStyle = { display: 'block', maxWidth: '100%', maxHeight: 420, borderRadius: 'var(--r-md)', border: '1px solid var(--line-soft)' };
+/* the picture; one that can't be loaded is left out rather than shown broken */
+function AnnPicture({ a }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    let here = true; setUrl('');
+    annLink(a.id).then(u => { if (here) setUrl(u); }, () => {});
+    return () => { here = false; };
+  }, [a.id, a.attachment.path]);
+  if (!url) return null;
+  return <a href={url} target="_blank" rel="noopener noreferrer" title="Open the full picture" style={{ display: 'inline-block', maxWidth: '100%', marginTop: 10 }}><img src={url} alt={'Picture for ' + a.title} onError={() => setUrl('')} style={annPicStyle} /></a>;
+}
+/* the file: a PDF opens in a new tab, anything else downloads. The link is asked for on the click, so it is never an old one. */
+function AnnFile({ a }) {
+  const [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const open = async () => {
+    // opened now, while the click still counts, or the browser blocks the new tab
+    const w = annExt(a.attachment.path) === 'pdf' ? window.open('', '_blank') : null;
+    if (w) w.opener = null;
+    setBusy(true); setErr('');
+    try { const url = await annLink(a.id); if (w) w.location.replace(url); else window.location.assign(url); }
+    catch (e) { if (w) w.close(); setErr(e.message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button type="button" className="btn btn-ghost" disabled={busy} onClick={open} style={{ padding: '7px 13px', fontSize: 13, maxWidth: '100%', whiteSpace: 'normal', textAlign: 'left' }}>
+        <Icon name="doc" style={{ width: 15, height: 15, flex: 'none' }} /><span style={{ overflowWrap: 'anywhere' }}>{a.attachment.name}</span><span style={{ color: 'var(--ink-3)', fontWeight: 500, flex: 'none' }}>{annSize(a.attachment.size)}</span>
+      </button>
+      {err && <div role="alert" style={{ fontSize: 12.5, color: 'var(--danger)', marginTop: 5 }}>{err}</div>}
+    </div>
+  );
+}
+/* choosing one in the form: `file` is just picked, `kept` is already saved */
+function AnnAttach({ file, kept, busy, onPick, onRemove }) {
+  const ref = useRef(null);
+  const [preview, setPreview] = useState('');
+  useEffect(() => {
+    if (!file || !ANN_PICTURES.includes(annExt(file.name))) { setPreview(''); return; }
+    const u = URL.createObjectURL(file); setPreview(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
+  const has = file || (kept && kept.attachment);
+  return (
+    <div>
+      <div style={obsLabel}>Picture or file (optional)</div>
+      <input ref={ref} type="file" aria-label="Picture or file" accept={[...ANN_PICTURES, ...ANN_FILES].map(x => '.' + x).join(',')} style={{ display: 'none' }} onChange={e => { onPick(e.target.files[0]); e.target.value = ''; }} />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        {has && <span style={{ fontSize: 13, fontWeight: 600, overflowWrap: 'anywhere' }}>{has.name} <span style={{ color: 'var(--ink-3)', fontWeight: 500 }}>{annSize(has.size)}</span></span>}
+        <button type="button" className="btn btn-ghost" disabled={busy} style={{ padding: '6px 12px', fontSize: 12.5 }} onClick={() => ref.current.click()}><Icon name="upload" style={{ width: 13, height: 13 }} /> {has ? 'Replace' : 'Add a picture or file'}</button>
+        {has && <button type="button" className="btn btn-quiet" disabled={busy} style={{ padding: '6px 10px', fontSize: 12.5 }} onClick={onRemove}><Icon name="trash" style={{ width: 13, height: 13 }} /> Remove</button>}
+      </div>
+      {preview ? <img src={preview} alt="Preview" style={{ ...annPicStyle, maxHeight: 200, marginTop: 10 }} /> : !file && kept && kept.attachment && kept.attachment.kind === 'image' ? <AnnPicture a={kept} /> : null}
+      <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 5 }}>A picture shows in the announcement. A PDF, Word, Excel, PowerPoint, text or CSV file shows as a link. Up to 10 MB.</div>
+    </div>
+  );
+}
+
 function DashAnnouncements({ access }) {
   const [list, save, status] = useHomeSection('announcements');
   const canEdit = !!(access && access.flags && (access.flags.isAdmin || access.flags.isHR));
-  const [form, setForm] = useState(null);
+  const [form, setFormOnly] = useState(null);
+  const [file, setFile] = useState(null);     // a picture or file just picked, sent when the announcement is posted
+  const [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const uploaded = useRef(null);              // what `file` became once sent, so posting again doesn't send it twice
+  const setForm = (f) => { setFormOnly(f); setFile(null); setErr(''); uploaded.current = null; };
+  const edit = (more) => setFormOnly(f => ({ ...f, ...more }));
+  const pick = (f) => {
+    if (!f) return;
+    const ext = annExt(f.name), pic = ANN_PICTURES.includes(ext);
+    if (!pic && !ANN_FILES.includes(ext)) { setErr('Attach a picture (JPG, PNG, GIF or WebP), or a PDF, Word, Excel, PowerPoint, text or CSV file'); return; }
+    if (!f.size) { setErr('That file is empty'); return; }
+    if (f.size > ANN_MAX && (!pic || ext === 'gif')) { setErr('That file is larger than 10 MB'); return; }
+    setErr(''); setFile(f); uploaded.current = null;
+  };
   const today = obsIso(new Date());
   const live = list.filter(a => a.start <= today && (!a.end || a.end >= today)).sort((a, b) => (b.start || '').localeCompare(a.start || ''));
   const other = list.filter(a => !live.includes(a)).sort((a, b) => (b.start || '').localeCompare(a.start || ''));
   if (!live.length && !canEdit) return null;
 
-  const put = () => {
-    if (!String(form.title).trim()) return;
-    const item = { ...form, title: form.title.trim(), body: String(form.body || '').trim(), id: form.id || 'a' + Date.now().toString(36) };
-    save(form.id ? list.map(a => (a.id === form.id ? { ...a, ...item } : a)) : [...list, item]);
-    setForm(null);
+  /* the form stays open until everything is saved, so a problem never loses what was typed */
+  const put = async () => {
+    if (!String(form.title).trim() || busy) return;
+    setBusy(true); setErr('');
+    try {
+      if (file && !uploaded.current) uploaded.current = await annUpload(form.id, file);
+      const item = { ...form, title: form.title.trim(), body: String(form.body || '').trim() };
+      if (file) item.attachment = uploaded.current;
+      const problem = await save(list.some(a => a.id === form.id) ? list.map(a => (a.id === form.id ? item : a)) : [...list, item]);
+      if (problem) setErr(problem); else setForm(null);
+    } catch (e) { setErr(e.message); }
+    finally { setBusy(false); }
   };
   const row = (a, dim) => (
     <div key={a.id} style={{ padding: '12px 4px', borderTop: '1px solid var(--line-soft)', opacity: dim ? 0.65 : 1 }}>
@@ -150,6 +264,7 @@ function DashAnnouncements({ access }) {
         </>}
       </div>
       {a.body && <div style={{ fontSize: 13.5, color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.55, whiteSpace: 'pre-line' }}>{a.body}</div>}
+      {a.attachment && (a.attachment.kind === 'image' ? <AnnPicture a={a} /> : <AnnFile a={a} />)}
       <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 5 }}>
         {dim ? (a.start > today ? `Starts ${a.start}` : `Ended ${a.end}`) : `Posted ${a.start}${a.end ? ` · shows until ${a.end}` : ''}`}
       </div>
@@ -162,20 +277,22 @@ function DashAnnouncements({ access }) {
         <div style={{ width: 30, height: 30, borderRadius: 'var(--r-md)', display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-strong)', flex: 'none' }}><Icon name="bell" style={{ width: 16, height: 16 }} /></div>
         <h3 style={{ fontSize: 16, flex: 1 }}>Announcements</h3>
         <ObsStatus status={status} />
-        {canEdit && !form && <button className="btn btn-primary" style={{ padding: '6px 12px', fontSize: 12.5 }} onClick={() => setForm({ title: '', body: '', start: today, end: '' })}><Icon name="plus" style={{ width: 13, height: 13 }} /> Post an announcement</button>}
+        {canEdit && !form && <button className="btn btn-primary" style={{ padding: '6px 12px', fontSize: 12.5 }} onClick={() => setForm({ id: 'a' + Date.now().toString(36), title: '', body: '', start: today, end: '' })}><Icon name="plus" style={{ width: 13, height: 13 }} /> Post an announcement</button>}
       </div>
 
       {form && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '10px 0 14px' }}>
-          <label><div style={obsLabel}>Title</div><input style={obsInput} value={form.title} maxLength={120} onChange={e => setForm({ ...form, title: e.target.value })} autoFocus /></label>
-          <label><div style={obsLabel}>Message</div><textarea style={{ ...obsInput, minHeight: 90, resize: 'vertical' }} value={form.body} maxLength={2000} onChange={e => setForm({ ...form, body: e.target.value })} /></label>
+          <label><div style={obsLabel}>Title</div><input style={obsInput} value={form.title} maxLength={120} onChange={e => edit({ title: e.target.value })} autoFocus /></label>
+          <label><div style={obsLabel}>Message</div><textarea style={{ ...obsInput, minHeight: 90, resize: 'vertical' }} value={form.body} maxLength={2000} onChange={e => edit({ body: e.target.value })} /></label>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <label style={{ flex: '1 1 150px' }}><div style={obsLabel}>Show from</div><input type="date" style={obsInput} value={form.start} onChange={e => setForm({ ...form, start: e.target.value })} /></label>
-            <label style={{ flex: '1 1 150px' }}><div style={obsLabel}>Show until (optional)</div><input type="date" style={obsInput} value={form.end || ''} onChange={e => setForm({ ...form, end: e.target.value })} /></label>
+            <label style={{ flex: '1 1 150px' }}><div style={obsLabel}>Show from</div><input type="date" style={obsInput} value={form.start} onChange={e => edit({ start: e.target.value })} /></label>
+            <label style={{ flex: '1 1 150px' }}><div style={obsLabel}>Show until (optional)</div><input type="date" style={obsInput} value={form.end || ''} onChange={e => edit({ end: e.target.value })} /></label>
           </div>
+          <AnnAttach file={file} kept={form} busy={busy} onPick={pick} onRemove={() => { setFile(null); uploaded.current = null; setErr(''); edit({ attachment: undefined }); }} />
+          {err && <div role="alert" style={{ fontSize: 13, color: 'var(--danger)' }}>{err}</div>}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-            <button className="btn btn-ghost" onClick={() => setForm(null)}>Cancel</button>
-            <button className="btn btn-primary" disabled={!form.title.trim() || !form.start || (form.end && form.end < form.start)} onClick={put}><Icon name="check" /> Post</button>
+            <button className="btn btn-ghost" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
+            <button className="btn btn-primary" disabled={busy || !form.title.trim() || !form.start || (form.end && form.end < form.start)} onClick={put}><Icon name="check" /> {busy ? 'Posting…' : 'Post'}</button>
           </div>
         </div>
       )}

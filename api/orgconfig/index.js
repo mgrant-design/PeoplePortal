@@ -12,6 +12,7 @@ const { currentStep, whoFor } = require('../_shared/approval-flow');
 const { writeNotice } = require('../_shared/notices');
 const { broadcast } = require('../_shared/push');
 const { describeApproval, KIND_LABEL } = require('../_shared/approvals-text');
+const announcementFiles = require('../_shared/announcement-files');
 const { cleanSetting: cleanUniforms, cleanPrices, approversOf } = require('../_shared/uniform-rules');
 const { FEATURE_DEFAULTS, isActive, offboardingInTree, seesAllOn, skillCatalog, DEFAULT_SKILLS, timeoffTypeList, DEFAULT_TIMEOFF_TYPES, APP_IDS, APP_REGISTRY, ROLE_IDS } = require('../_shared/access-rules');
 
@@ -85,7 +86,8 @@ function cleanSkills(v) {
 }
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
-/* announcements: [{ id, title, body, start, end, by, at }]. start/end are YYYY-MM-DD (end may be blank).
+/* announcements: [{ id, title, body, start, end, by, at, attachment? }]. start/end are YYYY-MM-DD (end may be blank).
+   attachment is where its picture or file is stored; _shared/announcement-files.js checks it before the save.
    by and at are kept for an announcement already stored and stamped for a new one. */
 function cleanAnnouncements(v, stored, actor) {
   if (!Array.isArray(v) || v.length > 100) throw new HttpError(400, 'announcements must be a list');
@@ -101,7 +103,8 @@ function cleanAnnouncements(v, stored, actor) {
     if (!YMD.test(start) || (end && !YMD.test(end))) throw new HttpError(400, 'Dates must be YYYY-MM-DD');
     if (end && end < start) throw new HttpError(400, 'An announcement cannot end before it starts');
     const prior = was.get(id);
-    return { id, title, body, start, end, by: (prior && prior.by) || actor, at: (prior && prior.at) || now };
+    const file = x.attachment && typeof x.attachment === 'object' ? { attachment: { name: x.attachment.name, path: x.attachment.path } } : {};
+    return { id, title, body, start, end, by: (prior && prior.by) || actor, at: (prior && prior.at) || now, ...file };
   });
   if (new Set(out.map(x => x.id)).size !== out.length) throw new HttpError(400, 'Announcement ids must be different');
   return out;
@@ -273,12 +276,15 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const stored = isPrices ? cleanUniforms(raw && raw.uniforms).prices : raw ? raw[input.section] : undefined;
     if (JSON.stringify(norm(stored)) !== JSON.stringify(norm(input.previous))) throw new HttpError(409, 'Someone else just saved. Reload and try again.');
   }
+  const isAnnouncements = input.section === 'announcements';
+  if (isAnnouncements) input.value = await announcementFiles.settle(input.value, raw && raw.announcements);
   const base = raw ? strip(raw) : { id: 'roster-support', type: 'roster-support' };
   const change = isPrices ? { uniforms: { ...cleanUniforms(base.uniforms), prices: input.value } } : { [input.section]: isWeekStart ? Number(input.value) : input.value };
   const next = { ...base, type: base.type || 'roster-support', ...change, updatedBy: c.identity.email, updatedAt: new Date().toISOString() };
   const up = await cosmos({ verb: 'POST', resId: APP, path: `/${APP}/docs`, body: next, partitionKey: next.type, upsert: true, ifMatch: raw ? raw._etag : undefined });
   if (up.status === 412) throw new HttpError(409, 'Someone else just saved. Reload and try again.');
   if (up.status !== 200 && up.status !== 201) throw new Error('org config write failed: ' + up.status);
+  if (isAnnouncements) await announcementFiles.tidy(context, raw && raw.announcements, input.value);
   // the setting is saved; a failure moving the waiting requests is logged and does not undo that
   if (isApprovers) {
     try { await rerouteWaiting(context, c, { ...NO_APPROVERS, ...((raw && raw.approvers) || {}) }, input.value); }
