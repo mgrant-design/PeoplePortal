@@ -459,6 +459,45 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
   const [recordFrom, setRecordFrom] = useState(null);   // 'scheduler' when a record was opened from the schedule builder
   const openEmp = (e, from, tab) => { setRecordTab(tab || null); setRecordFrom(from === 'scheduler' ? from : null); setSelectedEmp(e); setView('emprecord'); window.scrollTo({ top: 0 }); };
 
+  /* The browser's Back and Forward move between the portal's pages. Each page opened is a step in the
+     browser's history, holding what is needed to open it again; the address stays the portal's own. */
+  const place = { view, emp: view === 'emprecord' && selectedEmp ? selectedEmp.id : '', tab: view === 'emprecord' ? recordTab : null, from: view === 'emprecord' ? recordFrom : null,
+    mail: view === 'applicantmail' ? mailOf : null, person: view === 'outbox' ? outboxFor : '' };
+  const steps = useRef({ at: 0, key: '', emps: {} });
+  const placeKey = (p) => JSON.stringify([p.view, p.emp, p.mail && p.mail.id, p.person]);
+  useEffect(() => {
+    const s = steps.current, key = placeKey(place), first = !s.key;
+    if (place.emp) s.emps[place.emp] = selectedEmp;
+    if (key === s.key) return;
+    s.key = key;
+    if (first) s.at = (history.state && history.state.pd && history.state.pd.at) || 0; else s.at += 1;
+    history[first ? 'replaceState' : 'pushState']({ pd: { ...place, at: s.at } }, '');
+  }, [placeKey(place)]);
+  const leavingDrafts = () => (view === 'scheduler' || view === 'myschedule') && typeof PD_DRAFTS !== 'undefined' && PD_DRAFTS.hasAny();
+  const onStep = useRef(null);
+  onStep.current = (to) => {
+    const s = steps.current;
+    if (!to || to.at === s.at) return;
+    if (!s.leave && to.view !== 'scheduler' && to.view !== 'myschedule' && leavingDrafts()) {   // stay on the page and ask first, as the menu does
+      const by = to.at - s.at;
+      history.go(-by); setLeaveTo({ by }); return;
+    }
+    s.leave = false;
+    const emp = to.emp ? s.emps[to.emp] || EMPLOYEES.find(e => e.id === to.emp && (e.id === me.id || canRecord(e))) : null;
+    const next = to.view === 'emprecord' && !emp ? { ...to, view: 'people', emp: '' } : to;
+    s.at = to.at; s.key = placeKey(next);
+    if (emp) setSelectedEmp(emp);
+    setRecordTab(next.tab || null); setRecordFrom(next.from || null);
+    if (next.mail) setMailOf(next.mail);
+    setOutboxFor(next.person || ''); setView(next.view); setMenuOpen(false); setLeaveTo(null);
+    window.scrollTo({ top: 0 });
+  };
+  useEffect(() => {
+    const h = (e) => onStep.current(e.state && e.state.pd);
+    window.addEventListener('popstate', h);
+    return () => window.removeEventListener('popstate', h);
+  }, []);
+
   // dashboard tile navigation mapper
   const dashNav = (id) => {
     if (id === 'myschedule') return go('scheduler');
@@ -850,7 +889,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
         <button className="assistant-fab-btn" title="Help & navigation" onClick={openHelp}><Icon name="help" style={{ width: 20, height: 20 }} /></button>
       </div>
 
-      {leaveTo && <LeaveDraftsDialog onStay={() => setLeaveTo(null)} onLeave={() => { const to = leaveTo; setLeaveTo(null); setView(to); window.scrollTo({ top: 0 }); }} />}
+      {leaveTo && <LeaveDraftsDialog onStay={() => setLeaveTo(null)} onLeave={() => { const to = leaveTo; setLeaveTo(null); if (to.by) { steps.current.leave = true; history.go(to.by); return; } setView(to); window.scrollTo({ top: 0 }); }} />}
       {toast && (
         // zIndex 95: above ModalShell's overlay (90) so a flash fired from inside an open
         // modal (e.g. approving an offer from the Applicant Detail view) is still visible —
