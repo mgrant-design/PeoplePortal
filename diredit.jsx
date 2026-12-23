@@ -710,13 +710,13 @@ function DirectoryPage({ directory, canEdit, me, access, startOn }) {
     document.documentElement.classList.add('pd-page-wide');
     return () => document.documentElement.classList.remove('pd-page-wide');
   }, [tab]);
-  if (!canEdit) return directory;
+  if (!canEdit) return <div className="pd-plain">{directory}</div>;
   const Tab = ({ id, children }) => (
-    <button onClick={() => setTab(id)} style={{ border: 'none', background: 'none', padding: '9px 2px', margin: 0, cursor: 'pointer', fontSize: 14.5, fontWeight: 700, fontFamily: 'var(--font-display)',
+    <button onClick={() => setTab(id)} style={{ border: 'none', background: 'none', padding: '9px 2px', margin: 0, cursor: 'pointer', fontSize: 14.5, fontWeight: 'var(--dw, 700)', letterSpacing: 'var(--dt, normal)', fontFamily: 'var(--font-display)',
       color: tab === id ? 'var(--accent-strong)' : 'var(--ink-3)', borderBottom: '2.5px solid ' + (tab === id ? 'var(--accent)' : 'transparent') }}>{children}</button>
   );
   return (
-    <div>
+    <div className="pd-plain">
       <div style={{ display: 'flex', gap: 20, borderBottom: '1px solid var(--line)', marginBottom: 18 }}>
         <Tab id="directory">People</Tab>
         <Tab id="editor">Editor</Tab>

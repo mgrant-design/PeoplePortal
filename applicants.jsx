@@ -196,7 +196,7 @@ function AF({ label, req, children, hint }) {
 
 function ModalShell({ onClose, width = 560, children }) {
   return ReactDOM.createPortal((
-    <div className="fade-in" onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'oklch(0.2 0.03 250 / 0.45)', display: 'grid', placeItems: 'start center', overflowY: 'auto', padding: '4vh 16px' }}>
+    <div className="fade-in pd-plain" onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'oklch(0.2 0.03 250 / 0.45)', display: 'grid', placeItems: 'start center', overflowY: 'auto', padding: '4vh 16px' }}>
       <div onClick={e => e.stopPropagation()} className="card" style={{ width: `min(${width}px, 96vw)`, maxHeight: '92vh', overflowY: 'auto', padding: 0, boxShadow: 'var(--shadow-lg)' }}>
         {children}
       </div>
@@ -376,7 +376,7 @@ function atsWaiting(a) {
 function AtsPop({ title, a, size, onClose, footer, narrow, extra, children }) {
   return ReactDOM.createPortal((
     <div className="ats-ov" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" className={'card ats-pop' + (narrow ? ' narrow' : ' ' + (size || 'mid'))}>
+      <div role="dialog" aria-modal="true" className={'card ats-pop pd-plain' + (narrow ? ' narrow' : ' ' + (size || 'mid'))}>
         <div className="ats-ph"><div className="ats-ti"><b>{title}</b>{a && <i>{[a.name, a.role, a.office].filter(Boolean).join(' · ')}</i>}</div>{extra}<button type="button" className="ats-x" aria-label="Close" onClick={onClose}><Icon name="x" /></button></div>
         {children && <div className="ats-pb">{children}</div>}
         {footer && <div className="ats-pf">{footer}</div>}
@@ -718,7 +718,7 @@ function AtsPerson({ a, needed, approver, onPop, onBack, onAdvance, onReject, on
       <div className="ats-top">
         <div className="ats-tl">
           <div className="ats-av">{initials}</div>
-          <div><h2>{a.name}</h2><p>{[a.role, a.office].filter(Boolean).join(' · ')}</p></div>
+          <div><h2 className="pd-name">{a.name}</h2><p>{[a.role, a.office].filter(Boolean).join(' · ')}</p></div>
           {admin ? <PdTestToggle on={a.test} onChange={onTest} /> : a.test && <span className="ats-chip warn">Test</span>}
           {signed && a.employeeId
             ? <AtsBtn onClick={() => window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: a.employeeId } }))}>Directory</AtsBtn>
@@ -1142,7 +1142,7 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onO
   };
 
   return (
-    <div className={'fade-in ats-pg' + (tab === 'Metrics' ? ' mx' : '')} ref={page}>
+    <div className={'fade-in ats-pg pd-plain' + (tab === 'Metrics' ? ' mx' : '')} ref={page}>
       <div className="ats-hd">
         <h1 className="ats-tabs">{['Applicants', 'Metrics'].map(t => <button key={t} type="button" data-t={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{t}</button>)}</h1>
         {tab === 'Metrics' ? <MetricsFilters f={mf} setF={setMf} list={list} /> : <>

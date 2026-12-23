@@ -17,11 +17,11 @@ function ContactCard({ emp, onClose, canRecord, onRecord }) {
   };
   return ReactDOM.createPortal((
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 80, background: 'oklch(0.3 0.03 250 / 0.4)', display: 'grid', placeItems: 'start center', overflowY: 'auto', padding: 20 }}>
-      <div className="card fade-in" onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 400, maxHeight: '90vh', overflowY: 'auto', padding: 'clamp(20px,4vw,28px)', boxShadow: 'var(--shadow-lg)' }}>
+      <div className="card fade-in pd-plain" onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 400, maxHeight: '90vh', overflowY: 'auto', padding: 'clamp(20px,4vw,28px)', boxShadow: 'var(--shadow-lg)' }}>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: -10 }}><button className="btn btn-quiet" style={{ padding: 7 }} onClick={onClose}><Icon name="x" /></button></div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 4 }}>
           <PhotoAvatar emp={emp} size={88} style={{ background: 'linear-gradient(150deg, var(--teal), var(--accent))' }} />
-          <h2 style={{ fontSize: 20, marginTop: 8 }}>{emp.name}</h2>
+          <h2 className="pd-name" style={{ fontSize: 20, marginTop: 8 }}>{emp.name}</h2>
           <p style={{ color: 'var(--ink-2)', fontSize: 14 }}>{emp.jobTitle}</p>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
             <span className="badge badge-todo"><Icon name="pin" /> {emp.loc}</span>
@@ -91,7 +91,7 @@ function DeactivateModal({ chosen, me, onDone, onClose }) {
   };
   return ReactDOM.createPortal((
     <div onClick={busy ? undefined : onClose} style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'oklch(0.3 0.03 250 / 0.45)', display: 'grid', placeItems: 'start center', overflowY: 'auto', padding: 20 }}>
-      <div className="card fade-in" onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 520, padding: 'clamp(20px,4vw,28px)', boxShadow: 'var(--shadow-lg)' }}>
+      <div className="card fade-in pd-plain" onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 520, padding: 'clamp(20px,4vw,28px)', boxShadow: 'var(--shadow-lg)' }}>
         {failed.length > 0 ? (
           <>
             <h2 style={{ fontSize: 18, marginBottom: 12 }}>{failed.length} not deactivated</h2>
@@ -113,7 +113,7 @@ function DeactivateModal({ chosen, me, onDone, onClose }) {
             </div>
             <label style={{ display: 'block', marginBottom: 12 }}>
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 5 }}>Sign your name{myName ? ` — type “${myName}”` : ''}</div>
-              <input autoFocus value={signature} onChange={e => setSignature(e.target.value)} placeholder={myName || 'Your full name'} style={{ ...inp, fontFamily: 'var(--font-display)', fontSize: 16 }} />
+              <input autoFocus value={signature} onChange={e => setSignature(e.target.value)} placeholder={myName || 'Your full name'} style={{ ...inp, fontFamily: 'var(--font-body)', fontSize: 16 }} />
             </label>
             <label style={{ display: 'block', marginBottom: 16 }}>
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 5 }}>Reason</div>

@@ -81,7 +81,7 @@ function ObDot({ step, line }) {
 function ObPopup({ icon, iconColor, onClose, labelledBy, children }) {
   useEffect(() => { const h = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
   return ReactDOM.createPortal((
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+    <div className="pd-plain" onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
       <div role="dialog" aria-modal="true" aria-labelledby={labelledBy} onClick={e => e.stopPropagation()} style={{ width: 'min(460px,100%)', maxHeight: '92vh', overflowY: 'auto', background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 26, boxShadow: '0 24px 60px rgba(0,0,0,.18)', textAlign: 'center' }}>
         <div style={{ height: 112, position: 'relative', borderRadius: '26px 26px 0 0', ...OB_STRIPE }}>
           <button onClick={onClose} aria-label="Close" style={{ position: 'absolute', top: 12, right: 12, width: 34, height: 34, borderRadius: 999, border: 'none', background: 'rgba(255,255,255,.18)', color: '#fff', display: 'grid', placeItems: 'center', cursor: 'pointer' }}><Icon name="x" style={{ width: 16, height: 16 }} /></button>
@@ -160,7 +160,7 @@ function ObView({ run, what, onClose }) {
     body = <ObCardPreview run={run} />;
   }
   return ReactDOM.createPortal((
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+    <div className="pd-plain" onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
       <div role="dialog" aria-modal="true" aria-label={title} onClick={ev => ev.stopPropagation()} className="card" style={{ width: what === 'email' ? 'min(680px,100%)' : 'min(560px,100%)', maxHeight: '92vh', overflowY: 'auto', padding: 18 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
           <h3 style={{ flex: 1, fontSize: 17, margin: 0 }}>{title}</h3>
@@ -243,7 +243,7 @@ function ObNpi({ run, canCheck, onClose, onSaved, flash }) {
   return (
     <ObPopup icon="shield" iconColor="oklch(0.55 0.12 70)" onClose={onClose} labelledBy="ob-npi-t">
       <div style={{ padding: '18px 30px 0' }}>
-        <h2 id="ob-npi-t" style={{ fontSize: 25, lineHeight: 1.15, margin: '10px 0 0' }}>{n.number ? 'NPI ' + n.number : 'No NPI'}</h2>
+        <h2 className="pd-name" id="ob-npi-t" style={{ fontSize: 25, lineHeight: 1.15, margin: '10px 0 0' }}>{n.number ? 'NPI ' + n.number : 'No NPI'}</h2>
       </div>
       {n.number && (
         <div style={{ margin: '18px 30px 0', border: '1px solid var(--line)', borderRadius: 14, textAlign: 'left', fontSize: 14, overflow: 'hidden' }}>
@@ -306,7 +306,7 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
         <div style={{ marginTop: -36, position: 'relative', width: 'fit-content', borderRadius: 26, boxShadow: '0 8px 24px rgba(0,0,0,.1)' }}><PhotoAvatar emp={{ id: run.empId, name: run.name }} size={72} style={{ borderRadius: 26 }} /></div>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '12px 18px', marginTop: 12 }}>
           <div style={{ flex: 1, minWidth: 220 }}>
-            <h2 style={{ margin: 0, fontSize: 26, lineHeight: 1.15 }}>{run.name}</h2>
+            <h2 className="pd-name" style={{ margin: 0, fontSize: 26, lineHeight: 1.15 }}>{run.name}</h2>
             <div style={{ color: 'var(--ink-2)', fontSize: 14.5 }}>{sub}</div>
           </div>
           {obChip(`${done} of ${steps.length} Done`, 'neutral')}
@@ -382,7 +382,7 @@ function OnboardingStatus({ me, access, employees, onApplicants, onNewHire, onOp
   };
 
   return (
-    <div className="fade-in">
+    <div className="fade-in pd-plain">
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
         <h1 style={{ fontSize: 'clamp(22px,3vw,28px)' }}>Onboarding</h1>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -475,7 +475,7 @@ function NewHireForm({ me, access, offices, onBack, onOpenApplicant }) {
 
   if (sent) {
     return (
-      <div className="fade-in" style={{ maxWidth: 560, margin: '8px auto' }}>
+      <div className="fade-in pd-plain" style={{ maxWidth: 560, margin: '8px auto' }}>
         <div className="card" style={{ padding: 'clamp(26px,5vw,40px)', textAlign: 'center' }}>
           <div style={{ width: 64, height: 64, margin: '0 auto', borderRadius: '50%', background: 'var(--ok-soft)', color: 'var(--ok)', display: 'grid', placeItems: 'center' }}><Icon name="check" style={{ width: 34, height: 34 }} /></div>
           <h2 style={{ fontSize: 23, marginTop: 14 }}>Sent to HR</h2>
@@ -491,7 +491,7 @@ function NewHireForm({ me, access, offices, onBack, onOpenApplicant }) {
   }
 
   return (
-    <div className="fade-in">
+    <div className="fade-in pd-plain">
       <button className="btn btn-quiet" onClick={onBack} style={{ marginBottom: 14, marginLeft: -10 }}><Icon name="arrowLeft" /> Back</button>
       <h1 style={{ fontSize: 'clamp(22px,3vw,28px)', marginBottom: 18 }}>New hire</h1>
       <div className="card" style={{ padding: 'var(--pad)' }}>
