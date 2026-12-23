@@ -6,7 +6,7 @@
    file only reads it: stepsFor(run) → [{ key, label, state, chip, text, card, mono }]
      state  'done' | 'waiting' | 'flag' | 'error'. Only 'done' counts as done, so a run
             with an error step never reads as all done.
-     chip   the badge on the page ("Sent · Test", "Mismatch", "1 of 2 Done")
+     chip   the badge on the page ("Sent", "Mismatch", "1 of 2 Done")
      text   the line under the step's name on the page
      card   the text on the right of the step's line on the Chat card
      mono   text is an error label, shown in code style */
@@ -17,7 +17,7 @@
      confirmed with IT. An account marked auto is made by the portal (Google Workspace);
      the rest are made by a person. An account item on a run can carry:
        doneAt, doneByName   made (by a person, or 'People Portal')
-       test                 Test mode: shown what would be made, nothing made
+       test                 the Email switch was on Test, so the account was not made
        error                the portal tried and could not ('google · no admin connected') */
   const ACCOUNTS = {
     dentist: [
@@ -90,7 +90,7 @@
     const res = c.result || {};
     const how = res.how ? res.how.charAt(0).toUpperCase() + res.how.slice(1) : '';
     if (c.outcome === 'called') return { key: 'call', label: name, state: 'done', chip: how || 'Called', text: [c.to, time(c.at)].filter(Boolean).join(' · '), card: (how || 'Called') + ' ' + when(res.at || c.at) };
-    if (c.outcome === 'test') return { key: 'call', label: name, state: 'done', chip: (how || 'Called') + ' · Test', text: `${c.to} → ${c.phones === 1 ? '1 test phone' : (c.phones || 2) + ' test phones'} · ${time(c.at)}`, card: 'Called test phones ' + when(c.at) };
+    if (c.outcome === 'test') return { key: 'call', label: name, state: 'done', chip: how || 'Called', text: 'Test Phones · ' + time(c.at), card: 'Called test phones ' + when(c.at) };
     if (c.outcome === 'scheduled') return { key: 'call', label: name, state: 'pending', chip: 'Scheduled', text: c.to + ' · ' + stamp(c.for), card: 'Scheduled for ' + stamp(c.for) };
     if (c.outcome === 'skipped') {
       const why = /calling hours/.test(c.reason || '') || !c.reason ? 'No calling hours left before their first day' : c.reason.charAt(0).toUpperCase() + c.reason.slice(1);
@@ -119,34 +119,33 @@
 
     const e = r.email || {};
     if (e.outcome === 'sent') steps.push({ key: 'email', label: 'Welcome Email', state: 'done', chip: 'Sent', text: [e.to, time(e.at)].filter(Boolean).join(' · '), card: 'Sent ' + when(e.at) });
-    else if (e.outcome === 'test') steps.push({ key: 'email', label: 'Welcome Email', state: 'done', chip: 'Sent · Test', text: `${e.to} → test inbox · ${time(e.at)}`, card: 'Sent to test inbox ' + when(e.at) });
+    else if (e.outcome === 'test') steps.push({ key: 'email', label: 'Welcome Email', state: 'done', chip: 'Sent', text: 'Test Inbox · ' + time(e.at), card: 'Sent to test inbox ' + when(e.at) });
     else steps.push(err('email', 'Welcome Email', label('email', e.reason)));
 
     const t = r.text || {};
     if (t.outcome === 'sent') steps.push({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Sent', text: [t.to, time(t.at)].filter(Boolean).join(' · '), card: 'Sent ' + when(t.at) });
-    else if (t.outcome === 'test') steps.push({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Sent · Test', text: `${t.to} → ${t.phones === 1 ? '1 test phone' : (t.phones || 2) + ' test phones'} · ${time(t.at)}`, card: 'Sent to test phones ' + when(t.at) });
+    else if (t.outcome === 'test') steps.push({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Sent', text: 'Test Phones · ' + time(t.at), card: 'Sent to test phones ' + when(t.at) });
     else if (t.outcome === 'skipped') steps.push({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Skipped', text: 'Didn’t sign up for texts', card: 'Skipped: didn’t sign up for texts' });
     else steps.push(err('text', 'Welcome Text', label('text', t.reason)));
 
     if (r.provider) {
       steps.push(npiStep(r.npi));
-      steps.push(err('license', 'State License Check', 'license · no registry connected'));
-      if (r.kind === 'dentist') steps.push(err('dea', 'DEA Check', 'dea · no registry connected'));
+      steps.push({ key: 'license', label: 'State License Check', state: 'pending', chip: 'Not Checked', text: '', card: 'Not checked' });
+      if (r.kind === 'dentist') steps.push({ key: 'dea', label: 'DEA Check', state: 'pending', chip: 'Not Checked', text: '', card: 'Not checked' });
     }
 
     const items = r.accounts || [];
-    const checked = items.filter(a => a.doneAt || a.test).length;
+    const checked = items.filter(a => a.doneAt).length;
     const all = items.length > 0 && checked === items.length;
     const failed = items.find(a => a.error && !a.doneAt);
     const people = items.some(a => !a.auto && !a.doneAt);
-    steps.push({ key: 'accounts', label: 'Accounts', state: all ? 'done' : failed && !people ? 'error' : 'waiting', chip: `${checked} of ${items.length} Done`, text: '',
-      card: all ? 'Done' : people ? 'Waiting on IT/HR' : failed.error, items });
+    steps.push({ key: 'accounts', label: 'Accounts', state: all ? 'done' : people ? 'waiting' : failed ? 'error' : 'pending', chip: `${checked} of ${items.length} Done`, text: '',
+      card: all ? 'Done' : people ? 'Waiting on IT/HR' : failed ? failed.error : 'Not created', items });
 
     steps.push(callStep(r.call));
 
     const c = r.chat || {};
-    if (c.outcome === 'posted') steps.push({ key: 'chat', label: 'Team Recap in Google Chat', state: 'done', chip: 'Posted', text: 'Card · ' + time(c.at), card: '' });
-    else if (c.outcome === 'test') steps.push({ key: 'chat', label: 'Team Recap in Google Chat', state: 'done', chip: 'Posted · Test', text: 'Card · ' + time(c.at), card: '' });
+    if (c.outcome === 'posted' || c.outcome === 'test') steps.push({ key: 'chat', label: 'Team Recap in Google Chat', state: 'done', chip: 'Posted', text: 'Card · ' + time(c.at), card: '' });
     else steps.push(err('chat', 'Team Recap in Google Chat', label('chat', c.reason)));
     return steps;
   }

@@ -46,10 +46,9 @@ function obDay(iso) {
 /* ---------- the onboarding run: a hire's steps, from api/onboarding ---------- */
 const OB = () => window.PD_ONBOARDING;
 const OB_STEP_ICON = { offer: 'pen', record: 'users', email: 'mail', text: 'chat', npi: 'shield', license: 'shield', dea: 'shield', accounts: 'list', call: 'phone', chat: 'comment' };
-const obTone = (s) => (s.state === 'error' ? 'error' : s.state === 'flag' || /Test/.test(s.chip) ? 'warn' : s.state === 'done' ? 'ok' : 'neutral');
+const obTone = (s) => (s.state === 'error' ? 'error' : s.state === 'done' ? 'ok' : 'neutral');
 const OB_CHIP = {
   ok: { background: 'var(--ok-soft)', color: 'var(--ok)' },
-  warn: { background: 'var(--warn-soft)', color: 'oklch(0.45 0.11 70)' },
   error: { background: 'var(--danger-soft)', color: 'var(--danger)' },
   neutral: { background: 'var(--surface-2)', color: 'var(--ink-2)', border: '1px solid var(--line)' },
 };
@@ -58,13 +57,10 @@ const OB_STRIPE = { background: 'repeating-linear-gradient(135deg,transparent,tr
 
 function ObDot({ step, line }) {
   const tone = obTone(step);
-  const testDone = step.state === 'done' && /Test/.test(step.chip);
   const look = tone === 'error' ? { background: 'var(--danger-soft)', color: 'var(--danger)', border: '1.5px solid var(--danger)' }
-    : tone === 'warn' && !testDone ? { background: 'var(--warn)', color: '#fff' }
-    : testDone ? { background: 'var(--accent)', color: '#fff' }
     : step.state === 'done' ? { background: 'var(--ok)', color: '#fff' }
     : { background: 'var(--surface)', color: 'var(--ink-2)', border: '1.5px solid var(--line-strong, var(--line))' };
-  const icon = step.state === 'done' && !testDone ? 'check' : OB_STEP_ICON[step.key] || 'dots';
+  const icon = step.state === 'done' ? 'check' : OB_STEP_ICON[step.key] || 'dots';
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none' }}>
       <div style={{ width: 32, height: 32, borderRadius: '50%', display: 'grid', placeItems: 'center', boxSizing: 'border-box', ...look }}>
@@ -335,7 +331,7 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
                                 ? <span style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600 }}>{[a.doneByName, OB().stamp(a.doneAt)].filter(Boolean).join(' · ')}</span>
                                 : <button className="btn btn-quiet pd-read" onClick={() => setChecking(a)} style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600, padding: '4px 6px' }}>{[a.doneByName, OB().stamp(a.doneAt)].filter(Boolean).join(' · ')}</button>)
                             : a.test
-                              ? obChip('Would Create · Test', 'warn')
+                              ? <span style={{ fontSize: 13, color: 'var(--ink-2)', fontWeight: 600 }}>Not Created</span>
                               : a.auto
                                 ? <>
                                     {a.error && <span style={{ fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: 13, color: 'var(--danger)' }}>{a.error}</span>}

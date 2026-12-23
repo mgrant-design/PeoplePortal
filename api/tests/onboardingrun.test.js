@@ -54,13 +54,14 @@ test('the account checklist follows the role', () => {
 });
 
 test('a step in an error state never counts as done', () => {
-  const steps = R.stepsFor({ provider: true, kind: 'dentist', email: { outcome: 'sent', to: 'x@y.com', at: '2026-12-16T14:02:00Z' }, text: { outcome: 'skipped' },
+  const steps = R.stepsFor({ provider: true, kind: 'dentist', email: { outcome: 'sent', to: 'x@y.com', at: '2026-12-16T14:02:00Z' }, text: { outcome: 'failed', reason: 'not configured' },
     npi: { status: 'match', number: '1234567893' }, accounts: [{ key: 'g', label: 'G', doneAt: 'x' }], chat: { outcome: 'posted', at: 'x' } });
   assert.deepEqual(steps.map(s => s.key), ['offer', 'record', 'email', 'text', 'npi', 'license', 'dea', 'accounts', 'call', 'chat']);
-  assert.deepEqual(steps.filter(s => s.state === 'error').map(s => s.text), ['license · no registry connected', 'dea · no registry connected']);
+  assert.deepEqual(steps.filter(s => s.state === 'error').map(s => s.text), ['text · not configured']);
   assert.equal(steps.find(s => s.key === 'call').chip, 'Not Yet');
-  assert.equal(R.progressLine(steps), '7 of 10 done · 2 errors');
-  assert.equal(R.currentStep(steps).key, 'license');
+  for (const k of ['license', 'dea']) assert.equal(steps.find(s => s.key === k).chip, 'Not Checked');
+  assert.equal(R.progressLine(steps), '6 of 10 done · 1 error');
+  assert.equal(R.currentStep(steps).key, 'text');
 });
 
 test('a signed offer starts one run: welcome email and text, NPI check, accounts and the Chat card', async () => {
@@ -154,7 +155,7 @@ test('in Test mode no Google account is made: what would be made goes to the Out
     const entry = outbox.find(o => o.channel === 'account');
     assert.ok(entry); assert.match(entry.body, /jordan\.alvarez@puredental\.com/); assert.match(entry.body, /clinical@puredental\.com, hygiene@puredental\.com/);
     const acc = R.stepsFor(run).find(s => s.key === 'accounts');
-    assert.equal(acc.chip, '1 of 2 Done');
+    assert.equal(acc.chip, '0 of 2 Done');
   } finally { process.env.NOTIFY_MODE = prev; }
 });
 test('the sign-in email has the work email, the temporary password and a Sign In button', () => {
@@ -167,8 +168,8 @@ test('the sign-in email has the work email, the temporary password and a Sign In
 
 test('the Welcome Call step shows how the call went', () => {
   const step = (call) => R.stepsFor({ call, accounts: [{ key: 'g', label: 'G', doneAt: 'x' }] }).find(s => s.key === 'call');
-  assert.equal(step({ outcome: 'test', to: '6315550100', phones: 2, at: '2026-12-16T14:02:00Z' }).chip, 'Called · Test');
-  assert.equal(step({ outcome: 'test', to: '6315550100', phones: 2, at: 'x', result: { how: 'voicemail' } }).chip, 'Voicemail · Test');
+  assert.equal(step({ outcome: 'test', to: '6315550100', phones: 2, at: '2026-12-16T14:02:00Z' }).chip, 'Called');
+  assert.equal(step({ outcome: 'test', to: '6315550100', phones: 2, at: 'x', result: { how: 'voicemail' } }).chip, 'Voicemail');
   assert.equal(step({ outcome: 'called', to: '6315550100', at: 'x', result: { how: 'answered' } }).chip, 'Answered');
   assert.equal(step({ outcome: 'scheduled', to: '6315550100', for: '2026-12-21T14:00:00Z' }).state, 'pending');
   assert.equal(step({ outcome: 'skipped' }).chip, 'Skipped');
