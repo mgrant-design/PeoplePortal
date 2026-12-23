@@ -12,11 +12,10 @@ test('the Documents tab has no Print button that does nothing', () => {
   assert.doesNotMatch(docsTab, /Print/);
 });
 test('a record with no events starts empty and says so plainly', () => {
-  const start = src.slice(src.indexOf('const [events, setEvents] = useState('), src.indexOf('const [logging, setLogging]'));
-  assert.match(start, /: \[\]/);
+  assert.match(src, /const \[events, setEvents\] = useState\(\[\]\)/);
   assert.match(src, /filter === 'All' \? 'No events on file\.'/);
 });
 test('a new event is dated today unless changed', () => {
   const form = src.slice(src.indexOf('function LogEventForm'), src.indexOf('function EventCard'));
-  assert.match(form, /useState\(todayIso\)/);
+  assert.match(form, /useState\(old \? old\.date : todayIso\)/);
 });

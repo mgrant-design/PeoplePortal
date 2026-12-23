@@ -163,7 +163,7 @@ function PersonalPanel({ emp, canEdit, onSaved }) {
 }
 
 /* ================= Employment ================= */
-function EmploymentPanel({ emp, access, canEditHours, onEditWork, canEditWork }) {
+function EmploymentPanel({ emp, pay, access, canEditHours, onEditWork, canEditWork }) {
   const [profile, setProfile, state] = useRegProfile(emp);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(null);
@@ -200,7 +200,7 @@ function EmploymentPanel({ emp, access, canEditHours, onEditWork, canEditWork })
       </div>
 
       <EdSection title="Work details">
-        <EdFacts items={[['Job title', emp.jobTitle], ['Department', emp.department], ['Works at', home], ['Manager', emp.manager], ['Hired on', emp.startDate], ['Employment type', emp.employmentType], ['Status', emp.status + (emp.status === 'On Leave' && emp.leaveType ? ' (' + emp.leaveType + ')' : '')], ['Orientation', emp.orientation]]} />
+        <EdFacts items={[['Job title', emp.jobTitle], ['Department', emp.department], ['Works at', home], ['Manager', emp.manager], ['Hired on', emp.startDate], ['Employment type', emp.employmentType], ...(pay === undefined ? [] : [['Pay', pay]]), ['Status', emp.status + (emp.status === 'On Leave' && emp.leaveType ? ' (' + emp.leaveType + ')' : '')], ['Orientation', emp.orientation]]} />
       </EdSection>
 
       <EdSection title="Regular working hours" sub="The standing week this person normally works. The scheduler uses it to build weeks and to check overtime."

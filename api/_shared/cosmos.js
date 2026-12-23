@@ -156,14 +156,16 @@ function applyAccessControl(usersByEmail, accessDocs) {
    titles/managers/users/offboarding). Most write endpoints need these to resolve the
    caller and check permissions, so this saves repeating the two reads everywhere. */
 async function loadRosterAndSupport() {
-  const employees = (await module.exports.listAll(collPath('roster'))).map(strip);
+  let employees = await module.exports.listAll(collPath('roster'));
 
   let support = null;
   try {
     const appDocs = await module.exports.listAll(collPath('appState'));
     const doc = appDocs.find(d => d.id === 'roster-support');
     if (doc) support = strip(doc);
+    employees = await require('./transfers').applyDue(employees, appDocs);   // a transfer whose day has come happens before access is worked out
   } catch (e) { /* support is optional */ }
+  employees = employees.map(strip);
 
   // Fold the dedicated accessControl store into support.users so every caller of this
   // helper sees final permissions from one place (accessControl is authoritative).

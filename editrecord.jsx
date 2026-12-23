@@ -106,17 +106,19 @@ async function addToOrgList(section, name) {
   await saveOrgSection(section, [...base, { id: 'new' + Date.now(), name: clean }]);
 }
 
+function listChoices(field) {
+  /* departments and job titles come from the lists kept under Organization, when there are any */
+  const kept = field === 'department' ? 'departments' : field === 'jobTitle' ? 'titles' : null;
+  const cfg = kept && window.HR && Array.isArray(window.HR[kept]) ? window.HR[kept].map(x => String((x && x.name) || x || '').trim()).filter(Boolean) : [];
+  if (cfg.length) return [...new Set(cfg)].sort((a, b) => a.localeCompare(b));
+  const key = field === 'location' ? e => e.location || e.loc : e => e[field];
+  const set = new Set();
+  (typeof EMPLOYEES === 'undefined' ? [] : EMPLOYEES).forEach(e => { const v = String(key(e) || '').trim(); if (v && v !== 'Unassigned') set.add(v); });
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+
 function ListSelect({ field, value, style, onChange }) {
-  const options = useMemo(() => {
-    /* departments and job titles come from the lists kept under Organization, when there are any */
-    const kept = field === 'department' ? 'departments' : field === 'jobTitle' ? 'titles' : null;
-    const cfg = kept && window.HR && Array.isArray(window.HR[kept]) ? window.HR[kept].map(x => String((x && x.name) || x || '').trim()).filter(Boolean) : [];
-    if (cfg.length) return [...new Set(cfg)].sort((a, b) => a.localeCompare(b));
-    const key = field === 'location' ? e => e.location || e.loc : e => e[field];
-    const set = new Set();
-    (typeof EMPLOYEES === 'undefined' ? [] : EMPLOYEES).forEach(e => { const v = String(key(e) || '').trim(); if (v && v !== 'Unassigned') set.add(v); });
-    return [...set].sort((a, b) => a.localeCompare(b));
-  }, [field]);
+  const options = useMemo(() => listChoices(field), [field]);
   const section = field === 'department' ? 'departments' : field === 'jobTitle' ? 'titles' : null;
   const noun = field === 'department' ? 'department' : 'job title';
   const [adding, setAdding] = useState(false);
@@ -489,4 +491,4 @@ function AddEmployeeModal({ offices, preset, onCreated, onClose }) {
   );
 }
 
-Object.assign(window, { addToOrgList, PHONE_COUNTRIES, parsePhone, formatPhone, cleanPhone, PhoneInput, saveEmpRecord, deriveEmp, applyEmpToRoster, EditRecordModal, AddEmployeeModal, ADMIN_FIELDS, MANAGER_FIELDS, domainForOffice });
+Object.assign(window, { addToOrgList, listChoices, PHONE_COUNTRIES, parsePhone, formatPhone, cleanPhone, PhoneInput, saveEmpRecord, deriveEmp, applyEmpToRoster, EditRecordModal, AddEmployeeModal, ADMIN_FIELDS, MANAGER_FIELDS, domainForOffice });

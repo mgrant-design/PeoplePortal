@@ -21,28 +21,15 @@ function tardiness(punches) {
    Real time-clock punches come from actual clock-ins. */
 function paychexSeed(empId, loc) { return []; }
 
-/* ===================== Employee relations store ===================== */
-/* NO BACKEND. Employee-relations events have no /api endpoint yet — in-memory only,
-   gone on reload. No localStorage. */
-let _relations = {};
-function loadRelations() { return _relations; }
-function persistRelations(r) { _relations = r || {}; }
-function getRelations(empId) { return (loadRelations()[empId] || []).slice().sort((a, b) => b.date.localeCompare(a.date)); }
-function addRelationEvent(empId, ev) {
-  const all = loadRelations();
-  const item = { id: ev.id || ('e' + Date.now()), ...ev };
-  all[empId] = [item, ...(all[empId] || [])];
-  persistRelations(all);
-  return item;
-}
+/* log an event on someone's Employee Relations tab (api/relations) */
+const addRelationEvent = (empId, event) => pdApi('/api/relations', { method: 'POST', body: { action: 'log', empId, event } });
 
 /* Empty seed exports retained so any module importing them doesn't break. */
-const RELATIONS_SEED = {};
 const REVIEWS_SEED = {};
 
 Object.assign(window, {
   LATE_GRACE_MIN, COACHING_LATE_THRESHOLD,
   punchLateMin, isLatePunch, tardiness, paychexSeed,
-  loadRelations, persistRelations, getRelations, addRelationEvent,
-  RELATIONS_SEED, REVIEWS_SEED,
+  addRelationEvent,
+  REVIEWS_SEED,
 });

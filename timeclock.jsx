@@ -180,26 +180,28 @@ function TimeClock({ me, access, offices, teamList, flash }) {
       {!mine ? (!err && <div style={{ padding: 32, textAlign: 'center', color: 'var(--ink-3)' }}>Loading…</div>) : <>
         {tab === 'Clock' && <ClockPanel me={me} offices={offices} mine={mine} act={act} busy={busy} />}
         {tab === 'My timesheet' && <TimesheetTable punches={mine.punches} canApprove={false} threshold={mine.overtimeThreshold} weekStart={mine.weekStart} />}
-        {tab === 'Team timesheets' && <TeamTimesheets team={teamWithData} onApprove={approve} weekStart={mine.weekStart} authorLabel={`${me.name} · ${access.label}`} flash={flash} />}
+        {tab === 'Team timesheets' && <TeamTimesheets team={teamWithData} onApprove={approve} weekStart={mine.weekStart} flash={flash} />}
       </>}
     </div>
   );
 }
 
-function TeamTimesheets({ team, onApprove, weekStart, authorLabel, flash }) {
+function TeamTimesheets({ team, onApprove, weekStart, flash }) {
   const [open, setOpen] = useState(null);
   const [coached, setCoached] = useState({});
   const threshold = (typeof COACHING_LATE_THRESHOLD === 'number') ? COACHING_LATE_THRESHOLD : 3;
-  const logCoaching = (emp, late) => {
-    if (typeof addRelationEvent !== 'function') return;
-    addRelationEvent(emp.id, {
-      id: 'e' + Date.now(), type: 'coaching', date: new Date().toISOString().slice(0, 10),
-      title: 'Coaching — repeated late arrivals',
-      notes: `The time clock shows ${late.count} late clock-ins in the last six weeks, ${late.totalMin} minutes in all.`,
-      author: authorLabel || 'Manager', ack: 'awaiting',
-    });
-    setCoached(c => ({ ...c, [emp.id]: true }));
-    flash && flash(`Coaching note logged to ${emp.name}'s record`);
+  const logCoaching = async (emp, late) => {
+    const d = new Date();
+    try {
+      await addRelationEvent(emp.id, {
+        type: 'coaching', date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
+        title: 'Coaching — repeated late arrivals',
+        notes: `The time clock shows ${late.count} late clock-ins in the last six weeks, ${late.totalMin} minutes in all.`,
+        ack: 'awaiting',
+      });
+      setCoached(c => ({ ...c, [emp.id]: true }));
+      flash && flash(`Coaching note logged to ${emp.name}'s record`);
+    } catch (e) { flash && flash(e.message || 'The coaching note was not saved'); }
   };
   return (
     <div>
