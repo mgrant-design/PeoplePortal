@@ -1,0 +1,15 @@
+name: Interview Calls
+on:
+  schedule:
+    - cron: '0 15 * * 1-5'
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call interviewcalls
+        run: |
+          code=$(curl -s -o answer.json -w "%{http_code}" -X POST "https://nice-mud-064dd7610.7.azurestaticapps.net/api/interviewcalls" \
+            -H "X-Retention-Secret: ${{ secrets.RETENTION_JOB_SECRET }}")
+          echo "Answered HTTP $code"
+          head -c 500 answer.json; echo
+          [ "$code" -lt 400 ]

@@ -91,4 +91,7 @@ function nextBusinessDay(now) {
   return '';
 }
 
-module.exports = { signed, api, configured, callingTime, firstDayAt, nextBusinessDay };
+/* 'Tuesday, Dec 29' for '2026-12-29' */
+const dayName = (day) => { const d = new Date(day + 'T12:00:00Z'); return Number.isNaN(+d) ? '' : d.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' }); };
+
+module.exports = { dayName, signed, api, configured, callingTime, firstDayAt, nextBusinessDay };

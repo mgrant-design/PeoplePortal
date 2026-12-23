@@ -311,19 +311,21 @@ async function recordReply(messageSid) {
 const callEntryId = (callId) => 'ob-call-' + String(callId).replace(/[\/\\?#]/g, '_');
 /* One call to one person → { placed, scheduled?, redirected?, sentTo?, recorded?, skipped?, reason?, callIds? }.
    Never throws. `vars` are what Riley says (the call flow's details), `metadata` comes back
-   with the call's result, `firstDay` is the hire's first-day timestamp.
+   with the call's result, `firstDay` is the hire's first-day timestamp (or an interview's start).
+   `voicemail` replaces the welcome call's voicemail message; `applicantId` files it under an applicant.
      Live  rings the person, inside calling hours only (_shared/retell.js callingTime):
            outside them the call is scheduled for the next opening, and when that would
            be at or after their first day it is skipped.
      Test  rings the test phones right away, any hour, with the same details.
    Each call that rings is saved; what was said is added when Retell reports it (recordCall). */
-async function placeCall({ to, name, email: personEmail, vars, why, metadata, firstDay }) {
+async function placeCall({ to, name, email: personEmail, vars, why, metadata, firstDay, applicantId, voicemail }) {
   if (!retell.configured()) return { placed: false, reason: 'not configured' };
   const live = (await currentMode('call')) === 'live';
   const who = name ? `${name} (${to || 'no number'})` : String(to || '');
-  const entry = { live, channel: 'call', why: why || '', people: [{ name: name || '', email: String(personEmail || '').toLowerCase(), phone: sms.normPhone(to) || '' }], intended: [who], subject: '', body: '', direction: 'outbound' };
+  const entry = { live, channel: 'call', why: why || '', people: [{ name: name || '', email: String(personEmail || '').toLowerCase(), phone: sms.normPhone(to) || '' }], intended: [who], subject: '', body: '', direction: 'outbound', ...(applicantId ? { applicantId } : {}) };
   const from = process.env.RETELL_FROM_NUMBER.trim(), agent = process.env.RETELL_AGENT_ID.trim();
-  const ring = (num) => retell.api('POST', '/v2/create-phone-call', { from_number: from, to_number: num, override_agent_id: agent, retell_llm_dynamic_variables: vars, metadata });
+  const own = voicemail ? { agent_override: { agent: { voicemail_option: { action: { type: 'static_text', text: voicemail } } } } } : {};
+  const ring = (num) => retell.api('POST', '/v2/create-phone-call', { from_number: from, to_number: num, override_agent_id: agent, ...own, retell_llm_dynamic_variables: vars, metadata });
   if (live) {
     const num = sms.normPhone(to);
     if (!num) return { placed: false, reason: 'no mobile number on file' };
@@ -333,8 +335,8 @@ async function placeCall({ to, name, email: personEmail, vars, why, metadata, fi
     if (at === null) return { placed: false, skipped: true, reason: 'no calling hours left before their first day' };
     try {
       if (at > now + 60000) {
-        await retell.api('POST', '/create-batch-call', { name: "Riley's welcome call: " + (name || num), from_number: from, trigger_timestamp: at,
-          tasks: [{ to_number: num, override_agent_id: agent, retell_llm_dynamic_variables: vars, metadata }] });
+        await retell.api('POST', '/create-batch-call', { name: (voicemail ? "Riley's interview call: " : "Riley's welcome call: ") + (name || num), from_number: from, trigger_timestamp: at,
+          tasks: [{ to_number: num, override_agent_id: agent, ...own, retell_llm_dynamic_variables: vars, metadata }] });
         return { placed: false, scheduled: new Date(at).toISOString() };
       }
       const c = await ring(num);
@@ -448,7 +450,8 @@ async function blockNumber(number, reason, name) {
 
 /* How a finished call ended, in the words the Messages page shows. Riley saves `outcome`
    at the record boxes of her call flow; the rest comes from how Retell says the call ended. */
-const ENDED = { wrong_number: 'Wrong number', not_starting: 'Not starting', not_picked_up: 'Not picked up', no_response: 'No response', try_again: 'Not available', voicemail: 'Voicemail' };
+const ENDED = { wrong_number: 'Wrong number', not_starting: 'Not starting', not_picked_up: 'Not picked up', no_response: 'No response', try_again: 'Not available', voicemail: 'Voicemail',
+  confirmed: 'Confirmed', cannot_make_it: "Can't make it" };
 function callHow(call) {
   const said = (call && call.collected_dynamic_variables) || {}, why = String((call && call.disconnection_reason) || '');
   if (ENDED[said.outcome]) return ENDED[said.outcome];

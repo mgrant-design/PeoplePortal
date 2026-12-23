@@ -17,6 +17,8 @@
           every call       what was said is saved with the call, for the Messages page.
           the run          a call the onboarding run placed (metadata.runId) saves how it went
                            on the run's Welcome Call step: answered, voicemail or no answer.
+        A call confirming an interview (metadata.interview) goes to _shared/interviewcalls.js instead.
+
         Every other event gets 204 and nothing else.
 
         Calls that connect an employee to someone (metadata.join) also report each transfer
@@ -37,6 +39,7 @@
 const outbound = require('../_shared/outbound');
 const retell = require('../_shared/retell');
 const onboarding = require('../_shared/onboarding');
+const interviewCalls = require('../_shared/interviewcalls');
 
 /* trying again when nobody was reached: how many calls in all, and how long to wait between */
 const TRIES = 3, WAIT_MS = 3 * 60 * 60 * 1000;
@@ -144,6 +147,17 @@ module.exports = async function (context, req) {
     return;
   }
   done.saved = await outbound.recordCall(call);
+
+  /* a call confirming an interview: the manager is told what it came to, and none of the
+     new-hire follow-ups apply */
+  if (call.metadata && call.metadata.interview) {
+    const end = outbound.callHow(call).toLowerCase();
+    if (end === 'wrong number' || end === 'asked not to be called') done.blocked = await outbound.blockNumber(call.to_number, end, `${known.first_name || ''} ${known.last_name || ''}`.trim());
+    try { done.interview = await interviewCalls.finished(context, call); } catch (e) { done.interview = { error: e.message }; }
+    context.log('retellwebhook', call.call_id, JSON.stringify(done));
+    context.res = { status: 200, headers: { 'Content-Type': 'application/json' }, body: done };
+    return;
+  }
 
   if (said.question || said.question_or_message || said.message) {
     const to = hrAddress();
