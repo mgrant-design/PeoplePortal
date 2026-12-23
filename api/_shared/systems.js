@@ -30,6 +30,9 @@ const yes = (v) => v === true || v === 1 || /^(y|1|true)$/i.test(text(v));
 const distinct = (list) => [...new Set(list.map(text).filter(Boolean))];
 
 /* ---- matching ---- */
+/* the same mailbox on the company's other addresses */
+const OURS = ['puredental.com', 'puredentalimplants.com', 'foureversmile.com'];
+const sisters = (m) => { const [name, at] = m.split('@'); return name && OURS.includes(at) ? OURS.filter(d => d !== at).map(d => name + '@' + d) : []; };
 /* → (row) => the one employee it belongs to, or null. row: { emails, first, last } */
 function finder(employees) {
   const byEmail = new Map(), byName = new Map();
@@ -42,8 +45,8 @@ function finder(employees) {
   return (row) => {
     const emails = (row.emails || []).map(lower).filter(Boolean);
     if (!emails.length) return only(byName.get(nameKey(row.first, row.last)));
-    const hits = [...new Set(emails.flatMap(m => byEmail.get(m) || []))];
-    return only(hits);
+    const hits = (list) => [...new Set(list.flatMap(m => byEmail.get(m) || []))], exact = hits(emails);
+    return only(exact.length ? exact : hits(emails.flatMap(sisters)));
   };
 }
 /* every row with the person it belongs to, grouped: Map(employee id → rows). An email several

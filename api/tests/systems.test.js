@@ -84,6 +84,13 @@ test('nobody is guessed at', async () => {
   assert.equal(of(b, 's1').systems, undefined); assert.equal(of(b, 's2').systems, undefined, 'two people with one name');
   assert.equal(of(b, 'h1').systems, undefined, 'a login under another email is not matched by name');
 });
+test('a person listed under the company\'s other address is still them, unless someone has that exact one', () => {
+  const { finder } = require('../_shared/systems');
+  const ann = { id: 'a', first: 'Ann', last: 'One', workEmail: 'ann@puredental.com' }, bo = { id: 'b', first: 'Bo', last: 'Two', workEmail: 'bo@puredental.com' }, bo2 = { id: 'c', first: 'Bo', last: 'Three', workEmail: 'bo@puredentalimplants.com' };
+  const find = finder([ann, bo, bo2]), id = (m) => (find({ emails: [m] }) || {}).id;
+  assert.equal(id('Ann@puredentalimplants.com'), 'a'); assert.equal(id('bo@puredentalimplants.com'), 'c'); assert.equal(id('bo@puredental.com'), 'b');
+  assert.equal(id('bo@foureversmile.com'), undefined, 'two possible people'); assert.equal(id('ann@example.com'), undefined);
+});
 test('credentials are filled in for providers, and what is typed stays', async () => {
   const w = world(); await w.job(); const b = await w.roster(hal), d = of(b, 'd1');
   assert.deepEqual([d.npi, d.dea, d.license, d.providerType], ['1234567890', 'FD1', 'TYPED-1', 'Dentist']);
