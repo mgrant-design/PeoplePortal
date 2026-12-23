@@ -509,7 +509,7 @@ function MsgStyles() {
 .msg-one .msg-head{grid-column:1 / 3}
 .msg-one .msg-reader{grid-row:2 / 4}
 .msg-todo{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--accent-strong);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
-.msg-search{flex:1;max-width:260px}
+.msg-search{flex:1;max-width:260px}:is([data-font=terminal],[data-font=bold])[data-textsize=l] .msg-head{gap:8px}:is([data-font=terminal],[data-font=bold])[data-textsize=l] .msg-search{padding-inline:7px;font-size:12.5px}
 .msg-p{border-bottom:1px solid var(--line-soft)}
 .msg-pr,.msg-kr,.msg-mr{display:flex;align-items:center;gap:9px;width:100%;border:0;border-radius:var(--r-sm);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .msg-pr{padding:11px 10px;font-size:14.5px}.msg-pr b{font-weight:600;min-width:0}.msg-pr .msg-li-when,.msg-kr em{margin-left:auto}
@@ -531,7 +531,7 @@ function MsgStyles() {
 .msg-dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:var(--msg-p-line)}
 .msg-none{padding:20px;text-align:center;color:var(--ink-3);font-size:13.5px}
 .msg-reader{grid-column:2;grid-row:2;padding:18px;position:relative;container-type:inline-size}
-.msg-title{font-family:var(--font-display);font-size:18px;font-weight:600;letter-spacing:-0.01em;padding-right:100px}
+.msg-title{font-family:var(--font-display);font-size:calc(18px*var(--dk,1));font-weight:var(--dw,600);letter-spacing:var(--dt,-0.01em);padding-right:100px}
 .msg-sub{font-size:13px;color:var(--ink-2);padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .msg-sumbtn{position:absolute;top:16px;right:18px;font:inherit;font-size:13px;font-weight:700;padding:4px 12px;border-radius:var(--r-sm);border:1.5px solid var(--msg-p-line);background:none;color:var(--msg-p-ink);cursor:pointer}
 .msg-sumbtn.on{background:var(--msg-p-line);color:#fff}
@@ -601,7 +601,7 @@ function MsgStyles() {
 .msg-dia-c .msg-t-ch{font-size:13px}
 .msg-dia-c .msg-t-on,.msg-dia-c .msg-t-off{font-size:11.5px}
 .msg-dia-c .msg-send text{font-size:10.5px}
-@container (max-width:420px){.msg-bub{max-width:88%}.msg-title{font-size:16px}}
+@container (max-width:420px){.msg-bub{max-width:88%}.msg-title{font-size:calc(16px*var(--dk,1))}}
 @media (max-width:900px){
   .msg-head{grid-column:1 / 3}
   .msg-list{grid-row:2}
@@ -700,7 +700,7 @@ function Outbox({ flash, applicant, openPerson }) {
     setData(d => ({ ...d, entries: d.entries.map(e => (e.id === entry.id ? { ...e, info: entry.info } : e)) }));
   };
 
-  const title = <h1 style={{ fontSize: 'clamp(22px,3vw,28px)' }}>{applicant ? 'Messages · ' + applicant.name : 'Messages'}</h1>;
+  const title = <h1 style={{ fontSize: 'calc(clamp(22px, 3vw, 28px) * var(--dk, 1))' }}>{applicant ? 'Messages · ' + applicant.name : 'Messages'}</h1>;
   if (error && !data) return <div className="fade-in">{title}<p style={{ color: 'var(--ink-2)', marginTop: 10 }}>{error}</p></div>;
   if (!data) return <div className="fade-in">{title}<p style={{ color: 'var(--ink-3)', marginTop: 10 }}>Loading…</p></div>;
 
