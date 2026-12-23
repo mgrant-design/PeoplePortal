@@ -346,11 +346,12 @@ button { font-family: inherit; cursor: pointer; }
 [data-font="bold"] :is(h1, h2, h3, h4, .brand) { letter-spacing: 0.012em; }
 
 /* The hiring pages, their pop-ups and the Outbox set titles in the display face outside h1–h4 too.
-   Each face says how those are drawn: --dw weight, --dt tracking, --dk size. */
+   Each face says how those are drawn: --dw weight, --dt tracking, --dk size, --lw the width the
+   Applicants title row needs. */
 :is([data-font="editorial"], [data-font="sweet"]) { --dw: 400; --dt: normal; }
 [data-font="noir"] { --dw: 400; --dt: 0.01em; }
-[data-font="terminal"] { --dw: 400; --dt: -0.07em; --dk: 0.72; }
-[data-font="bold"] { --dt: 0.012em; --dk: 0.8; }
+[data-font="terminal"] { --dw: 400; --dt: -0.07em; --dk: 0.72; --lw: 800px; }
+[data-font="bold"] { --dt: 0.012em; --dk: 0.8; --lw: 800px; }
 [data-font="noir"] :is(.msg, .msg-pop) :is(button, input, select, textarea) { font-size-adjust: 0.6; }
 /* its long tails need the whole height of a menu */
 [data-font="noir"] :is(.msg, .msg-pop) select { font-size-adjust: 0.48; padding-block: 0; line-height: 1.5; }
@@ -1019,17 +1020,19 @@ div:has(> .sched-aside.nar){flex-wrap:wrap}
 .ats-who b{display:block;font-weight:600}.ats-who i{display:block;font-style:normal;font-size:12.5px;color:var(--ink-2)}
 .ats-who{padding-right:14px}.ats-who .ats-chip{margin-left:7px;padding:1px 7px;font-size:11px;font-style:normal;vertical-align:1px}
 .ats-st{position:relative;height:22px;display:grid;place-items:center}
+/* the dots and lines are in the accent color; a near-white accent would vanish, so they are in ink then */
+.ats-pg{--ats-on:var(--accent)}[data-accent-tone="light"] .ats-pg{--ats-on:var(--ink)}
 .ats-st::before{content:"";position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;background:var(--line)}
 .ats-st.first::before{left:50%}.ats-st.last::before{right:50%}
-.ats-st.past::before{background:var(--ok)}
-.ats-st.cur::before{background:linear-gradient(90deg,var(--ok) 50%,var(--line) 50%)}
-.ats-st.cur.first::before{background:var(--line)}.ats-st.cur.last::before{background:var(--ok)}
+.ats-st.past::before{background:var(--ats-on)}
+.ats-st.cur::before{background:linear-gradient(90deg,var(--ats-on) 50%,var(--line) 50%)}
+.ats-st.cur.first::before{background:var(--line)}.ats-st.cur.last::before{background:var(--ats-on)}
 .ats-dot{position:relative;width:8px;height:8px;border-radius:50%;background:var(--surface);border:2px solid var(--line);box-sizing:border-box}
-.ats-st.past .ats-dot{background:var(--ok);border-color:var(--ok)}
+.ats-st.past .ats-dot{background:var(--ats-on);border-color:var(--ats-on)}
 .ats-st.cur .ats-dot{width:18px;height:18px;background:var(--accent);border-color:var(--accent)}
 .ats-st.skip .ats-dot{visibility:hidden}
 .ats-wait{padding-left:16px}.ats-wait b{display:block;font-weight:600}.ats-wait i{display:block;font-style:normal;font-size:12.5px;color:var(--ink-2)}
-.ats-days{text-align:right;font-weight:700;padding-left:18px}.ats-days.long{color:var(--danger)}
+.ats-days{text-align:right;font-weight:700;padding-left:18px}
 /* the person: one box, one row per stage */
 .ats-one{grid-column:2;grid-row:1 / 3;white-space:nowrap}
 .ats-top{flex:none;padding:12px 16px 10px;border-bottom:1px solid var(--line)}
@@ -1046,15 +1049,15 @@ div:has(> .sched-aside.nar){flex-wrap:wrap}
 /* the line: one unbroken stroke down the right edge, green as far as the current stage */
 .ats-sr::before{content:"";position:absolute;right:55px;top:0;bottom:0;width:2px;background:var(--line)}
 .ats-sr:first-child::before{top:50%}.ats-sr:last-child::before{bottom:50%}
-.ats-sr.done::before{background:var(--ok)}
-.ats-sr.cur::before{background:linear-gradient(var(--ok) 50%,var(--line) 50%)}
+.ats-sr.done::before{background:var(--ats-on)}
+.ats-sr.cur::before{background:linear-gradient(var(--ats-on) 50%,var(--line) 50%)}
 .ats-sr:first-child.cur::before{background:var(--line)}
-.ats-sr:last-child.cur::before{background:var(--ok)}
+.ats-sr:last-child.cur::before{background:var(--ats-on)}
 .ats-nd{grid-column:2;grid-row:1 / 3;align-self:center;justify-self:center;position:relative;display:grid;place-items:center}
 .ats-dt{width:10px;height:10px;border-radius:50%;box-sizing:border-box;border:2px solid var(--line);background:var(--surface)}
-.done .ats-dt{background:var(--ok);border-color:var(--ok)}
+.done .ats-dt{background:var(--ats-on);border-color:var(--ats-on)}
 .cur .ats-dt{width:18px;height:18px;background:var(--accent);border-color:var(--accent)}
-.cur .ats-dt.sg{background:var(--ok);border-color:var(--ok)}
+.cur .ats-dt.sg{background:var(--ats-on);border-color:var(--ats-on)}
 .ats-nb{width:88px;box-sizing:border-box;font:inherit;font-size:13px;font-weight:700;line-height:1.3;padding:6px 0;border-radius:var(--r-pill);border:1.5px solid var(--accent);background:var(--accent);color:var(--on-accent);box-shadow:var(--shadow-sm);cursor:pointer;text-align:center}
 .ats-sn{grid-column:1;grid-row:1;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:15px;font-weight:600}
 .later .ats-sn{color:var(--ink-3);font-weight:500}
@@ -1251,8 +1254,9 @@ div:has(> .sched-aside.nar){flex-wrap:wrap}
 .ats-pop.narrow{width:400px}.ats-pop.narrow .ats-ph{min-height:78px}
 /* the orange and yellow dark washes make the picked row mid-toned: its small print and the other tab go full strength */
 [data-theme=dark][data-tint=unprofessional] :is(.ats-li.on,.ats-sr.cur){--ink-2:var(--ink)}[data-theme=dark][data-tint=unprofessional] .ats-tabs button{color:var(--ink-2)}[data-theme=dark][data-tint=unprofessional] .ats-tabs button[aria-current]{color:var(--ink)}
-/* a wide title takes room from the search box, never from the card */
-@media (min-width:900px){.ats-pg:not(.mx){grid-template-columns:minmax(0,auto) minmax(346px,1fr)}.ats-pg:not(.mx) .ats-hd .ats-fld[aria-label=Search]{flex:0 1 170px;min-width:76px}}
+/* the list and the card share the width in one proportion, and on a very big (or zoomed out) window both stop
+   growing together; a wide title takes room from the search box, never from the card */
+@media (min-width:900px){.ats-pg{width:100%;max-width:1900px;max-height:840px;margin-inline:auto}.ats-pg:not(.mx){grid-template-columns:minmax(min(var(--lw,0px),100% - 364px),1.55fr) minmax(346px,1fr)}.ats-pg:not(.mx) .ats-hd .ats-fld[aria-label=Search]{flex:0 1 170px;min-width:76px}}
 /* Bold's highlight sits behind the page's own title only, and a name that fills its box keeps it level */
 [data-font=bold] .app .ats-one .ats-top h2{min-height:0;align-self:center;padding-block:.1em;background-size:100% 100%}
 [data-font=bold] .app h1.ats-tabs{background:none;padding:0;margin-inline:0;width:auto}

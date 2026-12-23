@@ -1139,7 +1139,7 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onO
                 <span className="ats-who"><b>{a.name}{a.test && <em className="ats-chip warn">Test</em>}</b><i>{[a.role, a.office].filter(Boolean).join(' · ')}</i></span>
                 {[0, 1, 2, 3, 4, 5].map(k => <span key={k} className={'ats-st' + (k === 0 ? ' first' : '') + (k === 5 ? ' last' : '') + (k < col ? ' past' : k === col ? ' cur' : '') + (k === 3 && !atsSecond(a) ? ' skip' : '')}><span className="ats-dot" /></span>)}
                 <span className="ats-wait"><b>{w[0]}</b><i>{w[1]}</i></span>
-                <span className={'ats-days' + (!done && d >= 4 && sort !== 'stars' ? ' long' : '')}>{done ? '' : sort === 'stars' ? (atsStars(a) ? <span className="ats-lv" aria-label={atsStars(a).toFixed(1) + ' of 5 stars'}>{atsStars(a).toFixed(1)}<Icon name="star" /></span> : '—') : !d ? 'Today' : done ? '' : d ? d + (d === 1 ? ' day' : ' days') : 'Today'}</span>
+                <span className="ats-days">{done ? '' : sort === 'stars' ? (atsStars(a) ? <span className="ats-lv" aria-label={atsStars(a).toFixed(1) + ' of 5 stars'}>{atsStars(a).toFixed(1)}<Icon name="star" /></span> : '—') : !d ? 'Today' : done ? '' : d ? d + (d === 1 ? ' day' : ' days') : 'Today'}</span>
               </button>
             );
   };
