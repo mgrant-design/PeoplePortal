@@ -56,6 +56,28 @@ test('notify: a manager cannot message someone at another office', async () => {
   const r = await loadEndpoint('notify', as(mia.workEmail)).call({ method: 'POST', body: { toEmail: oz.workEmail, title: 'hi' } });
   assert.equal(r.status, 403);
 });
+test('notify: anyone can answer the person who wrote to them, at any office, and nobody else there', async () => {
+  const note = { id: 'n1', kind: 'notice', category: 'message', toEmail: eli.workEmail, fromEmail: oz.workEmail, title: 'Hi' };
+  const ep = (who) => loadEndpoint('notify', { ...as(who), cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/docs/n1') ? { status: 200, body: note } : undefined) });
+  const send = (who, toEmail, replyTo) => ep(who).call({ method: 'POST', body: { toEmail, title: 'Re: Hi', body: 'Yes', replyTo } });
+  assert.equal((await send(eli.workEmail, oz.workEmail, 'n1')).status, 200);
+  assert.equal((await send(eli.workEmail, oz.workEmail)).status, 403, 'not an answer');
+  assert.equal((await send(mia.workEmail, oz.workEmail, 'n1')).status, 403, 'someone else’s message');
+  note.fromEmail = sam.workEmail;
+  assert.equal((await send(eli.workEmail, oz.workEmail, 'n1')).status, 403, 'not the person who wrote');
+});
+test('notify: a message that was read can be marked unread, by its owner only', async () => {
+  let note = { id: 'n1', kind: 'notice', category: 'message', toEmail: eli.workEmail, fromEmail: mia.workEmail, title: 'Hi', read: false };
+  const ep = (who) => loadEndpoint('notify', { ...as(who), cosmos: async (c) => {
+    if (!/\/notices/.test(c.resId)) return undefined;
+    if (c.verb === 'POST') note = c.body;
+    return { status: 200, body: note };
+  } });
+  const post = (who, action) => ep(who).call({ method: 'POST', body: { action, id: 'n1' } });
+  await post(eli.workEmail, 'read'); assert.equal(note.read, true);
+  assert.equal((await post(mia.workEmail, 'unread')).status, 403); assert.equal(note.read, true);
+  assert.equal((await post(eli.workEmail, 'unread')).status, 200); assert.equal(note.read, false); assert.equal(note.title, 'Hi');
+});
 test('notify: something in History can be deleted; it stays saved', async () => {
   const box = { a: { id: 'a', kind: 'notice', toEmail: eli.workEmail, title: 'A' } };
   const ep = () => loadEndpoint('notify', { ...as(eli.workEmail), cosmos: async (c) => {

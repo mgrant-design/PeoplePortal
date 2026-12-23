@@ -174,7 +174,29 @@ function sentStatus(r) {
   return approvalStep(r) < 0 ? '' : 'Waiting for approval';
 }
 
-function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, onMarkRead, onDelete, onRemove, onRestore, onOpenDeepLink, openTo }) {
+/* an opened message: answer whoever wrote it, or mark it unread again */
+function MessageOpen({ canReply, onReply, onUnread }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const box = useRef(null);
+  const send = () => {
+    if (busy) return;
+    if (!text.trim()) { box.current.focus(); return; }
+    setBusy(true); onReply(text.trim()).catch(() => setBusy(false));   // it stays open, with the words, when it isn't sent
+  };
+  const btn = { padding: '6px 13px', fontSize: 12.5, borderRadius: 'var(--r-pill)', minWidth: 104, justifyContent: 'center' };
+  return (
+    <div style={{ padding: '2px 12px 14px 32px' }}>
+      {canReply && <textarea ref={box} value={text} onChange={e => setText(e.target.value)} rows={3} maxLength={2000} aria-label="Reply" placeholder="Reply" style={{ display: 'block', width: '100%', marginBottom: 10, padding: '9px 11px', borderRadius: 'var(--r-md)', border: '1.5px solid var(--line)', fontSize: 13.5, background: 'var(--surface)', color: 'var(--ink)', fontFamily: 'var(--font-body)', outline: 'none', resize: 'none' }} />}
+      <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
+        <button className="btn btn-ghost" style={btn} onClick={onUnread}>Mark Unread</button>
+        {canReply && <button className="btn btn-primary" style={btn} onClick={send}>Reply</button>}
+      </div>
+    </div>
+  );
+}
+
+function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, onMarkRead, onMarkUnread, onDelete, onRemove, onRestore, onOpenDeepLink, openTo }) {
   /* openTo: { tab, shiftIds } opens on that tab and brings that request into view */
   const [tab, setTab] = useState((openTo && !openTo.delay && openTo.tab) || 'Inbox');
   useEffect(() => {   // opened from a link: land on Inbox as usual, then move to the tab asked for
@@ -238,6 +260,9 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
 
   useEffect(() => { const h = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
 
+  const [openId, setOpenId] = useState('');   // the message open in the Inbox
+  const reply = (n, body) => Promise.resolve(onSend({ toEmail: n.fromEmail, title: /^re:/i.test(n.title || '') ? n.title : 'Re: ' + (n.title || 'Your message'), body, replyTo: n.id }))
+    .then(() => { setOpenId(''); reloadWrote(); flash && flash('Message sent.'); }, err => { flash && flash((err && err.message) || 'Send failed.'); throw err; });
   const open = (n) => { if (!n.read && onMarkRead) onMarkRead(n.id); if (n.deepLink && n.deepLink.view !== 'approvals' && onOpenDeepLink) onOpenDeepLink(n.deepLink); };
   const iconBtn = (active) => ({ width: 32, height: 32, borderRadius: 'var(--r-md)', border: 'none', display: 'grid', placeItems: 'center', cursor: 'pointer', padding: 0, flex: 'none', background: active ? 'var(--accent-softer)' : 'transparent', color: active ? 'var(--accent-strong)' : 'var(--ink-3)' });
   const pill = (primary) => ({ flex: 'none', padding: '6px 13px', fontSize: 12.5, borderRadius: 'var(--r-pill)' });
@@ -263,8 +288,9 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
   const noticeRow = (n, i, { action, history } = {}) => {
     const social = catOf(n) === 'social';
     const unread = !n.read && !social && !history;
-    return (
-      <div key={n.id} onClick={history ? undefined : () => open(n)} style={{ ...rowStyle(i, unread, !history), opacity: social ? 0.85 : 1 }}>
+    const opens = !history && catOf(n) === 'message' && !n.deepLink, isOpen = opens && openId === n.id;
+    const row = (
+      <div key={n.id} aria-expanded={opens ? isOpen : undefined} onClick={history ? undefined : () => { open(n); if (opens) setOpenId(isOpen ? '' : n.id); }} style={{ ...rowStyle(i, unread, !history), opacity: social ? 0.85 : 1 }}>
         {dot(unread)}
         {lines(n.title || '(no subject)', [[n.body].filter(Boolean).join(''), [fromLine(n), noticeDay(n.createdAt)].filter(Boolean).join(' · ')])}
         {n.urgent && <span className="badge badge-todo" style={{ flex: 'none' }}>Urgent</span>}
@@ -277,6 +303,7 @@ function NotificationsPanel({ me, access, onClose, flash, notices = [], onSend, 
           : dismissBtn(n)}
       </div>
     );
+    return !isOpen ? row : <div key={n.id}>{row}<MessageOpen canReply={!!fromLine(n)} onReply={(body) => reply(n, body)} onUnread={() => { setOpenId(''); onMarkUnread && onMarkUnread(n.id); }} /></div>;
   };
   /* a job offer waiting for approval: the candidate's name, then role · office · day */
   const offerRow = (n, i) => {

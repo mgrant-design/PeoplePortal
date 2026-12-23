@@ -2,10 +2,11 @@
    GET  → the caller's own notices, newest first, with what they have to do about applicants
           (_shared/todo.js). ?after=<ms> asks for records no older than that.
    GET ?sent=1 → the messages the caller wrote, newest first, with who each went to.
-   POST { action: 'read' | 'delete' | 'restore' | 'remove', id } → change one of the caller's notices;
+   POST { action: 'read' | 'unread' | 'delete' | 'restore' | 'remove', id } → change one of the caller's notices;
         delete moves it to History, remove takes it off History. Both stay saved.
    POST { toEmail, title, body, urgent, category, deepLink } → send. Anyone with company-wide
-   view can send to anyone; everyone else sends within their own office. */
+   view can send to anyone; everyone else sends within their own office, and to whoever wrote
+   to them: replyTo is the id of the message being answered. */
 
 const { handler, resolveCaller, HttpError } = require('../_shared/caller');
 const { cosmos, listAll, queryAll, strip } = require('../_shared/cosmos');
@@ -56,8 +57,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     await saveNotice({ ...had, read: true, ...(input.action === 'remove' ? { removedAt: new Date().toISOString() } : {}), dismissed: input.action === 'delete' ? true : input.action === 'restore' ? false : !!had.dismissed, ...(input.action === 'delete' ? { dismissedAt: new Date().toISOString() } : {}) }, email);
     return { status: 200, body: { ok: true } };
   }
-  if (input.action === 'read') {
-    const next = { ...(await myNotice(email, input.id)), read: true };
+  if (input.action === 'read' || input.action === 'unread') {
+    const next = { ...(await myNotice(email, input.id)), read: input.action === 'read' };
     await saveNotice(next, email);
     return { status: 200, body: { ok: true, notice: next } };
   }
@@ -84,7 +85,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   if (!toEmail || !(input.title || input.body)) throw new HttpError(400, 'toEmail and a title or body are required');
   const recip = c.employees.find(e => (e.workEmail || '').toLowerCase() === toEmail);
   if (!recip) throw new HttpError(404, 'Recipient not found');
-  if (!c.access.caps.viewAll && officeOf(c.me) !== officeOf(recip)) throw new HttpError(403, 'You can only send to people in your office');
+  const answers = input.replyTo ? (await myNotice(email, input.replyTo)).fromEmail === toEmail : false;
+  if (!answers && !c.access.caps.viewAll && officeOf(c.me) !== officeOf(recip)) throw new HttpError(403, 'You can only send to people in your office');
 
   const notice = await writeNotice(context, {
     to: toEmail, from: { email, name: nameOf(c.me) }, recipient: recip,

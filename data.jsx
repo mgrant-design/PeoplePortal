@@ -47,6 +47,7 @@ async function fetchNotices(after) { return (await pdApi('/api/notify', after ? 
 async function fetchSentMessages() { return (await pdApi('/api/notify', { query: { sent: 1 } })).sent || []; }
 async function sendNotice(body) { return pdApi('/api/notify', { method: 'POST', body }); }
 async function markNoticeRead(id) { return pdApi('/api/notify', { method: 'POST', body: { action: 'read', id } }); }
+async function markNoticeUnread(id) { return pdApi('/api/notify', { method: 'POST', body: { action: 'unread', id } }); }
 async function deleteNotice(id) { return pdApi('/api/notify', { method: 'POST', body: { action: 'delete', id } }); }
 async function removeNotice(id) { return pdApi('/api/notify', { method: 'POST', body: { action: 'remove', id } }); }
 async function restoreNotice(id) { return pdApi('/api/notify', { method: 'POST', body: { action: 'restore', id } }); }
@@ -80,6 +81,6 @@ async function connectNotifications(email, onNotice, extra) {
 
 Object.assign(window, {
   REVIEW_SCALE, REVIEW_QUESTIONS,
-  fetchNotices, fetchSentMessages, sendNotice, markNoticeRead, deleteNotice, removeNotice, restoreNotice, connectNotifications, fetchAccessControl, saveAccessOverride,
+  fetchNotices, fetchSentMessages, sendNotice, markNoticeRead, markNoticeUnread, deleteNotice, removeNotice, restoreNotice, connectNotifications, fetchAccessControl, saveAccessOverride,
   fetchFeedback, feedbackAction, searchGifs,
 });
