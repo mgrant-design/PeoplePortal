@@ -875,8 +875,8 @@ function atsMine(a, me) {
   return same(a.requestedByEmail);
 }
 const ATS_STAGE_NAMES = ['New Applicant', 'Screening', 'First Round', 'Second Round', 'Offer Sent', 'Offer Signed'];
-const atsFits = (a, f, me) => (!f.office || a.office === f.office) && (!f.role || a.role === f.role) && (f.stage === '' || (atsAt(a) !== 'signed' && !atsIsRejected(a) && atsColumn(atsAt(a)) === Number(f.stage))) && (!f.mine || atsMine(a, me));
-const ATS_NO_FILTER = { mine: false, office: '', role: '', stage: '' };
+const atsFits = (a, f, me) => (!f.office || a.office === f.office) && (!f.role || a.role === f.role) && (f.stage === '' || (atsAt(a) !== 'signed' && !atsIsRejected(a) && atsColumn(atsAt(a)) === Number(f.stage))) && (!f.mine || atsMine(a, me)) && (!f.test || !!a.test);
+const ATS_NO_FILTER = { mine: false, test: false, office: '', role: '', stage: '' };
 function AtsFilter({ value, list, onChange }) {
   const [open, setOpen, box] = useAtsPanel();
   const n = Object.values(value).filter(Boolean).length, set = (k, v) => onChange({ ...value, [k]: v });
@@ -886,10 +886,11 @@ function AtsFilter({ value, list, onChange }) {
     <div className="ats-sort" ref={box}>
       <button type="button" className={'ats-sortb' + (n ? ' set' : '')} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" /></svg>
-        <span><i className={n ? '' : 'on'}>Filter</i><i className={n ? 'on' : ''}>Filter · {n || 4}</i></span>
+        <span><i className={n ? '' : 'on'}>Filter</i><i className={n ? 'on' : ''}>Filter · {n || 5}</i></span>
       </button>
       {open && <div className="card ats-sortm ats-filt" role="dialog" aria-label="Filter">
         <button type="button" role="switch" aria-checked={value.mine} onClick={() => set('mine', !value.mine)}>Action Needed</button>
+        <button type="button" role="switch" aria-checked={value.test} onClick={() => set('test', !value.test)}>Test</button>
         {pick('office', 'Office', from('office'))}
         {pick('role', 'Job Title', from('role'))}
         {pick('stage', 'Stage', ATS_STAGE_NAMES.map((t, i) => [String(i), t]))}
@@ -1133,7 +1134,7 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onO
             const col = atsColumn(atsAt(a)), w = atsWaiting(a), d = atsDays(a), done = isHired(a) || atsIsRejected(a);
             return (
               <button type="button" key={a.id} className={'ats-gr ats-li' + (person && a.id === person.id ? ' on' : '')} onClick={() => setSel(a.id)}>
-                <span className="ats-who"><b>{a.name}</b><i>{[a.role, a.office].filter(Boolean).join(' · ')}</i></span>
+                <span className="ats-who"><b>{a.name}{a.test && <em className="ats-chip warn">Test</em>}</b><i>{[a.role, a.office].filter(Boolean).join(' · ')}</i></span>
                 {[0, 1, 2, 3, 4, 5].map(k => <span key={k} className={'ats-st' + (k === 0 ? ' first' : '') + (k === 5 ? ' last' : '') + (k < col ? ' past' : k === col ? ' cur' : '') + (k === 3 && !atsSecond(a) ? ' skip' : '')}><span className="ats-dot" /></span>)}
                 <span className="ats-wait"><b>{w[0]}</b><i>{w[1]}</i></span>
                 <span className={'ats-days' + (!done && d >= 4 && sort !== 'stars' ? ' long' : '')}>{done ? '' : sort === 'stars' ? (atsStars(a) ? <span className="ats-lv" aria-label={atsStars(a).toFixed(1) + ' of 5 stars'}>{atsStars(a).toFixed(1)}<Icon name="star" /></span> : '—') : !d ? 'Today' : done ? '' : d ? d + (d === 1 ? ' day' : ' days') : 'Today'}</span>
