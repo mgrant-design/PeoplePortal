@@ -119,10 +119,12 @@ function msgSummaryLines(e) {
 function msgSpeakers(mark, entry) {
   if (!mark) return { riley: { name: 'Riley', self: true }, them: { name: msgPhone(entry.who), email: (entry.keys || [])[0] } };
   const said = mark.said || {}, m = /^Call back · (.+)$/.exec(mark.text), two = /^(.+?) and (.+)$/.exec(mark.text);
-  const riley = said.riley || (two && two[1] !== 'Riley' ? { name: two[1] } : null);
-  return { riley: riley || { name: 'Riley', self: true }, them: { ...(said.them || { name: m ? m[1] : two ? two[2] : '' }), staff: !!m } };
+  /* a line from before names were kept: whoever answered by phone is the employee it names */
+  const a = (entry.info && entry.info.answer) || {}, staff = (name) => ({ name, email: a.how === 'call' && String(a.byName || '').split(' ')[0] === name ? a.by : '' });
+  const riley = said.riley || (two && two[1] !== 'Riley' ? staff(two[1]) : null);
+  return { riley: riley || { name: 'Riley', self: true }, them: { ...(said.them || (m ? staff(m[1]) : { name: two ? two[2] : '' })), staff: !!m } };
 }
-/* One bubble with its author's name under it. Whoever is signed in is on the right. */
+/* One bubble with its author's name under it. Whoever is signed in is on the right, everyone else on the left. */
 function MsgSaid({ side, tone, name, call, children }) {
   return (
     <div className={'msg-said msg-said-' + side}>
@@ -272,10 +274,10 @@ function MsgReader({ entry, me, myNumber, onChanged, say }) {
   const backText = !back || answer ? '' : back.notPickedUp ? `${back.who || 'They'} didn’t pick up · ${msgReadWhen(back.at)}`
     : back.cantTalk ? `${back.who || 'They'} can’t talk right now · ${msgReadWhen(back.at)}`
     : back.again ? `Riley calls again · ${msgReadWhen(back.again)}` : back.failed ? `Call again not set up · ${back.failed}` : '';
-  const isMe = (p) => !!(p && p.email && me && p.email.toLowerCase() === me.emailLower);
+  const sideOf = (p) => (p && p.email && me && p.email.toLowerCase() === me.emailLower ? 'r' : 'l');
   const answeredLine = answer && answer.how === 'call' ? <div className="msg-answered" ref={replyAt}>Answered by {answer.byName} · {msgReadWhen(answer.at)}</div>
     : backText ? <div className="msg-answered">{backText}</div> : null;
-  const reply = answer && answer.how === 'email' ? <div className="msg-reply" ref={replyAt}><MsgSaid side={isMe({ email: answer.by }) ? 'r' : 'l'} tone="staff" name={answer.byName}>{answer.text}</MsgSaid></div> : null;
+  const reply = answer && answer.how === 'email' ? <div className="msg-reply" ref={replyAt}><MsgSaid side={sideOf({ email: answer.by })} tone="staff" name={answer.byName}>{answer.text}</MsgSaid></div> : null;
   const copy = () => {
     const text = [...msgSummaryLines(entry), info.question ? 'Question: ' + info.question : ''].filter(Boolean).join('\n');
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => say('Copied'), () => say('Not copied'));
@@ -304,7 +306,7 @@ function MsgReader({ entry, me, myNumber, onChanged, say }) {
           if (t.who === 'mark') { on = msgSpeakers(t, entry); return <div key={i} className="msg-part">{t.text} · {msgReadWhen(t.at)}</div>; }
           const mine = t.who === 'riley', by = mine ? on.riley : on.them;
           const tone = mine ? (by.self ? 'riley' : 'staff') : by.staff ? 'staff' : t.info ? 'info' : 'them';
-          const side = mine === isMe(on.riley) ? 'r' : 'l';
+          const side = sideOf(by);
           const isQ = t.info === 'question' && info && info.question;
           return (
             <React.Fragment key={i}>
@@ -319,7 +321,7 @@ function MsgReader({ entry, me, myNumber, onChanged, say }) {
         })}
         {!turns.length && <div className="msg-none">{entry.outcome === 'recorded' || entry.outcome === 'failed' ? '' : 'Nothing was said yet'}</div>}
         {info && info.question && !turns.some(t => t.info === 'question') && <>
-          <MsgSaid side="r" tone="info" name={first.them.name} call><MsgQuestion entry={entry} onAnswer={startAnswer} /></MsgSaid>
+          <MsgSaid side={sideOf(first.them)} tone="info" name={first.them.name} call><MsgQuestion entry={entry} onAnswer={startAnswer} /></MsgSaid>
           {answeredLine}{reply}{answerBox}
         </>}
       </div>
@@ -330,7 +332,7 @@ function MsgReader({ entry, me, myNumber, onChanged, say }) {
     body = (
       <div className="msg-bubs">
         {entry.body && <MsgSaid side="l" tone={entry.channel === 'chat' ? 'card' : 'riley'} name="People Portal">{entry.todo ? <><b>{entry.body.split('\n')[0]}</b>{'\n' + entry.body.split('\n').slice(1).join('\n') + '\n'}<button type="button" className="msg-todo" onClick={() => window.dispatchEvent(new Event('pd-open-todo'))}>Open To Do</button></> : entry.body}</MsgSaid>}
-        {(entry.replies || []).map((r, i) => <MsgSaid key={i} side="r" tone="them" name={msgPhone(r.who || entry.who)}>{r.text}</MsgSaid>)}
+        {(entry.replies || []).map((r, i) => <MsgSaid key={i} side={sideOf({ email: (entry.keys || []).length === 1 ? entry.keys[0] : '' })} tone="them" name={msgPhone(r.who || entry.who)}>{r.text}</MsgSaid>)}
       </div>
     );
   }
@@ -575,7 +577,7 @@ function MsgStyles() {
 .msg-ph-r{right:-9px;transform:scaleX(-1)}
 .msg-ph-l{left:-9px}
 .msg-q{font:inherit;color:var(--msg-p-ink);background:none;border:0;padding:0;text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:var(--msg-p-line);text-decoration-thickness:2px;text-underline-offset:3px}
-.msg-answered{font-size:12.5px;color:var(--ink-2);align-self:flex-end;margin-top:-6px;padding:0 15px}
+.msg-answered{font-size:12.5px;color:var(--ink-2);align-self:flex-start;margin-top:-6px;padding:0 15px}
 .msg-part{align-self:center;text-align:center;font-size:12.5px;font-weight:600;color:var(--ink-2);margin-top:4px}
 .msg-reply{display:flex;flex-direction:column;font-size:14.5px;line-height:1.5}
 .msg-answer{align-self:flex-end;max-width:560px;width:100%}
