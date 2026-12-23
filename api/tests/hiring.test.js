@@ -146,6 +146,17 @@ test('each step waits on the right person and clears when it is done', () => {
   assert.equal(items(wi, mia)[0].line, 'Second round hours to enter: Rae Ng, Hygienist, Manorville'); assert.equal(items(wi, ivy).length, 1);
   assert.equal(items(wi, ivy, Date.UTC(2027, 0, 6)).length, 0);
 });
+test('moving someone back tells nobody, and what is waiting again returns to To Do quietly', async () => {
+  const offer = someone({ stage: 'offer', at: 'approve', offer: { status: 'pending_approval', role: 'Hygienist', submittedAt: 5 }, interviews: { ip: { day: '2027-01-05', time: '14:00', interviewers: ['ivy@puredental.com'], sentAt: 1 } }, second: false });
+  const s = setup(offer), t = require(path.join(SHARED, 'todo.js')), posts = () => s.notices.filter(n => n.channel === 'chat').length;
+  const r = await s.post({ ...offer, stage: 'interview', at: 'ip_f' });
+  assert.equal(r.status, 200); assert.equal(r.body.notify, undefined); assert.equal(posts(), 0); assert.equal(s.interviewMail().length, 0);
+  assert.ok(s.now().backAt); assert.equal((s.now().told || {})['stage:interview'], undefined);
+  const waiting = t.hiringItems([s.now()], { email: ivy.workEmail, id: ivy.id, canOpen: true }, { approver: false });
+  assert.deepEqual(waiting.map(n => [n.read, n.quiet, n.since >= s.now().backAt]), [[true, true, true]]);
+  await s.post({ ...s.now(), role: 'Hygienist' }); assert.ok(s.now().backAt, 'kept while they stay there');
+  const on = await s.post({ ...s.now(), stage: 'offer', at: 'offer', backAt: 1 }); assert.equal(s.now().backAt, undefined); assert.ok(on.body.notify, 'moving forward is still told');
+});
 test('the noon message holds only what has waited more than one business day', () => {
   setup(someone()); const { message, plusDay } = require(path.join(SHARED, 'todo.js'));
   const fri = Date.UTC(2027, 0, 8, 15, 0), noon = (d) => Date.UTC(2027, 0, d, 17, 0);

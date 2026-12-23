@@ -26,7 +26,7 @@ const interviews = require('../_shared/interviews');
 const bookingPage = require('../_shared/booking-page');
 const { offerEmail } = require('../_shared/hiring-mail');
 const { offerNews, hoursNews } = require('../_shared/hiring-news');
-const { atsReached, letterSaysPay, withoutAmounts } = require('../_shared/hiring-rules');
+const { atsAt, atsReached, letterSaysPay, withoutAmounts } = require('../_shared/hiring-rules');
 const { broadcast } = require('../_shared/push');
 const messages = require('../_shared/messages');
 
@@ -77,6 +77,10 @@ async function notifyOfferEvent(rec, kind, approverName, many, test) {
    design intent before the Chat ping narrowed to offer events only. Skipped when the
    write is itself an offer-flow transition (notifyOfferEvent already covers those,
    including the stage flip to "hired" that happens at approval) to avoid double-posting. */
+/* is this save a move to an earlier step: nobody is told about one */
+const STEP = ['review', 'call', '1_s', '1_f', 'wi_s', 'wi_h', 'offer', 'approve', 'sent', 'signed'];
+const stepOf = (rec) => STEP.indexOf(atsAt(rec).replace(/^(ip|vi)_/, '1_'));
+const wentBack = (rec, prevRec) => !!prevRec && !rec.rejected && stepOf(rec) < stepOf(prevRec);
 const STAGE_LABEL = { applied: 'Applied', screening: 'Screening', interview: 'First round', working: 'Second round', offer: 'Offer', hired: 'Hired', rejected: 'Archived' };
 async function notifyStageEvent(rec, prevRec, test) {
   if (!prevRec) {
@@ -85,6 +89,7 @@ async function notifyStageEvent(rec, prevRec, test) {
   if (rec.rejected && !prevRec.rejected) {
     return notifyChat(`\ud83d\udcc1 *Archived* \u2014 ${rec.name || 'Applicant'} (${rec.role || 'role TBD'}, ${rec.office || 'office TBD'}) was archived from ${STAGE_LABEL[rec.rejectedFrom] || rec.rejectedFrom || 'the pipeline'}.`, 'Applicant archived');
   }
+  if (wentBack(rec, prevRec)) return undefined;
   if ((prevRec.stage || null) !== (rec.stage || null)) {
     const from = STAGE_LABEL[prevRec.stage] || prevRec.stage || '\u2014';
     const to = STAGE_LABEL[rec.stage] || rec.stage || '\u2014';
@@ -503,6 +508,10 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (isApproveAction) { rec.at = 'sent'; rec.offer = { ...rec.offer, sentByEmail: String(identity.email || '').toLowerCase() }; }
     if (!prevRec || (rec.at || rec.stage) !== (prevRec.at || prevRec.stage)) rec.atSince = Date.now();
     else if (prevRec.atSince) rec.atSince = prevRec.atSince;
+    /* when they were last moved back, kept until they move on: what is then waiting on someone returns to To Do quietly */
+    delete rec.backAt;
+    if (wentBack(rec, prevRec)) rec.backAt = Date.now();
+    else if (prevRec && prevRec.backAt && stepOf(rec) === stepOf(prevRec)) rec.backAt = prevRec.backAt;
     rec.reached = atsReached(reopening ? null : prevRec, rec, Date.now());
     // Approve-and-send mints the candidate's one-time self-service token here, server-side
     // only — never accepted from the client — so the link mailed out always matches what's
@@ -534,7 +543,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (_offerAction === 'sendBack' && isTheApprover) delete told.submit;
     const stageKey = 'stage:' + (rec.rejected ? 'rejected' : rec.stage);
     const key = isApproveAction ? 'offer' : submitted ? 'submit' : declined ? 'decline'
-      : (!prevRec || (rec.rejected && !prevRec.rejected) || prevRec.stage !== rec.stage) ? stageKey : '';
+      : (!prevRec || (rec.rejected && !prevRec.rejected) || (prevRec.stage !== rec.stage && !wentBack(rec, prevRec))) ? stageKey : '';
     /* an offer message repeats only when it is about the very same letter */
     const repeat = isApproveAction ? sameOffer : key === 'submit' || key === 'decline' ? told[key] === print : !!(key && told[key]);
     const hoursRepeat = !!told.hours;

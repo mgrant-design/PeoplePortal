@@ -36,6 +36,7 @@ function hiringItems(applicants, person, { approver, now = Date.now() }) {
     const at = atsAt(a), o = a.offer || {}, s = a.screening || {}, mine = lower(a.requestedByEmail) === email;
     const add = (key, title, body, since, line, made) => out.push({ id: `${key}:${a.id}:${since}`, kind: 'todo', category: 'action', toEmail: email, title: `${title} · ${a.name || 'Applicant'}`, body, since, ...(line && person.canOpen ? { line: `${line}: ${chatLine(a)}` } : {}),
       createdAt: new Date(made || since || now).toISOString(), read: false, deepLink: { view: 'applicants', applicantId: a.id } });
+    const already = out.length;
     if (at === 'approve' && approver) add('offer', 'Job offer', aboutLine(a), o.submittedAt || a.atSince || now, 'Job offer to approve');
     if (at === 'sent' && o.status === 'declined' && approver) add('declined', 'Offer declined', [aboutLine(a), o.declineReason].filter(Boolean).join(' · '), o.declinedAt || a.atSince || now, 'Offer declined');
     if (at === 'call' && s.reply && mine) add('reply', 'Reply', aboutLine(a), s.reply.at, 'Reply to read');
@@ -47,6 +48,8 @@ function hiringItems(applicants, person, { approver, now = Date.now() }) {
       const on = easternAt(w.date, w.time || '12:00');
       if (mine || ((w.interviewers || []).map(lower).includes(email) && on > now)) add('second', 'Second Round', [when(w.date, w.time), a.office].filter(Boolean).join(' · '), on, mine ? 'Second round hours to enter' : '', w.sentAt || a.atSince);
     }
+    /* moved back to this step: the work is in To Do without being announced, and its wait starts over */
+    if (a.backAt) out.slice(already).forEach(n => { if (Date.parse(n.createdAt) < a.backAt) Object.assign(n, { read: true, quiet: true, since: Math.max(n.since, a.backAt) }); });
   }
   return out;
 }

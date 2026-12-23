@@ -63,6 +63,7 @@ module.exports = async function (context, req) {
     let next = { ...rec, firstKind: 'vi', at: 'vi_f', stage: 'interview', updatedAt: new Date().toISOString(),
       interviews: { ...(rec.interviews || {}), vi: { ...(mine || {}), day: slot.day, time: slot.time, minutes: slot.minutes, interviewers: people, picked: true, sentAt: Date.now() } } };
     if (atsAt(rec) !== 'vi_f') next.atSince = Date.now();
+    delete next.backAt;
     next.reached = atsReached(rec, next, Date.now());
     next = await interviews.save(await interviews.dropCall(next, context.log.warn));
     const done = await interviews.arrange({ rec: next, stored: rec, staff: employees, offices: (support || {}).offices, origin: siteOrigin(req), log: context.log.warn });

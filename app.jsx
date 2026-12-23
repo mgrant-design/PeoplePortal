@@ -368,7 +368,8 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
         return;
       }
     }
-    const fresh = sigs.filter(s => !seen.has(s));
+    const quiet = new Set(notices.filter(n => n.quiet).map(n => 'notice:' + n.id));   // back on the list because an applicant was moved back
+    const fresh = sigs.filter(s => !seen.has(s) && !quiet.has(s));
     if (fresh.length && window.PDSound && typeof window.PDSound.ding === 'function') {
       fresh.forEach((_, i) => setTimeout(() => window.PDSound.ding(me.id), i * 140));
     }
