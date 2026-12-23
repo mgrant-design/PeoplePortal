@@ -1121,7 +1121,7 @@ div:has(> .sched-aside.nar){flex-wrap:wrap}
 /* the person card: the Onboarding page's look (striped top, type, colours) in its own layout */
 .ats-stripe{flex:none;height:14px;background:repeating-linear-gradient(135deg,transparent,transparent 18px,rgba(255,255,255,.07) 18px,rgba(255,255,255,.07) 36px),linear-gradient(150deg,var(--accent),var(--accent-strong))}
 .ats-one .ats-sr{line-height:1.2;row-gap:0}.ats-one .ats-tx{min-height:17px}.ats-one .ats-chip{padding-top:2px;padding-bottom:2px}
-.ats-one .ats-top h2{font-size:21px;line-height:1.15}
+.ats-one .ats-top h2{font-size:calc(21px*var(--dk,1));line-height:1.15}
 .ats-one .ats-sn,.ats-one .later .ats-sn{font-weight:700}
 .ats-one .later .ats-sn{color:var(--ink-2)}
 .ats-one .ats-tx{font-size:14px}
@@ -1252,13 +1252,14 @@ div:has(> .sched-aside.nar){flex-wrap:wrap}
 [data-theme=dark][data-tint=unprofessional] :is(.ats-li.on,.ats-sr.cur){--ink-2:var(--ink)}[data-theme=dark][data-tint=unprofessional] .ats-tabs button{color:var(--ink-2)}[data-theme=dark][data-tint=unprofessional] .ats-tabs button[aria-current]{color:var(--ink)}
 /* a wide title takes room from the search box, never from the card */
 @media (min-width:900px){.ats-pg:not(.mx){grid-template-columns:minmax(0,auto) minmax(346px,1fr)}.ats-pg:not(.mx) .ats-hd .ats-fld[aria-label=Search]{flex:0 1 170px;min-width:76px}}
-/* Bold's highlight sits behind the page's own title only */
+/* Bold's highlight sits behind the page's own title only, and a name that fills its box keeps it level */
+[data-font=bold] .app .ats-one .ats-top h2{min-height:0;align-self:center;padding-block:.1em;background-size:100% 100%}
 [data-font=bold] .app h1.ats-tabs{background:none;padding:0;margin-inline:0;width:auto}
 [data-font=bold] .ats-tabs button[aria-current]{padding-inline:.16em;margin-inline-start:-.16em;border-radius:4px;background:linear-gradient(color-mix(in oklch,var(--accent) 46%,transparent),color-mix(in oklch,var(--accent) 46%,transparent)) 0 45%/100% 1.12em no-repeat}
 @container (max-width:430px){
 .ats-one .ats-top{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto auto;column-gap:10px;row-gap:0;align-items:center;padding:8px 14px}
 .ats-one .ats-tl,.ats-one .ats-tl>div:nth-child(2),.ats-one .ats-ctr{display:contents}
-.ats-one .ats-top h2{grid-column:1 / 3;grid-row:1;min-height:46px;font-size:20px;display:flex;align-items:center}
+.ats-one .ats-top h2{grid-column:1 / 3;grid-row:1;min-height:46px;font-size:calc(20px*var(--dk,1));display:flex;align-items:center}
 .ats-one .ats-tl>:nth-child(n+3){grid-row:1}
 .ats-one .ats-av{grid-column:1;grid-row:2 / 4}
 .ats-one .ats-top p{grid-column:2 / -1;grid-row:2}

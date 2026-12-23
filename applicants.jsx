@@ -718,7 +718,7 @@ function AtsPerson({ a, needed, approver, onPop, onBack, onAdvance, onReject, on
       <div className="ats-top">
         <div className="ats-tl">
           <div className="ats-av">{initials}</div>
-          <div><h2 className="pd-name">{a.name}</h2><p>{[a.role, a.office].filter(Boolean).join(' · ')}</p></div>
+          <div><h2>{a.name}</h2><p>{[a.role, a.office].filter(Boolean).join(' · ')}</p></div>
           {admin ? <PdTestToggle on={a.test} onChange={onTest} /> : a.test && <span className="ats-chip warn">Test</span>}
           {signed && a.employeeId
             ? <AtsBtn onClick={() => window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: a.employeeId } }))}>Directory</AtsBtn>
