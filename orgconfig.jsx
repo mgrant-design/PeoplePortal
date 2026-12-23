@@ -31,6 +31,14 @@ async function saveOrgSection(section, value) {
   }
 }
 
+/* Uniform admins set the prices, which live inside the uniforms section. */
+async function saveUniformPrices(prices) {
+  const now = PD_UNIFORMS.cleanSetting(window.HR && window.HR.uniforms);
+  try { await pdApi('/api/orgconfig', { method: 'POST', body: { section: 'uniformPrices', value: prices, previous: now.prices } }); }
+  catch (e) { if (e.status === 409) throw new Error('Someone else just saved. Reload and try again.'); throw e; }
+  if (window.HR) window.HR.uniforms = { ...now, prices };
+}
+
 /* React hook for one section → [value, save, status, setValue].
    - seeds from window.HR[section]
    - save(next): sets state, updates window.HR, writes to Cosmos
@@ -54,4 +62,4 @@ function useOrgSection(section) {
   return [value, save, status, setValue];
 }
 
-Object.assign(window, { fetchOrgConfig, saveOrgSection, useOrgSection, ORG_SECTIONS });
+Object.assign(window, { fetchOrgConfig, saveOrgSection, saveUniformPrices, useOrgSection, ORG_SECTIONS });

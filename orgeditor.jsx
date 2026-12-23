@@ -139,7 +139,7 @@ function ApRow({ title, note, children, first }) {
 
 /* who approves what: one final approver for time off, and a list for offboarding notices,
    job offers and uniform orders, where any one person decides. The uniform list is also
-   the Approve & buy uniforms column on the Permissions page. Admins edit;
+   the Uniform admin column on the Permissions page. Admins edit;
    others read. */
 const NO_APPROVERS = { timeoffFinal: '', offboarding: [], offer: [], uniform: [] };
 /* offers and uniforms used to hold one address; read that as a list of one */
@@ -180,7 +180,7 @@ function ApproversEditor({ canEdit }) {
           {canEdit && <ApPicker people={people} disabled={saving} placeholder={value.offer.length ? 'Add another person…' : 'Choose a person…'} exclude={value.offer} onPick={em => save({ ...value, offer: [...value.offer, em] })} />}
           {!canEdit && !value.offer.length && <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>Nobody set</span>}
         </ApRow>
-        <ApRow title="Uniform orders" note="Any one person on this list approves orders and sends them to the vendor.">
+        <ApRow title="Uniform orders" note="Any one person on this list approves orders, sends them to the vendor and sets prices.">
           {value.uniform.map(em => chip(em, () => save({ ...value, uniform: value.uniform.filter(x => x !== em) })))}
           {canEdit && <ApPicker people={people} disabled={saving} placeholder={value.uniform.length ? 'Add another person…' : 'Choose a person…'} exclude={value.uniform} onPick={em => save({ ...value, uniform: [...value.uniform, em] })} />}
           {!canEdit && !value.uniform.length && <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>Nobody set</span>}
@@ -265,7 +265,6 @@ function GroupSelect({ value, auto, label, disabled, onChange }) {
 function UniformsEditor({ canEdit }) {
   const U = PD_UNIFORMS;
   const [value, setValue] = useState(() => U.cleanSetting(window.HR && window.HR.uniforms));
-  const [price, setPrice] = useState(() => (value.blousePrice ? value.blousePrice.toFixed(2) : ''));
   const [status, setStatus] = useState('idle');
   const [err, setErr] = useState('');
   const people = useMemo(() => EMPLOYEES.filter(e => window.PD_ACCESS_RULES.isActive(e) && e.workEmail).sort((a, b) => (a.name || '').localeCompare(b.name || '')), []);
@@ -283,11 +282,11 @@ function UniformsEditor({ canEdit }) {
     setErr('');
     try {
       const clean = U.cleanSetting(next);
-      setValue(clean); setPrice(clean.blousePrice ? clean.blousePrice.toFixed(2) : ''); setStatus('saving');
+      setValue(clean); setStatus('saving');
       await saveOrgSection('uniforms', clean);
       setStatus('saved');
       setTimeout(() => setStatus(s => (s === 'saved' ? 'idle' : s)), 1600);
-    } catch (e) { setValue(before); setPrice(before.blousePrice ? before.blousePrice.toFixed(2) : ''); setStatus(e.message === 'conflict' ? 'conflict' : 'error'); setErr(e.message); }
+    } catch (e) { setValue(before); setStatus(e.message === 'conflict' ? 'conflict' : 'error'); setErr(e.message); }
   };
   const choose = (key, g) => { const titles = { ...value.titles }; if (g) titles[key] = g; else delete titles[key]; save({ ...value, titles }); };
   /* what a title comes to when nobody has chosen a group for it */
@@ -295,18 +294,15 @@ function UniformsEditor({ canEdit }) {
     const found = [...new Set((t.staff.length ? t.staff : [{ jobTitle: t.name }]).map(e => U.uniformRole({ jobTitle: e.jobTitle, department: e.department })))];
     return 'Automatic: ' + (found.length > 1 ? 'depends on department' : U.GROUPS[found[0]].name);
   };
-  const savePrice = () => { if (String(price).trim() !== (value.blousePrice ? value.blousePrice.toFixed(2) : '')) save({ ...value, blousePrice: String(price).replace('$', '').trim() }); };
   const head = (t, note) => <div style={{ margin: '0 0 10px' }}><h3 style={{ fontSize: 15.5 }}>{t}</h3><div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 3 }}>{note}</div></div>;
   const row = { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '11px var(--pad)' };
   return (
     <div>
       <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: 'calc(var(--gap) * 1.5)' }}>
-        <ApRow first title="Dental assistants" note="Free yearly allowance; anything extra is on them."><span style={{ fontSize: 13.5 }}>Top, pant, undershirt, jacket</span></ApRow>
-        <ApRow title="Front desk" note="Paid by payroll deduction."><span style={{ fontSize: 13.5 }}>Blouse, jacket</span></ApRow>
-        <ApRow title="Blouse price" note="The blouse can’t be ordered until it has a price.">
-          <span style={{ fontSize: 13.5 }}>$</span>
-          <input value={price} inputMode="decimal" aria-label="Blouse price" placeholder="0.00" disabled={!canEdit || saving} onChange={e => setPrice(e.target.value)} onBlur={savePrice} onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); }} style={{ ..._oeFld, width: 110, padding: '8px 10px', fontSize: 13 }} />
-        </ApRow>
+        <ApRow first title="Dental assistants" note="Free every year. They pay for anything extra."><span style={{ fontSize: 13.5 }}>Full-time: 2 tops, 2 pants, 2 undershirts, 1 jacket. Part-time: 1 of each.</span></ApRow>
+        <ApRow title="Front desk" note="Free once, when hired. No logo or name. They can buy the full-zip jacket."><span style={{ fontSize: 13.5 }}>Full-time: 2 blouses, 2 blazers. Part-time: 1 of each.</span></ApRow>
+        <ApRow title="Other staff" note="Nothing free. Paid by payroll deduction."><span style={{ fontSize: 13.5 }}>Full-zip jacket</span></ApRow>
+        <ApRow title="Prices" note="Set by uniform admins."><span style={{ fontSize: 13.5 }}>On the Uniforms page, under Prices</span></ApRow>
       </div>
 
       {head('Job titles', 'The title decides which uniforms a person chooses from. Automatic goes by the words in their title and department. To stop one person ordering, turn off Order uniforms on the Permissions page.')}

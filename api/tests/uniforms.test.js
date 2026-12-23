@@ -33,24 +33,55 @@ test('with no full-time or part-time on record, nothing is free for now', () => 
   assert.equal(U.eligibility(bea, [], NOW).reason, 'noType');
   assert.equal(U.eligibility(P('d1', 'Dot', { employmentType: 'Per diem' }), [], NOW).reason, 'noType');
 });
-test('front desk orders a blouse and a jacket, paid by payroll deduction, and nothing else', () => {
-  const o2 = U.buildOrder(fay, order([item('blouse', 2), item('jacket', 1)], { payMethod: 'card' }), [], NOW, { blousePrice: 20 });
-  assert.deepEqual([o2.items.map(i => i.employeeQty), o2.employeeTotal, o2.payMethod], [[2, 1], 63, 'payroll']);
-  assert.throws(() => U.buildOrder(fay, order([item('blouse', 1)]), [], NOW), (e) => e.status === 400 && /no price/.test(e.message));
-  assert.throws(() => U.buildOrder(eli, order([item('blouse', 1)]), [], NOW, { blousePrice: 20 }), (e) => e.status === 400);
+test('front desk staff get 2 blouses and 2 blazers full-time, 1 of each part-time, once, plain and never sold', () => {
+  const o = U.buildOrder(fay, order([{ ...item('blouse', 2), logo: 'pure', embroideredName: 'Fay' }, item('blazer', 2)]), [], NOW);
+  assert.deepEqual(o.items.map(i => [i.companyQty, i.employeeQty, i.logo, i.embroideredName]), [[2, 0, '', ''], [2, 0, '', '']]);
+  assert.deepEqual([o.employeeTotal, o.payMethod], [0, null]);
+  assert.throws(() => U.buildOrder(fay, order([item('blouse', 3)]), [], NOW), (e) => e.status === 400 && /2 blouses left/.test(e.message));
+  assert.throws(() => U.buildOrder(fay, order([item('blazer', 1), item('blazer', 2)]), [], NOW), (e) => e.status === 400);
+  const part = { ...fay, employmentType: 'Part-time' };
+  assert.equal(U.buildOrder(part, order([item('blouse', 1), item('blazer', 1)]), [], NOW).items.length, 2);
+  assert.throws(() => U.buildOrder(part, order([item('blazer', 2)]), [], NOW), (e) => e.status === 400);
+  assert.throws(() => U.buildOrder({ ...fay, employmentType: '' }, order([item('blouse', 1)]), [], NOW), (e) => e.status === 400 && /full-time or part-time/.test(e.message));
+  const years = [{ status: 'approved', createdAt: '2024-05-01T15:00:00Z', items: [{ cat: 'blouse', companyQty: 2 }] }];
+  assert.throws(() => U.buildOrder(fay, order([item('blouse', 1)]), years, NOW), (e) => e.status === 400 && /allowance is used/.test(e.message));
+  assert.equal(U.buildOrder(fay, order([item('blazer', 1)]), years, NOW).items[0].companyQty, 1);
+  assert.throws(() => U.buildOrder(eli, order([item('blouse', 1)]), [], NOW), (e) => e.status === 400);
   assert.throws(() => U.buildOrder(fay, order([top(1)]), [], NOW), (e) => e.status === 400);
+});
+test('front desk staff buy the full-zip jacket with a logo and name, by payroll deduction, from day 90; the allowance starts at hire', () => {
   const o = U.buildOrder(fay, order([item('jacket', 1)], { payMethod: 'card' }), [], NOW);
-  assert.deepEqual([o.items[0].companyQty, o.items[0].employeeQty, o.payMethod], [0, 1, 'payroll']);
+  assert.deepEqual([o.items[0].companyQty, o.items[0].employeeQty, o.employeeTotal, o.payMethod, o.items[0].logo, o.items[0].embroideredName], [0, 1, 23, 'payroll', 'pure', 'Fay Fayson']);
+  const hired = { ...fay, startDate: '2026-11-10' };
+  assert.equal(U.buildOrder(hired, order([item('blouse', 2), item('blazer', 2)]), [], NOW).items.length, 2);
+  assert.throws(() => U.buildOrder(hired, order([item('jacket', 1)]), [], NOW), (e) => e.status === 403 && /90/.test(e.message));
+});
+test('a uniform admin\'s prices replace the catalog ones, and a blank price goes back to it', () => {
+  const setting = U.cleanSetting({ prices: { top: { Women: '$12.50', Men: '' }, jacket: { Women: 23 }, cape: { Women: 5 } } });
+  assert.deepEqual(setting.prices, { top: { Women: 12.5 } });
+  assert.equal(U.buildOrder(eli, order([top(3)]), [], NOW, setting).employeeTotal, 12.5);
+  assert.equal(U.buildOrder(eli, order([top(3, { fit: 'Men' })]), [], NOW, setting).employeeTotal, 16.5);
+  for (const bad of ['lots', -1, 0, 501]) assert.throws(() => U.cleanPrices({ top: { Women: bad } }), (e) => e.status === 400);
+  assert.deepEqual(U.cleanSetting({ blousePrice: 20 }).prices, { blouse: { Women: 20, Men: 20 } });   // kept by itself before
+});
+test('what each person can and can\'t order is worked out item by item', () => {
+  const by = (emp, ...a) => { const el = U.eligibility(emp, [], NOW, ...a); return Object.fromEntries(U.PRODUCTS.map(p => [p.id, U.blockedBy(p, el)])); };
+  assert.deepEqual(by(fay), { top: 'group', pant_s: 'group', pant_j: 'group', layer: 'group', blouse: '', blazer: '', jacket: '' });
+  assert.deepEqual([by(eli).top, by(eli).blazer, by(new1).top, by({ ...fay, startDate: '2026-11-10' }).jacket, by(fay, {}, false).blouse], ['', 'group', 'ninety', 'ninety', 'off']);
 });
 test('ordering before day 90 is refused, and so is ordering by someone it is turned off for', () => {
   assert.throws(() => U.buildOrder(new1, order([top(1)]), [], NOW), (e) => e.status === 403 && /90/.test(e.message));
   assert.throws(() => U.buildOrder(eli, order([top(1)]), [], NOW, {}, false), (e) => e.status === 403 && /turned off/.test(e.message));
 });
 test('the job title decides which uniforms a person chooses from, and an administrator can pick the group for a title', () => {
-  assert.deepEqual([eli, fay, acc].map(e => U.uniformRole(e)), ['clinical', 'frontdesk', 'frontdesk']);
+  assert.deepEqual([eli, fay, acc].map(e => U.uniformRole(e)), ['clinical', 'frontdesk', 'other']);
   assert.equal(U.uniformRole(acc, { titles: { accountant: 'clinical' } }), 'clinical');
-  assert.equal(U.uniformRole(acc, { titles: { accountant: 'constructor' } }), 'frontdesk');
+  assert.equal(U.uniformRole(acc, { titles: { accountant: 'constructor' } }), 'other');
   assert.throws(() => U.buildOrder(acc, order([top(1)]), [], NOW), (e) => e.status === 400);
+  assert.throws(() => U.buildOrder(acc, order([item('blouse', 1)]), [], NOW), (e) => e.status === 400);   // nothing free for other staff
+  const o = U.buildOrder(acc, order([item('jacket', 1)], { payMethod: 'card' }), [], NOW);
+  assert.deepEqual([o.items[0].companyQty, o.employeeTotal, o.payMethod], [0, 23, 'payroll']);
+  assert.throws(() => U.buildOrder({ ...acc, startDate: '2026-11-10' }, order([item('jacket', 1)]), [], NOW), (e) => e.status === 403);
 });
 test('each item has its own logo and embroidered name, and either can be left off', () => {
   const o = U.buildOrder(eli, order([top(1, { logo: 'fes', embroideredName: ' Dr. E ' }), top(1, { logo: '', embroideredName: '' }), top(1), item('pant_s', 1)]), [], NOW);
@@ -130,16 +161,34 @@ test('only an administrator saves the uniform settings, and a bad group or price
     if (c.verb === 'GET') return { status: 200, body: { Documents: Object.values(docs) } };
     if (c.verb === 'POST') { docs[c.body.id] = { ...c.body, _etag: '"2"' }; return { status: 200, body: c.body }; }
   } }).call({ method: 'POST', body: { section: 'uniforms', value, ...(previous !== undefined ? { previous } : {}) } });
-  const good = { titles: { 'Front Desk Coordinator': 'frontdesk', Accountant: 'clinical' }, blousePrice: '19.999' };
+  const good = { titles: { 'Front Desk Coordinator': 'frontdesk', Accountant: 'clinical' }, prices: { blouse: { Women: '19.999' } } };
   assert.equal((await save(hal, good)).status, 403);
   assert.equal((await save(ada, { titles: { x: 'boss' } })).status, 400);
-  assert.equal((await save(ada, { blousePrice: 'lots' })).status, 400);
+  assert.equal((await save(ada, { prices: { top: { Women: 'lots' } } })).status, 400);
   assert.equal((await save(ada, [])).status, 400);
   assert.equal((await save(ada, good, {})).status, 200);
   const stored = docs['roster-support'].uniforms;
-  assert.deepEqual(stored, { titles: { accountant: 'clinical', 'front desk coordinator': 'frontdesk' }, blousePrice: 20 });
+  assert.deepEqual(stored, { titles: { accountant: 'clinical', 'front desk coordinator': 'frontdesk' }, prices: { blouse: { Women: 20 } } });
   assert.equal((await save(ada, { titles: {} }, {})).status, 409);   // from an old copy
   assert.equal((await save(ada, { titles: {} }, stored)).status, 200);
+});
+test('uniform admins and administrators set the prices, which leaves the job title groups alone', async () => {
+  const hal = P('h1', 'Hal', { department: 'Human Resources', jobTitle: 'HR Generalist' });
+  const docs = { 'roster-support': { id: 'roster-support', type: 'roster-support', _etag: '"1"', approvers: { uniform: ['denise@puredental.com'] }, uniforms: { titles: { accountant: 'clinical' } }, offices: [{ name: 'Manorville' }] } };
+  const post = (who, section, value, previous) => loadEndpoint('orgconfig', { identity: { email: who.workEmail }, employees: [...people, hal], support: { users: [], managers: [], approvers: { uniform: ['denise@puredental.com'] } }, accessDocs: [{ id: 'ada@puredental.com', email: 'ada@puredental.com', admin: true }], cosmos: async (c) => {
+    if (!/\/colls\/appState/.test(c.resId)) return undefined;
+    if (c.verb === 'GET') return { status: 200, body: { Documents: Object.values(docs) } };
+    if (c.verb === 'POST') { docs[c.body.id] = { ...c.body, _etag: '"2"' }; return { status: 200, body: c.body }; }
+  } }).call({ method: 'POST', body: { section, value, ...(previous !== undefined ? { previous } : {}) } });
+  for (const who of [eli, mia, hal]) assert.equal((await post(who, 'uniformPrices', { top: { Women: 1 } })).status, 403, who.first);
+  assert.equal((await post(denise, 'uniformPrices', { top: { Women: 'x' } })).status, 400);
+  assert.equal((await post(denise, 'uniformPrices', [])).status, 400);
+  assert.equal((await post(denise, 'uniforms', { titles: {} })).status, 403);   // the groups stay with administrators
+  assert.equal((await post(denise, 'uniformPrices', { top: { Women: 12 } }, {})).status, 200);
+  assert.deepEqual(docs['roster-support'].uniforms, { titles: { accountant: 'clinical' }, prices: { top: { Women: 12 } } });
+  assert.deepEqual(docs['roster-support'].offices, [{ name: 'Manorville' }]);
+  assert.equal((await post(ada, 'uniformPrices', { top: { Women: 13 } }, {})).status, 409);   // from an old copy
+  assert.equal((await post(ada, 'uniformPrices', { top: { Women: 13 } }, { top: { Women: 12 } })).status, 200);
 });
 test('several people can approve and purchase: all are told, any one decides, and each can mark it sent', async () => {
   const w = world({ uniform: ['denise@puredental.com', 'mia@puredental.com'] });

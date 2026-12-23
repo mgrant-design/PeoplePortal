@@ -244,7 +244,7 @@ function AdminUsers({ me, access, flags, flagDefs, onFlag, flagSaving, page = 's
   const [schedRow, setSchedRow] = useState(null);
   const [q, setQ] = useState('');
   const changed = useRef(new Set());
-  /* who approves and purchases uniform orders: the same list as Organization > Approvers */
+  /* the uniform admins, who approve and purchase uniform orders and set prices: the same list as Organization > Approvers */
   const savedBuyers = () => PD_UNIFORMS.approversOf(window.HR && window.HR.approvers);
   const [buyers, setBuyers] = useState(savedBuyers);
   const toggleBuyer = (email) => { const e = email.toLowerCase(); setDirty(true); setBuyers(b => (b.includes(e) ? b.filter(x => x !== e) : [...b, e])); };
@@ -382,7 +382,7 @@ function AdminUsers({ me, access, flags, flagDefs, onFlag, flagSaving, page = 's
             <div style={{ display: 'grid', gridTemplateColumns: COLS, padding: '12px var(--pad)', borderBottom: '1px solid var(--line)', background: 'var(--surface-2)', fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)' }}>
               <div>User</div>
               {PERM_COLS.map(([k, l]) => <div key={k} style={{ textAlign: 'center' }}>{l}</div>)}
-              <div style={{ textAlign: 'center' }}>Approve & buy uniforms</div>
+              <div style={{ textAlign: 'center' }} title="Approves uniform orders, sends them to the vendor and sets prices">Uniform admin</div>
               {canSeeAll && <div style={{ textAlign: 'center' }}>See Everyone</div>}
               <div style={{ textAlign: 'center' }}>Schedules</div>
             </div>

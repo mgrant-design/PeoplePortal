@@ -3,7 +3,7 @@
           permission grants and offboarding records only for those who may see them.
    POST { section, value } → replaces one section. Admins, HR and leadership may save;
         flags (feature switches), approvers and uniforms (each title's group) are admin only (permission grants are saved through
-        api/accesscontrol). Saves carry the doc's _etag,
+        api/accesscontrol). uniformPrices replaces the prices inside uniforms, for uniform admins and admins. Saves carry the doc's _etag,
         so a stale save answers 409 instead of overwriting someone else's change. */
 
 const { handler, resolveCaller, HttpError } = require('../_shared/caller');
@@ -12,7 +12,7 @@ const { currentStep, whoFor } = require('../_shared/approval-flow');
 const { writeNotice } = require('../_shared/notices');
 const { broadcast } = require('../_shared/push');
 const { describeApproval, KIND_LABEL } = require('../_shared/approvals-text');
-const { cleanSetting: cleanUniforms } = require('../_shared/uniform-rules');
+const { cleanSetting: cleanUniforms, cleanPrices, approversOf } = require('../_shared/uniform-rules');
 const { FEATURE_DEFAULTS, isActive, offboardingInTree, seesAllOn, skillCatalog, DEFAULT_SKILLS, timeoffTypeList, DEFAULT_TIMEOFF_TYPES, APP_IDS, APP_REGISTRY, ROLE_IDS } = require('../_shared/access-rules');
 
 // permission grants are saved through api/accesscontrol only
@@ -211,8 +211,11 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     } };
   }
 
-  if (!caps.viewAll) throw new HttpError(403, 'Not allowed to edit org config');
   const input = body || {};
+  const isPrices = input.section === 'uniformPrices';
+  if (isPrices ? !(flags.isAdmin || approversOf((c.support || {}).approvers).includes(c.identity.email.toLowerCase())) : !caps.viewAll) {
+    throw new HttpError(403, isPrices ? 'Only a uniform admin can change the prices' : 'Not allowed to edit org config');
+  }
   const isWeekStart = input.section === 'weekStart';
   const isFlags = input.section === 'flags';
   const isApprovers = input.section === 'approvers';
@@ -236,10 +239,10 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can set approvers');
     input.value = cleanApprovers(input.value, c.employees);
   }
-  if (isUniforms) {
-    if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can change the uniform settings');
-    if (!input.value || typeof input.value !== 'object' || Array.isArray(input.value)) throw new HttpError(400, 'uniforms must be an object');
-    try { input.value = cleanUniforms(input.value); }
+  if (isUniforms || isPrices) {
+    if (isUniforms && !flags.isAdmin) throw new HttpError(403, 'Only an administrator can change the uniform settings');
+    if (!input.value || typeof input.value !== 'object' || Array.isArray(input.value)) throw new HttpError(400, input.section + ' must be an object');
+    try { input.value = isPrices ? cleanPrices(input.value) : cleanUniforms(input.value); }
     catch (e) { if (e.status) throw new HttpError(e.status, e.message); throw e; }
   }
   if (isFlags) {
@@ -250,8 +253,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (bad.length) throw new HttpError(400, 'Unknown module or not true/false: ' + bad.join(', '));
   }
   if (isWeekStart && !WEEK_STARTS.includes(Number(input.value))) throw new HttpError(400, 'weekStart must be 0 (Sunday), 1 (Monday) or 2 (Tuesday)');
-  if (!isWeekStart && !isFlags && !isApprovers && !isAppAccess && !isUniforms && (!SECTIONS.includes(input.section) || !Array.isArray(input.value))) {
-    throw new HttpError(400, 'Body must be { section: one of ' + SECTIONS.join('|') + '|flags|approvers|uniforms|weekStart, value }');
+  if (!isWeekStart && !isFlags && !isApprovers && !isAppAccess && !isUniforms && !isPrices && (!SECTIONS.includes(input.section) || !Array.isArray(input.value))) {
+    throw new HttpError(400, 'Body must be { section: one of ' + SECTIONS.join('|') + '|flags|approvers|uniforms|uniformPrices|weekStart, value }');
   }
 
   // appState is partitioned by /type
@@ -263,14 +266,16 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       : isApprovers ? { ...NO_APPROVERS, ...(v && typeof v === 'object' ? v : {}) }
       : isAppAccess ? plainAppAccess(v)
       : isUniforms ? cleanUniforms(v)
+      : isPrices ? cleanPrices(v)
       : isSkills ? (Array.isArray(v) ? v : DEFAULT_SKILLS)   // never saved yet reads as the standing list
       : input.section === 'timeoffTypes' ? (Array.isArray(v) ? v : DEFAULT_TIMEOFF_TYPES)
       : (Array.isArray(v) ? v : []));
-    const stored = raw ? raw[input.section] : undefined;
+    const stored = isPrices ? cleanUniforms(raw && raw.uniforms).prices : raw ? raw[input.section] : undefined;
     if (JSON.stringify(norm(stored)) !== JSON.stringify(norm(input.previous))) throw new HttpError(409, 'Someone else just saved. Reload and try again.');
   }
   const base = raw ? strip(raw) : { id: 'roster-support', type: 'roster-support' };
-  const next = { ...base, type: base.type || 'roster-support', [input.section]: isWeekStart ? Number(input.value) : input.value, updatedBy: c.identity.email, updatedAt: new Date().toISOString() };
+  const change = isPrices ? { uniforms: { ...cleanUniforms(base.uniforms), prices: input.value } } : { [input.section]: isWeekStart ? Number(input.value) : input.value };
+  const next = { ...base, type: base.type || 'roster-support', ...change, updatedBy: c.identity.email, updatedAt: new Date().toISOString() };
   const up = await cosmos({ verb: 'POST', resId: APP, path: `/${APP}/docs`, body: next, partitionKey: next.type, upsert: true, ifMatch: raw ? raw._etag : undefined });
   if (up.status === 412) throw new HttpError(409, 'Someone else just saved. Reload and try again.');
   if (up.status !== 200 && up.status !== 201) throw new Error('org config write failed: ' + up.status);
