@@ -420,8 +420,11 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     // The second case: at the Offer step, whoever drafts the offer enters the pay while the offer
     // is still a draft. Once it waits for approval or has gone out, the pay on file stands.
     const typed = doc.offer && typeof doc.offer === 'object' ? String(doc.offer.pay || '').trim() : '';
+    /* moved back to the offer step or earlier, an offer that had gone out is written again by whoever has them;
+       a person marked Test can have theirs written again at any step until it is signed */
+    const rewritten = !!prevRec && !(prevRec.employeeId || prevRec.hirePending) && (prevRec.test || stepOf(prevRec) <= STEP.indexOf('offer')) && !!doc.offer && !LOCKED.includes(doc.offer.status);
     const draftPay = !seesPay && !newHireSubmission && doc.stage === 'offer' && typed
-      && (!prevRec || !prevRec.offer || prevRec.offer.status === 'draft') ? typed : '';
+      && (!prevRec || !prevRec.offer || prevRec.offer.status === 'draft' || rewritten) ? typed : '';
     if (!seesPay) doc = newHireSubmission ? withoutPayMarker(doc) : withStoredPay(doc, prevRec);
     if (draftPay) doc = { ...doc, offer: { ...doc.offer, pay: draftPay } };
     doc = withStoredLink(doc, prevRec);
@@ -460,7 +463,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     // new one starts filled in. Someone a signed offer already made an employee stays hired with it (below).
     const reopening = doc._offerAction === 'reopen' && !!(prevRec && prevRec.rejected) && !(prevRec.employeeId || prevRec.hirePending);
     if (reopening) doc = { ...doc, offer: offerAsDraft(storedOffer) };
-    else if (storedOffer && LOCKED.includes(storedOffer.status) && !isTheApprover) doc = { ...doc, offer: storedOffer };
+    else if (storedOffer && LOCKED.includes(storedOffer.status) && !isTheApprover && !rewritten) doc = { ...doc, offer: storedOffer };
     if (doc.offer && doc.offer.status === 'sent' && (!storedOffer || storedOffer.status !== 'sent') && !isApproveAction) {
       return { status: 400, body: { error: 'An offer is sent by approving it' } };
     }

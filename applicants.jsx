@@ -591,8 +591,8 @@ function OfferFacts({ o, manager }) {
   return <dl className="ats-facts">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '—'}</dd></div>)}</dl>;
 }
 function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, onSendBack, onSign, onDecline, onRevise, onClose }) {
-  const saved = a.offer || draftOffer(a);
-  const stored = saved;
+  const at = atsAt(a), again = ['sent', 'signed', 'declined'].includes((a.offer || {}).status) && (at === 'offer' || (a.test && at === 'sent'));   // written again: it starts from what was sent
+  const [stored] = useState(() => (again ? offerAsDraft(a.offer) : a.offer || draftOffer(a)));
   const [o, setO] = useState(stored);
   const [sig, setSig] = useState('');
   const [declining, setDeclining] = useState(false);
@@ -600,9 +600,8 @@ function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, o
   const [dNote, setDNote] = useState('');
   const [err, setErr] = useState('');
   const [blank, setBlank] = useState(false);   // every word was deleted
-  const at = atsAt(a);
   const [reading, setReading] = useState(false);   // the offer itself comes first, then the letter written from it
-  const editable = (at === 'offer' || at === 'approve') && o.status !== 'declined' && (isApprover || !['sent', 'signed'].includes(stored.status));
+  const editable = again || (at === 'offer' || at === 'approve') && o.status !== 'declined' && (isApprover || !['sent', 'signed'].includes(stored.status));
   // the offer can't go out without pay: an amount typed here, or one on file that this person may not see
   const noPay = !o || !(o.pay || o.payOnFile);
   /* changing the start date, the pay or the wording makes a new letter: it has to be sent and signed again */
@@ -623,19 +622,21 @@ function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, o
     if (blank) return setErr('The letter is empty');
     setErr(''); fn({ ...o, managerEmail });
   };
-  const close = () => { if (editable && JSON.stringify(o) !== JSON.stringify(stored)) onSave(o); onClose(); };
+  const changed = JSON.stringify(o) !== JSON.stringify(stored);
+  const close = () => { if (editable && at !== 'sent' && JSON.stringify(o) !== JSON.stringify(stored)) onSave(o); onClose(); };
   const approver = offerApprover();
   let footer = null;
   if (editable && !reading) footer = <><span className="ats-say bad" role="alert">{err}</span>{at === 'approve' && isApprover && <AtsBtn onClick={() => onSendBack(o)}>Send Back</AtsBtn>}<AtsBtn main onClick={go(() => setReading(true))}>Review</AtsBtn></>;
-  else if (editable) footer = <>
+  else if (editable && !(at === 'sent' && isApprover && !changed)) footer = <>
     <AtsBtn onClick={() => { setBlank(false); setErr(''); setReading(false); }}>Edit</AtsBtn>
     {at === 'approve' && isApprover && <AtsBtn onClick={() => onSendBack(o)}>Send Back</AtsBtn>}
-    {isApprover ? <AtsBtn main onClick={go(onApprove)}>Send</AtsBtn> : at === 'offer' && approver.email ? <AtsBtn main onClick={go(onSubmit)}>Submit</AtsBtn> : null}
+    {isApprover ? <AtsBtn main onClick={go(onApprove)}>Send</AtsBtn> : (at === 'offer' || a.test) && approver.email ? <AtsBtn main onClick={go(onSubmit)}>Submit</AtsBtn> : null}
   </>;
-  else if (at === 'sent' && o.status === 'sent' && isApprover) footer = declining ? <>
+  else if (at === 'sent' && (a.offer || {}).status === 'sent' && isApprover) footer = declining ? <>
     <AtsBtn onClick={() => setDeclining(false)}>Back</AtsBtn>
     <AtsBtn main onClick={() => { if (!dReason || (dReason === 'Other' && !dNote.trim())) return setErr('Choose a reason'); onDecline(dReason, dNote.trim()); }}>Save</AtsBtn>
   </> : <>
+    {again && <AtsBtn onClick={() => { setErr(''); setReading(false); }}>Edit</AtsBtn>}
     <AtsBtn onClick={() => setDeclining(true)}>Declined</AtsBtn>
     <AtsBtn onClick={go(x => onApprove(x, true))}>Resend</AtsBtn>
     <span className="ats-sp" />
@@ -709,13 +710,13 @@ function atsRows(a, approver) {
   const money = o.pay || (o.payOnFile ? 'Pay on file' : '');
   add('Offer Sent', ['offer', 'approve'],
     () => at === 'offer' ? { text: by, pop: 'letter', button: ['Offer', 'letter'] }
-      : { text: [offerApprover().name, o.submittedAt ? atsStamp(o.submittedAt) : ''].filter(Boolean).join(' · '), pop: 'letter', button: approver ? ['Approve', 'letter'] : ['Approval Pending'] },
+      : { text: [offerApprover().name, o.submittedAt ? atsStamp(o.submittedAt) : ''].filter(Boolean).join(' · '), pop: 'letter', button: approver ? ['Approve', 'letter'] : a.test ? ['Offer', 'letter'] : ['Approval Pending'] },
     () => ({ chip: o.testOnly ? ['Sent · Test', 'warn'] : ['Sent', 'ok'], text: [o.approvedBy, atsStamp(o.sentAt || o.approvedAt), money].filter(v => v && v !== '—').join(' · '), pop: 'letter' }));
   const signed = () => ({ chip: ['Signed', 'ok'], text: [a.name, atsStamp(o.signedAt)].join(' · '), pop: 'letter', green: true });
   add('Offer Signed', ['sent', 'signed'],
     () => at === 'signed' ? signed()
       : o.status === 'declined' ? { chip: ['Declined', 'warn'], text: [o.declineReason, atsStamp(o.declinedAt)].filter(Boolean).join(' · '), pop: 'letter', button: ['Offer', 'letter'] }
-      : { text: a.name, pop: 'letter', button: approver ? ['Offer', 'letter'] : ['Signature Pending'] },
+      : { text: a.name, pop: 'letter', button: approver || a.test ? ['Offer', 'letter'] : ['Signature Pending'] },
     signed);
   if (told.offer && at === 'approve') rows.forEach(r => { if (r.key === 'Offer Sent') r.text += ' · Test send'; });
   return rows;

@@ -243,3 +243,10 @@ test('an amount typed into the letter is hidden from someone without pay rights,
   await s.post({ ...rec, phone: '631-555-0100' });
   assert.equal(s.now().phone, '631-555-0100'); assert.equal(s.now().offer.letter, letter); assert.equal('letterHeld' in s.now().offer, false);
 });
+test('an offer that went out can be written again after moving back, and at any step for a person marked Test', async () => {
+  const sent = { status: 'sent', role: 'Hygienist', pay: '40', employmentType: 'Full-time', startDate: '2027-02-01', sentAt: 5, signToken: 'x' }, draft = { status: 'draft', role: 'Hygienist', pay: '45', employmentType: 'Part-time', startDate: '2027-02-08' };
+  const save = async (over) => { const rec = someone({ stage: 'offer', at: 'offer', offer: sent, ...over }), s = setup(rec, { who: mia }); const r = await s.post({ ...rec, at: 'approve', offer: { ...draft, status: 'pending_approval' }, _offerAction: 'submit' }); assert.equal(r.status, 200, JSON.stringify(r.body)); return s.now().offer; };
+  assert.deepEqual([(await save({})).status, (await save({})).employmentType, (await save({})).pay], ['pending_approval', 'Part-time', '45']);
+  assert.equal((await save({ at: 'sent', test: true })).status, 'pending_approval');
+  assert.equal((await save({ at: 'sent' })).status, 'sent', 'an offer that is out is still only the approver\'s');
+});
