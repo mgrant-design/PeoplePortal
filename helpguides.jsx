@@ -74,6 +74,38 @@ const HELP_GUIDES = [
           ['I want something added or changed.', 'Open **Roadmap → Suggest an update** and describe it. It goes straight to the team.']]],
       ] },
     ] },
+  { id: 'learning', label: 'Learning', icon: 'book', pages: ['library'],
+    summary: 'Finishing your trainings, and adding, assigning and tracking them as a manager.',
+    updated: '2026-12-23',
+    sections: [
+      { title: 'Your trainings', blocks: [
+        ['p', '**Assigned to you** lists what you still have to finish, soonest first. Everything else in the library is below it, by category.'],
+        ['ol', ['Choose **Open**. An uploaded video plays on the page; everything else opens in a new tab or downloads.', 'When you have finished it, come back and choose **Mark complete**.']],
+        ['p', 'You get a notice in the bell when a training is assigned to you, and reminders in the bell and by email before it is due.'],
+      ] },
+      { title: 'Adding a training', blocks: [
+        ['p', 'Managers and supervisors can add trainings. Choose **Add training**, then a format:'],
+        ['table', [['Format', 'What it takes'], ['PowerPoint', 'A .pptx, .ppsx or .ppt file, or a link'], ['Google Slides', 'A Google Slides link. Share the slides with everyone at the company first.'], ['Video', 'An .mp4, .m4v or .webm file, or a link such as YouTube'], ['Document', 'A PDF, Word or text file, or a link such as a Google Doc'], ['Web link', 'Any web address']]],
+        ['p', 'Files can be up to 500 MB. Wait for the “saved” message before you close the page.'],
+        ['tip', 'Turn on **Only managers and people it is assigned to can see it** for something like conflict resolution, so the rest of the staff do not see it in the library.'],
+      ] },
+      { title: 'Assigning it', blocks: [
+        ['p', 'A training can have several assignments, each with its own people, due date and reminders. Choose **Add assignment** for each one.'],
+        ['table', [['Assign to', 'Who gets it'], ['New hires', 'Everyone whose start date is on or after the day you choose, due that many days after they start'], ['All employees', 'Everyone, including people who join later'], ['Departments', 'Everyone in the departments you pick'], ['Managers and supervisors', 'Anyone with a team'], ['Specific people', 'Only the people you name']]],
+        ['p', '**Example: sexual harassment prevention or OSHA.** Add one assignment for New hires, 14 days to finish, and a second for All employees, Every year.'],
+        ['p', '**Example: conflict resolution.** Add one assignment for Specific people and type their names. Someone you name has to complete it even if they did it before.'],
+        ['p', 'Administrators, HR and leadership can assign anyone. Managers and supervisors assign people on their own team by name, and can edit only the trainings they added.'],
+      ] },
+      { title: 'Due dates, every year, and reminders', blocks: [
+        ['ul', ['**In a number of days** counts from the day it is assigned, or from the start date for someone who joins later.', '**On a date** is the same date for everyone. People who join after that date are not included in a one-time assignment.', '**Every year, in a number of days:** after the first time, each person’s next one is due a year after they last finished.', '**Every year, on a date:** due on that date each year. Finishing any time in the year before it counts.', 'A yearly training opens again 30 days before it is due.']],
+        ['tip', 'When a rule says training must be repeated within a year of the last one, choose **In a number of days**. With a fixed date, someone who finishes early can go longer than a year.'],
+        ['p', 'Reminders go out each morning on the days you pick. People on leave are not reminded.'],
+      ] },
+      { title: 'Seeing who has finished', blocks: [
+        ['p', 'Each assigned training shows how many people are done and how many are overdue. Choose that count to see the names, overdue first. Managers see their own team; HR, leadership and administrators see everyone.'],
+        ['p', '**Remove training** takes it out of the library for everyone. The record of who completed it is kept.'],
+      ] },
+    ] },
 ];
 
 function HelpRich({ text }) {

@@ -13,7 +13,7 @@ const INTRANET_LINKS = {
   ],
 };
 
-const LIBRARY_CATEGORIES = ['Required', 'New Employee Onboarding', 'Dental Procedures / Terminology', 'Conflict Resolution', 'Basic Dental', 'Advanced Dental', 'Compliance', 'Software', 'Leadership & Management'];
+const LIBRARY_CATEGORIES = ['New Employee Onboarding', 'Dental Procedures / Terminology', 'Conflict Resolution', 'Basic Dental', 'Advanced Dental', 'Compliance', 'Software', 'Leadership & Management'];
 
 /* Management / leadership development — articles, videos & webinars from reputable
    providers. Assigned to 'Management' (visible to managers & up). */

@@ -6,6 +6,7 @@ const HELP_PAGES = [
   { id: 'ask', label: 'Ask Riley', icon: 'sparkle', desc: 'The onboarding assistant. Ask about first day, pay, benefits, logins or time off — it answers instantly and routes anything else to the right person.' },
   { id: 'askhr', label: 'Ask HR', icon: 'shield', desc: 'Management only. Your on-call HR advisor (Harper) for employee relations, discipline, leaves, and wage & hour — plus guides & templates, webinars, and NY/NJ compliance alerts.' },
   { id: 'timeclock', label: 'Time clock', icon: 'clock', desc: 'Clock in/out by location, take breaks, and view your timesheet. Clock-ins are matched to your scheduled shift. Managers approve & export to Paychex.' },
+  { id: 'library', label: 'Learning', icon: 'book', desc: 'Trainings assigned to you, with their due dates, and the rest of the library. Managers add trainings, assign them and see who has finished.' },
   { id: 'reviews', label: 'Reviews', icon: 'star', desc: 'Performance reviews. HR/exec set the questions; you complete a self-review; your manager reviews you and shares the results.' },
   { id: 'onboarding', label: 'Onboarding', icon: 'bolt', desc: 'Managers and HR: the people hired through a signed offer, with their start date and work email.' },
   { id: 'scheduler', label: 'Scheduling', icon: 'calendar', desc: 'Build the week by clicking a slot or dragging a shift, copy a prior week, fill from regular hours, open shifts to claim, and publish. View by team & location.' },

@@ -2,7 +2,7 @@ const test = require('node:test'); const assert = require('node:assert');
 const fs = require('fs'); const path = require('path');
 const API = path.join(__dirname, '..');
 const ROOT = path.join(API, '..');
-const EXEMPT = ['retentionCleanup', 'version', 'offersign', 'interviewtime', 'textsignup', 'chatevents', 'retellwebhook', 'textreply', 'interviewcalls', 'todochat', 'systems'];
+const EXEMPT = ['retentionCleanup', 'version', 'offersign', 'interviewtime', 'textsignup', 'chatevents', 'retellwebhook', 'textreply', 'interviewcalls', 'todochat', 'systems', 'learningreminders'];
 const PENDING = [];
 
 const endpoints = fs.readdirSync(API, { withFileTypes: true })

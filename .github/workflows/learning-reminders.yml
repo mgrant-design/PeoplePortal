@@ -1,0 +1,20 @@
+name: Learning Reminders
+# About 8 in the morning in New York.
+on:
+  schedule:
+    - cron: '10 13 * * *'
+  workflow_dispatch:
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call learningreminders until everyone is told
+        run: |
+          for i in $(seq 1 20); do
+            code=$(curl -s -o answer.json -w "%{http_code}" -X POST "https://nice-mud-064dd7610.7.azurestaticapps.net/api/learningreminders" \
+              -H "X-Retention-Secret: ${{ secrets.RETENTION_JOB_SECRET }}")
+            echo "Answered HTTP $code"
+            head -c 500 answer.json; echo
+            [ "$code" -lt 400 ] || exit 1
+            grep -q '"more":true' answer.json || exit 0
+          done
