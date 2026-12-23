@@ -127,6 +127,7 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
     doc.numbers = { ...doc.numbers, [myEmail]: number };
     await db.cosmos({ verb: 'POST', resId: APP, path: `/${APP}/docs`, body: doc, partitionKey: NUMBERS_DOC, upsert: true });
     const first = (c.me && c.me.first) || myEmail.split('@')[0];
+    await outbound.updateEntry(entry.id, (e) => ({ ...e, info: { ...e.info, callBy: { email: myEmail, name: signature(c.me, myEmail) } } }));
     const placed = await outbound.placeJoinCall({ kind: 'callback',
       employee: { number, first, name: nameOf(c.me || {}) || first, email: myEmail },
       other: { number: entry.info.number, name: entry.info.name || 'the caller', email: entry.info.email },

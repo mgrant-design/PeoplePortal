@@ -68,3 +68,18 @@ test('the text of a connected call starts after Riley connects them, with the em
   assert.deepStrictEqual(turnsAfterConnect([s(1, 2, "It's Riley, from the People Portal."), s(4, 1, 'Yes.'), s(5, 2, 'Calling them now!'), s(20, 1, 'Hi Sam.'), s(22, 2, 'Hello.')]),
     [{ who: 'riley', text: 'Hi Sam.' }, { who: 'them', text: 'Hello.' }]);
 });
+test('each part of a call back says whose words are under it', async () => {
+  const { outbound } = load('live');
+  const db = require(path.join(SHARED, 'cosmos.js')), calltext = require(path.join(SHARED, 'calltext.js')); const was = db.cosmos, collect = calltext.collect;
+  let doc = { id: 'e1', turns: [], info: { question: 'Where do I park', callBy: { email: 'dana@example.org', name: 'Dana A.' } } };
+  db.cosmos = async (o) => { if (o.verb === 'GET') return { status: 200, body: { ...doc, kind: 'outbox' } }; if (o.verb === 'POST') { doc = o.body; return { status: 200, body: o.body }; } return was(o); };
+  const said = (id, vars) => ({ call_id: id, start_timestamp: 1, retell_llm_dynamic_variables: vars, transcript_object: [{ role: 'agent', content: 'Hi' }, { role: 'user', content: 'Hello' }] });
+  await outbound.threadCall('e1', said('c1', { manager_first: 'Dana', other_name: 'Sam Lee' }), 'Call back · Dana');
+  await outbound.threadCall('e1', said('c2', { other_name: 'Sam Lee', original_call_id: 'c1' }), 'Riley and Sam Lee');
+  await outbound.wantCallText('e1', { start: Date.now(), callId: 'c1', first: 'Dana', other: 'Sam Lee', label: 'Dana and Sam Lee' });
+  calltext.collect = async () => ({ done: true, turns: [{ who: 'riley', text: 'Hi Sam.' }] });
+  await outbound.pullCallText(doc);
+  db.cosmos = was; calltext.collect = collect;
+  const dana = { name: 'Dana A.', email: 'dana@example.org' };
+  assert.deepStrictEqual(doc.turns.filter(t => t.who === 'mark').map(t => t.said), [{ them: dana }, { them: { name: 'Sam Lee' } }, { riley: dana, them: { name: 'Sam Lee' } }]);
+});

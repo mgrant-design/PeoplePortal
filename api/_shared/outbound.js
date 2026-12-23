@@ -529,14 +529,17 @@ async function recordCall(call) {
   } catch (e) { return false; }
 }
 
+/* the employee on a joined call: whoever asked for the call back, or the manager a screening call rings */
+const staffOn = (e, first) => { const p = (e.info && e.info.callBy) || (e.applicantId && (e.people || [])[0]) || {}; return { name: p.name || first || '', email: p.email || '' }; };
 /* Add a call back's words to the entry it was about, under a line saying who Riley rang.
+   The line's `said` names who the words under it belong to, for each side of the call.
    `note` is saved as info.callBack. Told twice about one call, it adds it once. */
 async function threadCall(entryId, call, label, note) {
   const turns = (call.transcript_object || []).filter(t => t && (t.role === 'agent' || t.role === 'user') && String(t.content || '').trim())
     .map(t => ({ who: t.role === 'agent' ? 'riley' : 'them', text: String(t.content).trim(), callId: call.call_id }));
-  const at = new Date(call.start_timestamp || Date.now()).toISOString();
+  const at = new Date(call.start_timestamp || Date.now()).toISOString(), known = call.retell_llm_dynamic_variables || {};
   return updateEntry(entryId, (e) => ((e.turns || []).some(t => t.callId === call.call_id) ? e : {
-    ...e, turns: [...(e.turns || []), { who: 'mark', text: label, at, callId: call.call_id }, ...turns], info: note ? { ...e.info, callBack: note } : e.info,
+    ...e, turns: [...(e.turns || []), { who: 'mark', text: label, at, callId: call.call_id, said: { them: known.original_call_id ? { name: known.other_name || '' } : staffOn(e, known.manager_first) } }, ...turns], info: note ? { ...e.info, callBack: note } : e.info,
   }));
 }
 
@@ -556,7 +559,7 @@ async function pullCallText(entry) {
     if (!r.done) return { ...e, info: { ...e.info, recording: r.job } };
     const { recording, ...info } = e.info;
     const turns = r.turns.map(t => ({ ...t, callId: job.callId }));
-    return { ...e, info, turns: turns.length ? [...(e.turns || []), { who: 'mark', text: job.label, at: new Date(job.start).toISOString() }, ...turns] : e.turns };
+    return { ...e, info, turns: turns.length ? [...(e.turns || []), { who: 'mark', text: job.label, at: new Date(job.start).toISOString(), said: { riley: staffOn(e, job.first), them: { name: job.other || '' } } }, ...turns] : e.turns };
   });
 }
 

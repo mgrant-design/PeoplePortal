@@ -54,7 +54,7 @@ function shape(entry, employees, { full } = {}) {
     space, subject: entry.subject || '', outcome: entry.outcome || '', reason: entry.reason || '', sentTo: entry.sentTo || [],
     body: long ? '' : body, long,
     direction: entry.direction || '', number: entry.number || '', how: entry.how || '', seconds: entry.seconds || 0,
-    turns: entry.turns || null, info: entry.info || null, replies: (entry.replies || []).map(r => ({ at: r.at, text: r.text })),
+    turns: entry.turns || null, info: entry.info || null, replies: (entry.replies || []).map(r => ({ at: r.at, text: r.text, who: forWhom({ ...entry, people: [(entry.people || []).find(p => p.phone && p.phone === r.from) || { phone: r.from }] }, employees).who })),
   };
 }
 

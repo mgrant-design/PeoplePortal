@@ -630,8 +630,8 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
       case 'timeclock': return <TimeClock me={me} access={access} offices={tcOffices} teamList={tcTeam} flash={flash} />;
       case 'offboarding': return <Offboarding me={me} access={access} viewOnly={!access.caps.offboard && access.caps.offboardView} onOpenEmp={openEmp} />;
       case 'offices': return <Offices access={access} />;
-      case 'outbox': return <Outbox key={'all' + outboxFor} flash={flash} openPerson={outboxFor} />;
-      case 'applicantmail': return <Outbox key={mailOf.id} flash={flash} applicant={mailOf} />;
+      case 'outbox': return <Outbox key={'all' + outboxFor} me={me} flash={flash} openPerson={outboxFor} />;
+      case 'applicantmail': return <Outbox key={mailOf.id} me={me} flash={flash} applicant={mailOf} />;
       case 'organization': return <OrgEditor access={access} />;
       case 'rileysettings': return <RileySettings knowledge={knowledge} routing={routing} onKnowledge={saveKnowledge} onRouting={saveRouting} canEdit={access.flags.isAdmin} status={agentCfg.status} />;
       case 'applicants': return <Applicants me={me} access={access} paychexOn={flagOn('paychex')} flash={flash} openApplicantId={openApplicantId} onOpenedApplicant={() => setOpenApplicantId(null)} onOpenOutbox={(a) => { setOpenApplicantId(a.id); if (access.caps.manageUsers && appRule('outbox') !== false) { go('outbox'); setOutboxFor(outboxKey(a.email)); } else { setMailOf({ id: a.id, name: a.name }); go('applicantmail'); } }} />;

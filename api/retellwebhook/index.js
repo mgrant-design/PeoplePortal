@@ -139,7 +139,7 @@ module.exports = async function (context, req) {
     return;
   }
   if (call && call.metadata && call.metadata.join && event === 'transfer_ended') {
-    await outbound.wantCallText(call.metadata.entryId, { to: call.to_number, start: call.start_timestamp || Date.now(), callId: call.call_id,
+    await outbound.wantCallText(call.metadata.entryId, { to: call.to_number, start: call.start_timestamp || Date.now(), callId: call.call_id, first: vars.manager_first || '', other: vars.other_name || '',
       label: `${vars.manager_first || 'Employee'} and ${vars.other_name || 'the caller'}` });
     context.res = { status: 204, body: '' };
     return;

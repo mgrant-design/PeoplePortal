@@ -113,6 +113,25 @@ function msgSummaryLines(e) {
   ].filter(Boolean);
 }
 
+/* Who is speaking in each part of a call. A part begins at a line such as "Call back · Dana", and
+   its two sides are `riley` (whoever Riley's side is: Riley, or the employee she joined to the
+   caller) and `them`. Older lines name them only in their words. */
+function msgSpeakers(mark, entry) {
+  if (!mark) return { riley: { name: 'Riley', self: true }, them: { name: msgPhone(entry.who), email: (entry.keys || [])[0] } };
+  const said = mark.said || {}, m = /^Call back · (.+)$/.exec(mark.text), two = /^(.+?) and (.+)$/.exec(mark.text);
+  const riley = said.riley || (two && two[1] !== 'Riley' ? { name: two[1] } : null);
+  return { riley: riley || { name: 'Riley', self: true }, them: { ...(said.them || { name: m ? m[1] : two ? two[2] : '' }), staff: !!m } };
+}
+/* One bubble with its author's name under it. Whoever is signed in is on the right. */
+function MsgSaid({ side, tone, name, call, children }) {
+  return (
+    <div className={'msg-said msg-said-' + side}>
+      <div className={`msg-bub msg-${tone} msg-side-${side}`}>{children}{call && <MsgPhoneMark side={side} tone={tone} />}</div>
+      {name && <div className="msg-by">{name}</div>}
+    </div>
+  );
+}
+
 function MsgPhoneMark({ side, tone }) {
   return (
     <span className={'msg-ph msg-ph-' + side + ' msg-' + tone} aria-hidden="true">
@@ -234,7 +253,7 @@ function MsgCallBack({ entry, myNumber, onDone, onClose }) {
 }
 
 /* box 2: one message */
-function MsgReader({ entry, myNumber, onChanged, say }) {
+function MsgReader({ entry, me, myNumber, onChanged, say }) {
   const [summary, setSummary] = useState(false);
   const [answering, setAnswering] = useState(false);
   const [calling, setCalling] = useState(false);
@@ -253,9 +272,10 @@ function MsgReader({ entry, myNumber, onChanged, say }) {
   const backText = !back || answer ? '' : back.notPickedUp ? `${back.who || 'They'} didn’t pick up · ${msgReadWhen(back.at)}`
     : back.cantTalk ? `${back.who || 'They'} can’t talk right now · ${msgReadWhen(back.at)}`
     : back.again ? `Riley calls again · ${msgReadWhen(back.again)}` : back.failed ? `Call again not set up · ${back.failed}` : '';
+  const isMe = (p) => !!(p && p.email && me && p.email.toLowerCase() === me.emailLower);
   const answeredLine = answer && answer.how === 'call' ? <div className="msg-answered" ref={replyAt}>Answered by {answer.byName} · {msgReadWhen(answer.at)}</div>
     : backText ? <div className="msg-answered">{backText}</div> : null;
-  const reply = answer && answer.how === 'email' ? <div className="msg-reply" ref={replyAt}>{answer.text}</div> : null;
+  const reply = answer && answer.how === 'email' ? <div className="msg-reply" ref={replyAt}><MsgSaid side={isMe({ email: answer.by }) ? 'r' : 'l'} tone="staff" name={answer.byName}>{answer.text}</MsgSaid></div> : null;
   const copy = () => {
     const text = [...msgSummaryLines(entry), info.question ? 'Question: ' + info.question : ''].filter(Boolean).join('\n');
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => say('Copied'), () => say('Not copied'));
@@ -276,20 +296,21 @@ function MsgReader({ entry, myNumber, onChanged, say }) {
       </div>
     );
   } else if (entry.channel === 'call') {
-    const turns = entry.turns || [];
+    const turns = entry.turns || [], first = msgSpeakers(null, entry);
+    let on = first;
     body = (
       <div className="msg-bubs msg-bubs-call">
         {turns.map((t, i) => {
-          if (t.who === 'mark') return <div key={i} className="msg-answered">{t.text} · {msgReadWhen(t.at)}</div>;
-          const tone = t.who === 'riley' ? 'riley' : t.info ? 'info' : 'them';
-          const side = t.who === 'riley' ? 'r' : 'l';
+          if (t.who === 'mark') { on = msgSpeakers(t, entry); return <div key={i} className="msg-part">{t.text} · {msgReadWhen(t.at)}</div>; }
+          const mine = t.who === 'riley', by = mine ? on.riley : on.them;
+          const tone = mine ? (by.self ? 'riley' : 'staff') : by.staff ? 'staff' : t.info ? 'info' : 'them';
+          const side = mine === isMe(on.riley) ? 'r' : 'l';
           const isQ = t.info === 'question' && info && info.question;
           return (
             <React.Fragment key={i}>
-              <div className={`msg-bub msg-${tone} msg-side-${side}`}>
+              <MsgSaid side={side} tone={tone} name={by.name} call>
                 {isQ ? <MsgQuestion entry={{ ...entry, info: { ...info, question: t.text } }} onAnswer={startAnswer} /> : t.text}
-                <MsgPhoneMark side={side} tone={tone} />
-              </div>
+              </MsgSaid>
               {isQ && answeredLine}
               {isQ && reply}
               {isQ && answerBox}
@@ -298,7 +319,7 @@ function MsgReader({ entry, myNumber, onChanged, say }) {
         })}
         {!turns.length && <div className="msg-none">{entry.outcome === 'recorded' || entry.outcome === 'failed' ? '' : 'Nothing was said yet'}</div>}
         {info && info.question && !turns.some(t => t.info === 'question') && <>
-          <div className="msg-bub msg-info msg-side-l"><MsgQuestion entry={entry} onAnswer={startAnswer} /><MsgPhoneMark side="l" tone="info" /></div>
+          <MsgSaid side="r" tone="info" name={first.them.name} call><MsgQuestion entry={entry} onAnswer={startAnswer} /></MsgSaid>
           {answeredLine}{reply}{answerBox}
         </>}
       </div>
@@ -308,8 +329,8 @@ function MsgReader({ entry, myNumber, onChanged, say }) {
   } else {
     body = (
       <div className="msg-bubs">
-        {entry.body && <div className={'msg-bub msg-side-r ' + (entry.channel === 'chat' ? 'msg-card' : 'msg-riley')}>{entry.todo ? <><b>{entry.body.split('\n')[0]}</b>{'\n' + entry.body.split('\n').slice(1).join('\n') + '\n'}<button type="button" className="msg-todo" onClick={() => window.dispatchEvent(new Event('pd-open-todo'))}>Open To Do</button></> : entry.body}</div>}
-        {(entry.replies || []).map((r, i) => <div key={i} className="msg-bub msg-them msg-side-l">{r.text}</div>)}
+        {entry.body && <MsgSaid side="l" tone={entry.channel === 'chat' ? 'card' : 'riley'} name="People Portal">{entry.todo ? <><b>{entry.body.split('\n')[0]}</b>{'\n' + entry.body.split('\n').slice(1).join('\n') + '\n'}<button type="button" className="msg-todo" onClick={() => window.dispatchEvent(new Event('pd-open-todo'))}>Open To Do</button></> : entry.body}</MsgSaid>}
+        {(entry.replies || []).map((r, i) => <MsgSaid key={i} side="r" tone="them" name={msgPhone(r.who || entry.who)}>{r.text}</MsgSaid>)}
       </div>
     );
   }
@@ -537,20 +558,27 @@ function MsgStyles() {
 .msg-sumbtn.on{background:var(--msg-p-line);color:#fff}
 .msg-bubs{display:flex;flex-direction:column;gap:8px;font-size:14.5px;line-height:1.5}
 .msg-bubs-call{gap:12px;padding:0 9px 9px}
-.msg-bub{position:relative;max-width:70%;padding:9px 14px;border:2px solid;white-space:pre-wrap;overflow-wrap:anywhere}
-.msg-side-r{align-self:flex-end;border-radius:16px 16px 4px 16px}
-.msg-side-l{align-self:flex-start;border-radius:16px 16px 16px 4px}
+.msg-said{display:flex;flex-direction:column;max-width:70%}
+.msg-said-r{align-self:flex-end;align-items:flex-end}
+.msg-said-l{align-self:flex-start;align-items:flex-start}
+.msg-by{margin-top:2px;padding:0 15px;font-size:12.5px;font-weight:600;line-height:1.4;color:var(--ink-2);overflow-wrap:anywhere}
+.msg-bub{position:relative;max-width:100%;box-sizing:border-box;padding:9px 14px;border:2px solid;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg-side-r{border-radius:16px 16px 4px 16px}
+.msg-side-l{border-radius:16px 16px 16px 4px}
 .msg-riley{background:var(--accent);color:var(--on-accent);border-color:var(--accent-strong)}
 .msg-them{background:var(--surface-2);color:var(--ink);border-color:color-mix(in srgb,var(--ink-3) 55%,transparent)}
 .msg-info{background:var(--msg-p-bg);color:var(--msg-p-ink);border-color:var(--msg-p-line)}
-.msg-card{background:var(--accent-soft);color:var(--ink);border-color:var(--accent);max-width:80%;padding:14px 18px}
+.msg-card{background:var(--accent-soft);color:var(--ink);border-color:var(--accent);padding:14px 18px}
+.msg-staff{background:var(--accent-soft);color:var(--ink);border-color:var(--accent)}
+.msg-said:has(>.msg-card){max-width:80%}
 .msg-ph{position:absolute;bottom:-9px;width:20px;height:20px;border-radius:50%;border-style:solid;border-width:2px;box-sizing:border-box;display:grid;place-items:center}
 .msg-ph-r{right:-9px;transform:scaleX(-1)}
 .msg-ph-l{left:-9px}
 .msg-q{font:inherit;color:var(--msg-p-ink);background:none;border:0;padding:0;text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:var(--msg-p-line);text-decoration-thickness:2px;text-underline-offset:3px}
-.msg-answered{font-size:12.5px;color:var(--ink-2);align-self:flex-start;margin-top:-6px}
-.msg-reply{align-self:flex-start;margin-left:14px;margin-top:-4px;max-width:70%;padding:9px 14px;border:2px solid var(--accent);border-radius:18px;background:var(--accent-soft);color:var(--ink);font-size:14.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
-.msg-answer{align-self:stretch;max-width:560px;width:100%}
+.msg-answered{font-size:12.5px;color:var(--ink-2);align-self:flex-end;margin-top:-6px;padding:0 15px}
+.msg-part{align-self:center;text-align:center;font-size:12.5px;font-weight:600;color:var(--ink-2);margin-top:4px}
+.msg-reply{display:flex;flex-direction:column;font-size:14.5px;line-height:1.5}
+.msg-answer{align-self:flex-end;max-width:560px;width:100%}
 .msg-answer textarea{display:block;width:100%;box-sizing:border-box;min-height:70px;font:inherit;font-size:14.5px;color:var(--ink);background:var(--surface);border:1.5px solid var(--msg-p-line);border-radius:var(--r-sm);padding:8px 10px;outline:none;resize:vertical}
 .msg-answer-row,.msg-pop-row{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
 .msg-answer-to{font-size:12.5px;color:var(--ink-2);overflow-wrap:anywhere}
@@ -560,9 +588,8 @@ function MsgStyles() {
 .msg-pb:disabled,.msg-gb:disabled{opacity:.5;cursor:default}
 .msg-sum{display:flex;flex-direction:column;align-items:center;padding-top:12px}
 .msg-sum-box{position:relative;width:100%;box-sizing:border-box;max-width:560px;padding:16px 84px 16px 18px;border:1.5px solid var(--msg-p-line);border-radius:var(--r-md);background:var(--msg-p-soft);font-size:14.5px;line-height:1.8;overflow-wrap:anywhere}
-.msg-sum-box .msg-answered{margin-top:0}
+.msg-sum-box .msg-answered{margin-top:0;padding:0}
 .msg-sum-under{width:100%;max-width:560px;margin-top:10px;display:flex;flex-direction:column}
-.msg-sum-under .msg-reply{margin:0}
 .msg-copy{position:absolute;top:10px;right:10px;font:inherit;font-size:12.5px;font-weight:700;line-height:1.6;padding:1px 10px;border-radius:6px;border:1.5px solid var(--msg-p-line);background:var(--surface);color:var(--msg-p-ink);cursor:pointer}
 .msg-mail{display:flex;justify-content:center}
 .msg-mail-frame{width:100%;max-width:640px;border:2px solid var(--accent);border-radius:16px;overflow:hidden;background:#e8eef4}
@@ -601,7 +628,7 @@ function MsgStyles() {
 .msg-dia-c .msg-t-ch{font-size:13px}
 .msg-dia-c .msg-t-on,.msg-dia-c .msg-t-off{font-size:11.5px}
 .msg-dia-c .msg-send text{font-size:10.5px}
-@container (max-width:420px){.msg-bub{max-width:88%}.msg-title{font-size:calc(16px*var(--dk,1))}}
+@container (max-width:420px){.msg-said{max-width:88%}.msg-title{font-size:calc(16px*var(--dk,1))}}
 @media (max-width:900px){
   .msg-head{grid-column:1 / 3}
   .msg-list{grid-row:2}
@@ -641,7 +668,7 @@ function MsgStyles() {
 
 /* `applicant` ({ id, name }): the page shows only that applicant's messages, for anyone who may see them.
    `openPerson`: the person whose emails are open when the page comes up */
-function Outbox({ flash, applicant, openPerson }) {
+function Outbox({ me, flash, applicant, openPerson }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [who, setWho] = useState('');            // who Send test goes to: '' is Everyone, else a person's email
@@ -774,7 +801,7 @@ function Outbox({ flash, applicant, openPerson }) {
         </div>
       </div>
 
-      <MsgReader entry={shown} myNumber={(data.me || {}).number} onChanged={changed} say={say} />
+      <MsgReader entry={shown} me={me} myNumber={(data.me || {}).number} onChanged={changed} say={say} />
       {!applicant && <><button type="button" className="card msg-strip" aria-expanded={open} aria-controls="msg-drawer" onClick={() => setOpen(o => !o)}>
         {MSG_CHANNELS.map(([id, label]) => <span className="msg-si" key={id}><b>{label}</b><i className={'msg-chip ' + (live[id] ? 'msg-chip-live' : 'msg-chip-test')}>{live[id] ? 'Live' : 'Test'}</i></span>)}
         <span className={'msg-chev' + (open ? ' up' : '')} aria-hidden="true"><Icon name="chevron" style={{ width: 16, height: 16 }} /></span>
