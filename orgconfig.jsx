@@ -9,7 +9,7 @@
    and the hook surfaces status 'error' while keeping the local value, so sandbox UI
    work still functions — same graceful degradation as the schedule helpers. */
 
-const ORG_SECTIONS = ['offices', 'departments', 'titles', 'managers', 'offboarding', 'weekStart', 'refLinks', 'announcements', 'observances', 'timeoffTypes', 'flags', 'approvers', 'skills', 'appAccess'];
+const ORG_SECTIONS = ['offices', 'departments', 'titles', 'managers', 'offboarding', 'weekStart', 'refLinks', 'announcements', 'observances', 'timeoffTypes', 'flags', 'uniforms', 'approvers', 'skills', 'appAccess'];
 
 function fetchOrgConfig() {
   return pdApi('/api/orgconfig'); // one key per section in ORG_SECTIONS

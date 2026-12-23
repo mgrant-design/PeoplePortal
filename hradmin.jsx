@@ -113,7 +113,10 @@ function Toggle({ on, onClick, disabled }) {
   );
 }
 
-const PERM_COLS = [['admin', 'Admin'], ['manager', 'Manager'], ['supervisor', 'Supervisor'], ['canPrint', 'Print'], ['canSuspend', 'Suspend'], ['canTerminate', 'Terminate'], ['canDelete', 'Delete']];
+const PERM_COLS = [['admin', 'Admin'], ['manager', 'Manager'], ['supervisor', 'Supervisor'], ['canPrint', 'Print'], ['canSuspend', 'Suspend'], ['canTerminate', 'Terminate'], ['canDelete', 'Delete'], ['uniforms', 'Order uniforms']];
+/* these are on for everyone until turned off; the rest are off until turned on */
+const PERM_ON_BY_DEFAULT = ['uniforms'];
+const permOn = (u, k) => (PERM_ON_BY_DEFAULT.includes(k) ? u[k] !== false : !!u[k]);
 
 const SAVE_LABEL = { saving: 'Saving…', saved: 'Saved', error: 'Save failed — retry', conflict: 'Someone else saved — reload' };
 
@@ -230,7 +233,7 @@ function AdminUsers({ me, access, flags, flagDefs, onFlag, flagSaving, page = 's
     .filter(e => e.status === 'Active')
     .map(e => ({ first: e.first, last: e.last, email: (e.workEmail || e.email || '') }))
     .filter(r => r.email)
-    .sort((a, b) => (a.last || '').localeCompare(b.last || '')), []);
+    .sort((a, b) => (a.last || '').localeCompare(b.last || '') || (a.first || '').localeCompare(b.first || '')), []);
   const [rows, setRows] = useState(baseRows);
   const [saveStatus, setStatus] = useState('idle');
   const [dirty, setDirty] = useState(false);
@@ -241,6 +244,10 @@ function AdminUsers({ me, access, flags, flagDefs, onFlag, flagSaving, page = 's
   const [schedRow, setSchedRow] = useState(null);
   const [q, setQ] = useState('');
   const changed = useRef(new Set());
+  /* who approves and purchases uniform orders: the same list as Organization > Approvers */
+  const savedBuyers = () => PD_UNIFORMS.approversOf(window.HR && window.HR.approvers);
+  const [buyers, setBuyers] = useState(savedBuyers);
+  const toggleBuyer = (email) => { const e = email.toLowerCase(); setDirty(true); setBuyers(b => (b.includes(e) ? b.filter(x => x !== e) : [...b, e])); };
 
   /* nothing is editable until the saved permissions load, so a save never sends blanks over them */
   const [loadState, setLoadState] = useState('loading');
@@ -259,7 +266,7 @@ function AdminUsers({ me, access, flags, flagDefs, onFlag, flagSaving, page = 's
 
   const toggle = (i, col) => {
     setDirty(true);
-    setRows(rs => rs.map((r, j) => { if (j !== i) return r; changed.current.add(r.email.toLowerCase()); return { ...r, [col]: !r[col] }; }));
+    setRows(rs => rs.map((r, j) => { if (j !== i) return r; changed.current.add(r.email.toLowerCase()); return { ...r, [col]: !permOn(r, col) }; }));
   };
   /* Switching See Everyone ON asks global-or-pages first; switching it OFF clears both. */
   const toggleSeeAll = (i) => {
@@ -297,15 +304,19 @@ function AdminUsers({ me, access, flags, flagDefs, onFlag, flagSaving, page = 's
     try {
       const toSave = rows.filter(r => changed.current.has(r.email.toLowerCase()));
       for (const r of toSave) {
-        await saveAccessOverride({ email: r.email, admin: !!r.admin, manager: !!r.manager, canPrint: !!r.canPrint, canSuspend: !!r.canSuspend, canTerminate: !!r.canTerminate, canDelete: !!r.canDelete, supervisor: !!r.supervisor, seeAll: !!r.seeAll, seeAllPages: r.seeAllPages || [], schedLocations: r.schedLocations || [], schedTeams: r.schedTeams || [] });
+        await saveAccessOverride({ email: r.email, admin: !!r.admin, manager: !!r.manager, canPrint: !!r.canPrint, canSuspend: !!r.canSuspend, canTerminate: !!r.canTerminate, canDelete: !!r.canDelete, uniforms: permOn(r, 'uniforms'), supervisor: !!r.supervisor, seeAll: !!r.seeAll, seeAllPages: r.seeAllPages || [], schedLocations: r.schedLocations || [], schedTeams: r.schedTeams || [] });
+      }
+      if (JSON.stringify([...buyers].sort()) !== JSON.stringify(savedBuyers().sort())) {
+        const active = new Set(rows.map(r => r.email.toLowerCase()));   // someone who has left comes off the list
+        await saveOrgSection('approvers', { ...((window.HR && window.HR.approvers) || {}), uniform: buyers.filter(e => active.has(e)) });
       }
       changed.current.clear();
       setStatus('saved'); setDirty(false);
       setTimeout(() => setStatus(s => (s === 'saved' ? 'idle' : s)), 1600);
-    } catch (e) { setStatus('error'); }
+    } catch (e) { setStatus(e.message === 'conflict' ? 'conflict' : 'error'); }
   };
   const groups = flagDefs ? [...new Set(flagDefs.map(f => f.group))] : [];
-  const COLS = `220px repeat(${PERM_COLS.length + (canSeeAll ? 1 : 0)}, 1fr) 130px`;
+  const COLS = `220px repeat(${PERM_COLS.length + (canSeeAll ? 2 : 1)}, 1fr) 130px`;
   /* The toggles address a row by its index in `rows`, so the search carries the real
      index with each match instead of re-indexing a filtered copy. */
   const shownRows = useMemo(() => {
@@ -367,10 +378,11 @@ function AdminUsers({ me, access, flags, flagDefs, onFlag, flagSaving, page = 's
       </div>
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div style={{ overflowX: 'auto' }}>
-          <div style={{ minWidth: canSeeAll ? 1060 : 950 }}>
+          <div style={{ minWidth: canSeeAll ? 1260 : 1150 }}>
             <div style={{ display: 'grid', gridTemplateColumns: COLS, padding: '12px var(--pad)', borderBottom: '1px solid var(--line)', background: 'var(--surface-2)', fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)' }}>
               <div>User</div>
               {PERM_COLS.map(([k, l]) => <div key={k} style={{ textAlign: 'center' }}>{l}</div>)}
+              <div style={{ textAlign: 'center' }}>Approve & buy uniforms</div>
               {canSeeAll && <div style={{ textAlign: 'center' }}>See Everyone</div>}
               <div style={{ textAlign: 'center' }}>Schedules</div>
             </div>
@@ -378,9 +390,10 @@ function AdminUsers({ me, access, flags, flagDefs, onFlag, flagSaving, page = 's
               <div key={i} style={{ display: 'grid', gridTemplateColumns: COLS, padding: '12px var(--pad)', borderBottom: n < shownRows.length - 1 ? '1px solid var(--line-soft)' : 'none', alignItems: 'center' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <Avatar name={`${u.first} ${u.last}`} size={32} />
-                  <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600, fontSize: 13.5 }}>{u.first} {u.last}</div><div className="mono" style={{ fontSize: 11, color: 'var(--ink-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.email}</div></div>
+                  <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600, fontSize: 13.5 }}>{u.last}{u.last && u.first ? ', ' : ''}{u.first}</div><div className="mono" style={{ fontSize: 11, color: 'var(--ink-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.email}</div></div>
                 </div>
-                {PERM_COLS.map(([k]) => <div key={k} style={{ display: 'grid', placeItems: 'center' }}><Toggle on={!!u[k]} onClick={() => toggle(i, k)} disabled={!canEdit} /></div>)}
+                {PERM_COLS.map(([k]) => <div key={k} style={{ display: 'grid', placeItems: 'center' }}><Toggle on={permOn(u, k)} onClick={() => toggle(i, k)} disabled={!canEdit} /></div>)}
+                <div style={{ display: 'grid', placeItems: 'center' }}><Toggle on={buyers.includes(u.email.toLowerCase())} onClick={() => toggleBuyer(u.email)} disabled={!canEdit} /></div>
                 {canSeeAll && (
                   <div style={{ display: 'grid', placeItems: 'center', gap: 3 }}>
                     <Toggle on={!!u.seeAll} onClick={() => toggleSeeAll(i)} disabled={!canEdit} />

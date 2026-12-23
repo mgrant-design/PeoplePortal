@@ -42,7 +42,7 @@ function Dashboard({ me, access, employees, onNav, onOpenEmp }) {
     const celebs = (typeof getCelebrations === 'function') ? getCelebrations(me) : [];
     const hasB = celebs.some(c => c.type === 'birthday'); const anniv = celebs.find(c => c.type === 'anniversary');
     // the uniform tile shows once the person may order and has something free this year
-    const scrubReady = (() => { const el = window.PD_UNIFORMS ? PD_UNIFORMS.eligibility(me, [], Date.now()) : null; return !!el && el.canOrder && el.role === 'clinical' && el.reason === ''; })();
+    const scrubReady = (() => { const el = window.PD_UNIFORMS ? PD_UNIFORMS.eligibility(me, [], Date.now(), window.HR && window.HR.uniforms, access.caps.uniforms) : null; return !!el && el.canOrder && el.role === 'clinical' && el.reason === ''; })();
     const tiles = [
       { id: 'resources', icon: 'bell', t: 'Ask Riley', d: 'Instant answers, any time' },
       ...(scrubReady ? [{ id: 'scrubs', icon: 'shirt', t: 'Order uniforms', d: 'Your uniform allowance is ready' }] : []),

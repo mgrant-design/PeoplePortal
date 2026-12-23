@@ -137,14 +137,15 @@ function ApRow({ title, note, children, first }) {
   );
 }
 
-/* who approves what: one final approver for time off and uniforms, and a list for
-   offboarding notices and for job offers, where any one person decides. Admins edit;
+/* who approves what: one final approver for time off, and a list for offboarding notices,
+   job offers and uniform orders, where any one person decides. The uniform list is also
+   the Approve & buy uniforms column on the Permissions page. Admins edit;
    others read. */
-const NO_APPROVERS = { timeoffFinal: '', offboarding: [], offer: [], uniform: '' };
-/* offers used to hold one address; read that as a list of one */
+const NO_APPROVERS = { timeoffFinal: '', offboarding: [], offer: [], uniform: [] };
+/* offers and uniforms used to hold one address; read that as a list of one */
 const asList = (v) => (Array.isArray(v) ? v : (v ? [v] : []));
 function ApproversEditor({ canEdit }) {
-  const [value, setValue] = useState(() => { const a = { ...NO_APPROVERS, ...((window.HR && window.HR.approvers) || {}) }; return { ...a, offer: asList(a.offer) }; });
+  const [value, setValue] = useState(() => { const a = { ...NO_APPROVERS, ...((window.HR && window.HR.approvers) || {}) }; return { ...a, offer: asList(a.offer), uniform: asList(a.uniform) }; });
   const [status, setStatus] = useState('idle');
   const [err, setErr] = useState('');
   const people = useMemo(() => EMPLOYEES.filter(e => window.PD_ACCESS_RULES.isActive(e) && e.workEmail).sort((a, b) => (a.name || '').localeCompare(b.name || '')), []);
@@ -179,7 +180,11 @@ function ApproversEditor({ canEdit }) {
           {canEdit && <ApPicker people={people} disabled={saving} placeholder={value.offer.length ? 'Add another person…' : 'Choose a person…'} exclude={value.offer} onPick={em => save({ ...value, offer: [...value.offer, em] })} />}
           {!canEdit && !value.offer.length && <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>Nobody set</span>}
         </ApRow>
-        <ApRow title="Uniform orders" note="Every uniform order goes here for approval.">{single('uniform', 'Choose a person…')}</ApRow>
+        <ApRow title="Uniform orders" note="Any one person on this list approves orders and sends them to the vendor.">
+          {value.uniform.map(em => chip(em, () => save({ ...value, uniform: value.uniform.filter(x => x !== em) })))}
+          {canEdit && <ApPicker people={people} disabled={saving} placeholder={value.uniform.length ? 'Add another person…' : 'Choose a person…'} exclude={value.uniform} onPick={em => save({ ...value, uniform: [...value.uniform, em] })} />}
+          {!canEdit && !value.uniform.length && <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>Nobody set</span>}
+        </ApRow>
       </div>
       <div style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
         <span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{canEdit ? 'Changes save as you make them.' : 'Only an administrator can change approvers.'}</span>
@@ -247,10 +252,84 @@ function ReportingLinesEditor({ canEdit }) {
   );
 }
 
+/* which uniforms each job title chooses from. Whether one person may order at all is the
+   Uniforms switch on the Permissions page. Admins edit; others read. */
+function GroupSelect({ value, auto, label, disabled, onChange }) {
+  return (
+    <select value={value} aria-label={label} disabled={disabled} onChange={ev => onChange(ev.target.value)} style={{ ..._oeFld, width: 250, maxWidth: '100%', padding: '8px 10px', fontSize: 13 }}>
+      <option value="">{auto}</option>
+      {Object.values(PD_UNIFORMS.GROUPS).map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+    </select>
+  );
+}
+function UniformsEditor({ canEdit }) {
+  const U = PD_UNIFORMS;
+  const [value, setValue] = useState(() => U.cleanSetting(window.HR && window.HR.uniforms));
+  const [price, setPrice] = useState(() => (value.blousePrice ? value.blousePrice.toFixed(2) : ''));
+  const [status, setStatus] = useState('idle');
+  const [err, setErr] = useState('');
+  const people = useMemo(() => EMPLOYEES.filter(e => window.PD_ACCESS_RULES.isActive(e) && e.workEmail).sort((a, b) => (a.name || '').localeCompare(b.name || '')), []);
+  const titles = useMemo(() => {
+    const m = new Map();
+    const at = (name) => { const k = String(name || '').trim().toLowerCase(); if (!k) return null; if (!m.has(k)) m.set(k, { key: k, name: String(name).trim(), staff: [] }); return m.get(k); };
+    ((window.HR && window.HR.titles) || []).forEach(t => at(t.name));
+    people.forEach(e => { const t = at(e.jobTitle); if (t) t.staff.push(e); });
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [people]);
+  const saving = status === 'saving';
+  const save = async (next) => {
+    if (saving) return;
+    const before = value;
+    setErr('');
+    try {
+      const clean = U.cleanSetting(next);
+      setValue(clean); setPrice(clean.blousePrice ? clean.blousePrice.toFixed(2) : ''); setStatus('saving');
+      await saveOrgSection('uniforms', clean);
+      setStatus('saved');
+      setTimeout(() => setStatus(s => (s === 'saved' ? 'idle' : s)), 1600);
+    } catch (e) { setValue(before); setPrice(before.blousePrice ? before.blousePrice.toFixed(2) : ''); setStatus(e.message === 'conflict' ? 'conflict' : 'error'); setErr(e.message); }
+  };
+  const choose = (key, g) => { const titles = { ...value.titles }; if (g) titles[key] = g; else delete titles[key]; save({ ...value, titles }); };
+  /* what a title comes to when nobody has chosen a group for it */
+  const autoText = (t) => {
+    const found = [...new Set((t.staff.length ? t.staff : [{ jobTitle: t.name }]).map(e => U.uniformRole({ jobTitle: e.jobTitle, department: e.department })))];
+    return 'Automatic: ' + (found.length > 1 ? 'depends on department' : U.GROUPS[found[0]].name);
+  };
+  const savePrice = () => { if (String(price).trim() !== (value.blousePrice ? value.blousePrice.toFixed(2) : '')) save({ ...value, blousePrice: String(price).replace('$', '').trim() }); };
+  const head = (t, note) => <div style={{ margin: '0 0 10px' }}><h3 style={{ fontSize: 15.5 }}>{t}</h3><div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 3 }}>{note}</div></div>;
+  const row = { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '11px var(--pad)' };
+  return (
+    <div>
+      <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: 'calc(var(--gap) * 1.5)' }}>
+        <ApRow first title="Dental assistants" note="Free yearly allowance; anything extra is on them."><span style={{ fontSize: 13.5 }}>Top, pant, undershirt, jacket</span></ApRow>
+        <ApRow title="Front desk" note="Paid by payroll deduction."><span style={{ fontSize: 13.5 }}>Blouse, jacket</span></ApRow>
+        <ApRow title="Blouse price" note="The blouse can’t be ordered until it has a price.">
+          <span style={{ fontSize: 13.5 }}>$</span>
+          <input value={price} inputMode="decimal" aria-label="Blouse price" placeholder="0.00" disabled={!canEdit || saving} onChange={e => setPrice(e.target.value)} onBlur={savePrice} onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); }} style={{ ..._oeFld, width: 110, padding: '8px 10px', fontSize: 13 }} />
+        </ApRow>
+      </div>
+
+      {head('Job titles', 'The title decides which uniforms a person chooses from. Automatic goes by the words in their title and department. To stop one person ordering, turn off Order uniforms on the Permissions page.')}
+      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        {titles.map((t, i) => (
+          <div key={t.key} style={{ ...row, borderTop: i ? '1px solid var(--line-soft)' : 'none' }}>
+            <div style={{ flex: 1, minWidth: 160 }}><div style={{ fontWeight: 600, fontSize: 13.5 }}>{t.name}</div><div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{t.staff.length} {t.staff.length === 1 ? 'person' : 'people'}</div></div>
+            <GroupSelect value={value.titles[t.key] || ''} auto={autoText(t)} label={'Uniforms for ' + t.name} disabled={!canEdit || saving} onChange={g => choose(t.key, g)} />
+          </div>
+        ))}
+      </div>
+      <div style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, position: 'sticky', bottom: 0, background: 'var(--bg)', padding: '8px 0' }}>
+        <span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{canEdit ? 'Changes save as you make them.' : 'Only an administrator can change these.'}</span>
+        {status === 'error' ? <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--danger)' }}>Not saved ({err})</span> : <OeSaveStatus status={status} />}
+      </div>
+    </div>
+  );
+}
+
 function OrgEditor({ access }) {
   const canEdit = access.caps.manageUsers || access.caps.viewAll;
   const [tab, setTab] = useState('Departments');
-  const TABS = ['Departments', 'Titles', 'Managers', 'Time Off Types', 'Approvers', 'Skills', 'Reporting lines'];
+  const TABS = ['Departments', 'Titles', 'Managers', 'Time Off Types', 'Uniforms', 'Approvers', 'Skills', 'Reporting lines'];
 
   return (
     <div className="fade-in">
@@ -266,6 +345,7 @@ function OrgEditor({ access }) {
       {tab === 'Titles' && <NameListEditor section="titles" singular="title" canEdit={canEdit} />}
       {tab === 'Managers' && <ManagersEditor canEdit={canEdit} />}
       {tab === 'Approvers' && <ApproversEditor canEdit={!!access.flags.isAdmin} />}
+      {tab === 'Uniforms' && <UniformsEditor canEdit={!!access.flags.isAdmin} />}
       {tab === 'Reporting lines' && <ReportingLinesEditor canEdit={canEdit} />}
       {tab === 'Time Off Types' && (
         <div>

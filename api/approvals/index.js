@@ -96,7 +96,7 @@ const SUBMIT_CHECKS = {
   async uniform(c, p) {
     const email = (c.me.workEmail || '').toLowerCase();
     const prior = (await queryAll(COLL, [['kind', '=', 'uniform'], ['submittedBy', '=', email]])).map(r => ({ status: r.status, createdAt: r.createdAt, items: (r.payload || {}).items || [] }));
-    try { return uniforms.buildOrder(c.me, p, prior, Date.now()); }
+    try { return uniforms.buildOrder(c.me, p, prior, Date.now(), (c.support || {}).uniforms, c.access.caps.uniforms); }
     catch (e) { if (e.status) throw new HttpError(e.status, e.message); throw e; }
   },
   async schedEdit(c, p) {
@@ -345,9 +345,8 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
       return { status: 200, body: { offboarding: shown.map(r => ({ ...r.payload, id: r.id, approval: r.status, createdAt: r.createdAt, submittedName: r.submittedName })) } };
     }
     if (q.kind === 'uniform') {
-      // every uniform order, for the uniform approver and admins
-      const approver = String(((c.support || {}).approvers || {}).uniform || '').toLowerCase();
-      if (email !== approver && !c.access.flags.isAdmin) throw new HttpError(403, 'Only the uniform approver sees every order');
+      // every uniform order, for the uniform approvers and admins
+      if (!uniforms.approversOf((c.support || {}).approvers).includes(email) && !c.access.flags.isAdmin) throw new HttpError(403, 'Only a uniform approver sees every order');
       const rows = (await queryAll(COLL, [['kind', '=', 'uniform']])).map(strip);
       return { status: 200, body: { orders: rows.map(r => ({ id: r.id, status: r.status, sent: !!r.sent, sentAt: r.sentAt || null, createdAt: r.createdAt, submittedBy: r.submittedBy, submittedName: r.submittedName, payload: r.payload })) } };
     }
@@ -475,9 +474,8 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
   }
 
   if (input.action === 'markSent') {
-    // the uniform approver marks approved orders as sent to the vendor, or back
-    const approver = String(((c.support || {}).approvers || {}).uniform || '').toLowerCase();
-    if (email !== approver && !c.access.flags.isAdmin) throw new HttpError(403, 'Only the uniform approver marks orders sent');
+    // a uniform approver marks approved orders as sent to the vendor, or back
+    if (!uniforms.approversOf((c.support || {}).approvers).includes(email) && !c.access.flags.isAdmin) throw new HttpError(403, 'Only a uniform approver marks orders sent');
     const ids = Array.isArray(input.ids) ? input.ids.map(String).slice(0, 200) : [];
     const sent = input.sent !== false;
     const changed = [];

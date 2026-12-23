@@ -1,8 +1,8 @@
 /* api/orgconfig/index.js — the shared organization settings (appState doc "roster-support").
-   GET  → offices, departments, titles, managers, weekStart, refLinks, flags, approvers;
+   GET  → offices, departments, titles, managers, weekStart, refLinks, flags, approvers, uniforms;
           permission grants and offboarding records only for those who may see them.
    POST { section, value } → replaces one section. Admins, HR and leadership may save;
-        flags (feature switches) and approvers are admin only (permission grants are saved through
+        flags (feature switches), approvers and uniforms (each title's group) are admin only (permission grants are saved through
         api/accesscontrol). Saves carry the doc's _etag,
         so a stale save answers 409 instead of overwriting someone else's change. */
 
@@ -12,13 +12,14 @@ const { currentStep, whoFor } = require('../_shared/approval-flow');
 const { writeNotice } = require('../_shared/notices');
 const { broadcast } = require('../_shared/push');
 const { describeApproval, KIND_LABEL } = require('../_shared/approvals-text');
+const { cleanSetting: cleanUniforms } = require('../_shared/uniform-rules');
 const { FEATURE_DEFAULTS, isActive, offboardingInTree, seesAllOn, skillCatalog, DEFAULT_SKILLS, timeoffTypeList, DEFAULT_TIMEOFF_TYPES, APP_IDS, APP_REGISTRY, ROLE_IDS } = require('../_shared/access-rules');
 
 // permission grants are saved through api/accesscontrol only
 const SECTIONS = ['offices', 'departments', 'titles', 'managers', 'offboarding', 'refLinks', 'skills', 'timeoffTypes', 'announcements', 'observances'];
 const WEEK_STARTS = [0, 1, 2];
 const APP = collPath('appState');
-const NO_APPROVERS = { timeoffFinal: '', offboarding: [], offer: [], uniform: '' };
+const NO_APPROVERS = { timeoffFinal: '', offboarding: [], offer: [], uniform: [] };
 const APPROVALS = collPath('approvals');
 
 /* requests with a step still to be decided whose approvers come from a setting that just
@@ -59,8 +60,8 @@ async function rerouteWaiting(context, c, before, after) {
   if (moved) broadcast(context, 'approvals-changed', {});
 }
 
-/* approvers: { timeoffFinal: email, offboarding: email[], offer: email[], uniform: email }, each an active roster person.
-   offer used to be a single address, so a single address is still accepted and saved as a list of one. */
+/* approvers: { timeoffFinal: email, offboarding: email[], offer: email[], uniform: email[] }, each an active roster person.
+   offer and uniform used to be a single address, so a single address is still accepted and saved as a list of one. */
 function cleanApprovers(v, employees) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'approvers must be an object');
   const roster = new Set(employees.filter(isActive).map(e => (e.workEmail || '').toLowerCase()).filter(Boolean));
@@ -70,8 +71,8 @@ function cleanApprovers(v, employees) {
     return e;
   };
   if (v.offboarding !== undefined && !Array.isArray(v.offboarding)) throw new HttpError(400, 'offboarding approvers must be a list');
-  const offer = v.offer === undefined || v.offer === null ? [] : (Array.isArray(v.offer) ? v.offer : [v.offer]);
-  return { timeoffFinal: one(v.timeoffFinal), offboarding: [...new Set((v.offboarding || []).map(one).filter(Boolean))], offer: [...new Set(offer.map(one).filter(Boolean))], uniform: one(v.uniform) };
+  const many = (x) => [...new Set((x === undefined || x === null ? [] : [].concat(x)).map(one).filter(Boolean))];
+  return { timeoffFinal: one(v.timeoffFinal), offboarding: [...new Set((v.offboarding || []).map(one).filter(Boolean))], offer: many(v.offer), uniform: many(v.uniform) };
 }
 
 /* skills: [{ id, name, note }] with every id and name different */
@@ -205,6 +206,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       announcements: s.announcements || [], observances: s.observances || [],
       appAccess: s.appAccess || {},
       flags: s.flags || {},
+      uniforms: s.uniforms || {},
       approvers: { ...NO_APPROVERS, ...(s.approvers || {}) },
     } };
   }
@@ -216,6 +218,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const isApprovers = input.section === 'approvers';
   const isSkills = input.section === 'skills';
   const isAppAccess = input.section === 'appAccess';
+  const isUniforms = input.section === 'uniforms';
   if (isAppAccess) {
     if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can change who may open apps and reports');
     input.value = cleanAppAccess(input.value, c.employees, c.support && c.support.appAccess, c.identity.email);
@@ -233,6 +236,12 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can set approvers');
     input.value = cleanApprovers(input.value, c.employees);
   }
+  if (isUniforms) {
+    if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can change the uniform settings');
+    if (!input.value || typeof input.value !== 'object' || Array.isArray(input.value)) throw new HttpError(400, 'uniforms must be an object');
+    try { input.value = cleanUniforms(input.value); }
+    catch (e) { if (e.status) throw new HttpError(e.status, e.message); throw e; }
+  }
   if (isFlags) {
     if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can turn modules on or off');
     const v = input.value;
@@ -241,8 +250,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (bad.length) throw new HttpError(400, 'Unknown module or not true/false: ' + bad.join(', '));
   }
   if (isWeekStart && !WEEK_STARTS.includes(Number(input.value))) throw new HttpError(400, 'weekStart must be 0 (Sunday), 1 (Monday) or 2 (Tuesday)');
-  if (!isWeekStart && !isFlags && !isApprovers && !isAppAccess && (!SECTIONS.includes(input.section) || !Array.isArray(input.value))) {
-    throw new HttpError(400, 'Body must be { section: one of ' + SECTIONS.join('|') + '|flags|approvers|weekStart, value }');
+  if (!isWeekStart && !isFlags && !isApprovers && !isAppAccess && !isUniforms && (!SECTIONS.includes(input.section) || !Array.isArray(input.value))) {
+    throw new HttpError(400, 'Body must be { section: one of ' + SECTIONS.join('|') + '|flags|approvers|uniforms|weekStart, value }');
   }
 
   // appState is partitioned by /type
@@ -253,6 +262,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       : isFlags ? { ...FEATURE_DEFAULTS, ...(v && typeof v === 'object' ? v : {}) }
       : isApprovers ? { ...NO_APPROVERS, ...(v && typeof v === 'object' ? v : {}) }
       : isAppAccess ? plainAppAccess(v)
+      : isUniforms ? cleanUniforms(v)
       : isSkills ? (Array.isArray(v) ? v : DEFAULT_SKILLS)   // never saved yet reads as the standing list
       : input.section === 'timeoffTypes' ? (Array.isArray(v) ? v : DEFAULT_TIMEOFF_TYPES)
       : (Array.isArray(v) ? v : []));

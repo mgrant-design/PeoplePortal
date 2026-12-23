@@ -1,5 +1,5 @@
 /* scrubs.jsx — Uniforms: employees order within their allowance; every order goes to the
-   uniform approver, who approves or denies it, downloads the approved ones and marks them
+   uniform approvers; any one of them approves or denies it, downloads the approved ones and marks them
    sent once the order has gone to the vendor. Orders are approval requests (/api/approvals,
    kind "uniform"); the server works out what is free. */
 
@@ -10,12 +10,17 @@ function ColorSwatch({ c, active, onClick }) {
   return <button onClick={onClick} title={col.name} style={{ width: 22, height: 22, borderRadius: '50%', background: col.hex, border: active ? '2px solid var(--accent-strong)' : '1.5px solid var(--line)', outline: active ? '2px solid var(--accent-soft)' : 'none', cursor: 'pointer', flex: 'none', padding: 0 }} />;
 }
 
-function ProductCard({ p, onAdd }) {
+/* the administrator's uniform choices: who orders what, and the blouse price */
+const uniformSetting = () => (window.HR && window.HR.uniforms) || {};
+
+function ProductCard({ p, me, onAdd }) {
   const U = PD_UNIFORMS;
   const [fit, setFit] = useState('Women');
   const [size, setSize] = useState('M');
   const [color, setColor] = useState('black');
+  const [stitch, setStitch] = useState(() => U.startStitch(p, me));
   const [added, setAdded] = useState(false);
+  const price = U.priceFor(p, fit, uniformSetting());
   return (
     <div className="card" style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
       <div style={{ aspectRatio: '2', background: PD_UNIFORMS.COLORS[color].hex, display: 'grid', placeItems: 'center' }}>
@@ -26,7 +31,7 @@ function ProductCard({ p, onAdd }) {
           <span style={{ fontWeight: 600, fontSize: 13.5, lineHeight: 1.2 }}>{p.name}</span>
           <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--ink-3)', fontSize: 10 }}>{U.CAT_LABEL[p.cat]}</span>
         </div>
-        <div className="mono" style={{ fontWeight: 700, fontSize: 14, marginTop: -2 }}>{money(U.priceFor(p, fit))} <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--ink-3)' }}>· {fit}</span></div>
+        <div className="mono" style={{ fontWeight: 700, fontSize: 14, marginTop: -2 }}>{price === null ? 'No price yet' : <>{money(price)} <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--ink-3)' }}>· {fit}</span></>}</div>
         <div style={{ fontSize: 11.5, color: 'var(--ink-3)', lineHeight: 1.4, minHeight: 30 }}>{p.desc}</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {Object.keys(U.COLORS).map(c => <ColorSwatch key={c} c={c} active={c === color} onClick={() => setColor(c)} />)}
@@ -35,8 +40,9 @@ function ProductCard({ p, onAdd }) {
           <select value={fit} onChange={e => setFit(e.target.value)} style={{ ..._ssel, flex: 1 }}>{U.FITS.map(f => <option key={f}>{f}</option>)}</select>
           <select value={size} onChange={e => setSize(e.target.value)} style={{ ..._ssel, flex: 1 }}>{U.SIZES.map(s => <option key={s}>{s}</option>)}</select>
         </div>
-        <button className={added ? 'btn btn-ghost' : 'btn btn-primary'} style={{ width: '100%', justifyContent: 'center', padding: '8px', fontSize: 12.5 }}
-          onClick={() => { onAdd(p, fit, size, color); setAdded(true); setTimeout(() => setAdded(false), 1100); }}>
+        <LogoAndName value={stitch} onChange={setStitch} />
+        <button disabled={price === null} className={added ? 'btn btn-ghost' : 'btn btn-primary'} style={{ width: '100%', justifyContent: 'center', padding: '8px', fontSize: 12.5 }}
+          onClick={() => { onAdd(p, { fit, size, color, ...stitch }); setAdded(true); setTimeout(() => setAdded(false), 1100); }}>
           {added ? <><Icon name="check" style={{ width: 14, height: 14 }} /> Added to cart</> : <><Icon name="plus" style={{ width: 14, height: 14 }} /> Add to cart</>}
         </button>
       </div>
@@ -45,41 +51,63 @@ function ProductCard({ p, onAdd }) {
 }
 
 /* what this person may order, and what is still free this year */
-function EligibilityPanel({ me, el }) {
+function EligibilityPanel({ me, el, isAdmin }) {
   const U = PD_UNIFORMS;
   const box = (tone, children) => <div style={{ borderRadius: 'var(--r-md)', background: tone, padding: '12px 14px', fontSize: 13, color: 'var(--ink-2)' }}>{children}</div>;
   return (
     <div className="card" style={{ padding: 'var(--pad)', marginBottom: 'var(--gap)' }}>
-      <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 12 }}>{me.name}{el.type ? ' · ' + el.type : ''}</div>
-      {el.reason === 'role' ? box('var(--surface-2)', 'Uniform ordering isn’t part of your role.')
+      <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 12 }}>{me.name}{' · ' + U.GROUPS[el.role].name}{el.type ? ' · ' + el.type : ''}</div>
+      {el.reason === 'off' ? box('var(--surface-2)', isAdmin ? <>Uniform ordering is turned off for you. Turn it on in the Order uniforms column of the <b>Permissions</b> page.</> : 'Uniform ordering is turned off for you. An administrator can turn it on.')
         : el.reason === 'ninety' ? box('var(--warn-soft)', <>You can order from your 90th day, <b>{fmtDay(Date.parse(el.ninetyDate + 'T12:00:00'))}</b>.</>)
-        : el.role === 'frontdesk' ? box('var(--surface-2)', <>Front desk staff order the <b>Full-Zip Jacket</b> only, paid by payroll deduction.</>)
+        : el.role === 'frontdesk' ? box('var(--surface-2)', <>Front desk staff order the <b>Blouse</b> and <b>Full-Zip Jacket</b>, paid by payroll deduction.</>)
         : el.reason === 'noType' ? box('var(--warn-soft)', 'No free allowance: your record has no full-time or part-time status.')
         : (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 13 }}>
             <span style={{ color: 'var(--ink-3)' }}>Free this year</span>
-            {U.CATS.map(c => <span key={c} className="badge" style={{ background: el.remaining[c] > 0 ? 'var(--accent-soft)' : 'var(--surface-2)', color: el.remaining[c] > 0 ? 'var(--accent-strong)' : 'var(--ink-3)', fontSize: 11 }}>{U.CAT_LABEL[c]}s {el.remaining[c]}</span>)}
+            {U.GROUPS.clinical.cats.map(c => <span key={c} className="badge" style={{ background: el.remaining[c] > 0 ? 'var(--accent-soft)' : 'var(--surface-2)', color: el.remaining[c] > 0 ? 'var(--accent-strong)' : 'var(--ink-3)', fontSize: 11 }}>{U.CAT_LABEL[c]}s {el.remaining[c]}</span>)}
           </div>
         )}
     </div>
   );
 }
 
-function UniformStore({ el, onAdd }) {
+/* one item's brand logo and the name sewn on; either can be left off */
+function LogoAndName({ value, onChange }) {
   const U = PD_UNIFORMS;
-  const avail = el.role === 'frontdesk' ? U.PRODUCTS.filter(p => p.cat === 'jacket') : el.role === 'clinical' ? U.PRODUCTS : [];
+  const fld = { ..._ssel, width: '100%' };
+  const cap = { fontSize: 11, color: 'var(--ink-3)', marginBottom: 3 };
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,150px),1fr))', gap: 6 }}>
+      <label style={{ display: 'block' }}>
+        <div style={cap}>Logo</div>
+        <select value={value.logo} onChange={e => onChange({ ...value, logo: e.target.value })} style={fld}>
+          <option value="">No logo</option>
+          {Object.values(U.LOGOS).map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+        </select>
+      </label>
+      <label style={{ display: 'block' }}>
+        <div style={cap}>Embroidered name</div>
+        <input value={value.embroideredName} maxLength={60} placeholder="No name" onChange={e => onChange({ ...value, embroideredName: e.target.value })} style={fld} />
+      </label>
+    </div>
+  );
+}
+
+function UniformStore({ me, el, onAdd }) {
+  const U = PD_UNIFORMS;
+  const avail = U.PRODUCTS.filter(p => U.GROUPS[el.role].cats.includes(p.cat));
   const [cat, setCat] = useState('all');
   const list = avail.filter(p => cat === 'all' || p.cat === cat);
   const cats = [{ id: 'all', label: 'All' }, ...U.CATS.filter(c => avail.some(p => p.cat === c)).map(c => ({ id: c, label: U.CAT_LABEL[c] + 's' }))];
-  if (!avail.length || !el.canOrder) return null;
+  if (!el.canOrder) return null;
   return (
     <div>
       <p style={{ color: 'var(--ink-2)', fontSize: 13.5, marginBottom: 12 }}>Color schedule guideline: <b>Mon/Wed/Fri black</b>, <b>Tues/Thurs/Sat blue</b> · Lab: black or blue.</p>
       {cats.length > 2 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 'var(--gap)' }}>
         {cats.map(c => <button key={c.id} onClick={() => setCat(c.id)} className={cat === c.id ? 'btn btn-primary' : 'btn btn-ghost'} style={{ fontSize: 12.5, padding: '7px 14px' }}>{c.label}</button>)}
       </div>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(184px,1fr))', gap: 'var(--gap)' }}>
-        {list.map(p => <ProductCard key={p.id} p={p} onAdd={onAdd} />)}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(210px,1fr))', gap: 'var(--gap)' }}>
+        {list.map(p => <ProductCard key={p.id} p={p} me={me} onAdd={onAdd} />)}
       </div>
       <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 14, lineHeight: 1.5 }}>Prices vary by Women’s / Men’s fit. <b>XXL and larger sizes may carry an additional charge</b> — please inquire with HR about cost. Embroidery is included free.</div>
     </div>
@@ -88,12 +116,11 @@ function UniformStore({ el, onAdd }) {
 
 function UniformCart({ me, cart, setCart, el, prior, onSubmit, busy, err }) {
   const U = PD_UNIFORMS;
-  const [logo, setLogo] = useState(() => U.logoForOffice(me.loc || me.location));
-  const [embName, setEmbName] = useState(me.name);
   const [pay, setPay] = useState('payroll');
   let preview = null;
-  try { preview = U.buildOrder(me, { items: cart, logo, embroideredName: embName, payMethod: pay }, prior, Date.now()); } catch (e) { preview = null; }
+  try { preview = U.buildOrder(me, { items: cart, payMethod: pay }, prior, Date.now(), uniformSetting()); } catch (e) { preview = null; }
   const setQty = (i, d) => setCart(c => c.map((it, j) => j === i ? { ...it, qty: Math.max(1, it.qty + d) } : it));
+  const restitch = (i, v) => setCart(c => c.map((it, j) => j === i ? { ...it, ...v } : it));
   const remove = (i) => setCart(c => c.filter((_, j) => j !== i));
   if (!cart.length) return <div className="card" style={{ padding: 48, textAlign: 'center', color: 'var(--ink-3)' }}><Icon name="bag" style={{ width: 28, height: 28, margin: '0 auto 10px', display: 'block' }} />Your cart is empty.</div>;
   const items = preview ? preview.items : [];
@@ -108,11 +135,12 @@ function UniformCart({ me, cart, setCart, el, prior, onSubmit, busy, err }) {
               <div style={{ width: 44, height: 44, borderRadius: 'var(--r-md)', flex: 'none', display: 'grid', placeItems: 'center', background: U.COLORS[it.color].hex }}><Icon name="shirt" style={{ width: 22, height: 22, color: '#fff' }} /></div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 600, fontSize: 13.5 }}>{p.name}</div>
-                <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{U.CAT_LABEL[p.cat]} · {it.fit} · {it.size} · {colorName(it.color)} · {money(U.priceFor(p, it.fit))}</div>
+                <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{U.CAT_LABEL[p.cat]} · {it.fit} · {it.size} · {colorName(it.color)} · {money(U.priceFor(p, it.fit, uniformSetting()))}</div>
                 <div style={{ marginTop: 5, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {a.companyQty > 0 && <span className="badge badge-ok" style={{ fontSize: 10.5 }}>{a.companyQty} free</span>}
                   {a.employeeQty > 0 && <span className="badge badge-warn" style={{ fontSize: 10.5 }}>{a.employeeQty} you pay</span>}
                 </div>
+                <div style={{ marginTop: 8 }}><LogoAndName value={{ logo: it.logo, embroideredName: it.embroideredName }} onChange={v => restitch(i, v)} /></div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}>
                 <button className="btn btn-quiet" style={{ padding: 5 }} onClick={() => setQty(i, -1)}>–</button>
@@ -127,16 +155,6 @@ function UniformCart({ me, cart, setCart, el, prior, onSubmit, busy, err }) {
 
       <div className="card" style={{ padding: 'var(--pad)', position: 'sticky', top: 14 }}>
         <h3 style={{ fontSize: 15.5, marginBottom: 12 }}>Review & submit</h3>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 14 }}>
-          <label style={{ display: 'block' }}>
-            <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 5 }}>Logo</div>
-            <select value={logo} onChange={e => setLogo(e.target.value)} style={{ ..._ssel, width: '100%', padding: '9px 11px', fontSize: 13 }}>{Object.values(U.LOGOS).map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
-          </label>
-          <label style={{ display: 'block' }}>
-            <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 5 }}>Embroidered name</div>
-            <input value={embName} onChange={e => setEmbName(e.target.value)} style={{ ..._ssel, width: '100%', padding: '9px 11px', fontSize: 13 }} />
-          </label>
-        </div>
         {preview && preview.employeeTotal > 0 && el.role !== 'frontdesk' && (
           <div style={{ marginBottom: 12 }}>
             <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 6 }}>Your part is paid by</div>
@@ -154,7 +172,7 @@ function UniformCart({ me, cart, setCart, el, prior, onSubmit, busy, err }) {
           <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 22 }}>{money(preview ? preview.employeeTotal : 0)}</span>
         </div>
         {err && <div style={{ fontSize: 12.5, color: 'var(--danger)', marginTop: 10 }}>{err}</div>}
-        <button className="btn btn-primary btn-lg" disabled={busy || !preview} style={{ width: '100%', justifyContent: 'center', marginTop: 14 }} onClick={() => onSubmit({ items: cart, logo, embroideredName: embName, payMethod: pay })}><Icon name="check" /> Submit order</button>
+        <button className="btn btn-primary btn-lg" disabled={busy || !preview} style={{ width: '100%', justifyContent: 'center', marginTop: 14 }} onClick={() => onSubmit({ items: cart, payMethod: pay })}><Icon name="check" /> Submit order</button>
       </div>
     </div>
   );
@@ -172,19 +190,18 @@ function OrderCard({ o, children }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span style={{ fontWeight: 600, fontSize: 14.5 }}>{o.submittedName}</span>
             <span className={'badge ' + st}>{label}</span>
-            <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--ink-3)', fontSize: 10.5 }}>{(U.LOGOS[p.logo] || {}).name}</span>
           </div>
           <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2 }}>{p.jobTitle} · {p.office} · ordered {fmtDay(Date.parse(o.createdAt))}{o.sentAt ? ` · sent ${fmtDay(Date.parse(o.sentAt))}` : ''}</div>
         </div>
         {p.employeeTotal > 0 && <div style={{ textAlign: 'right' }}><div className="mono" style={{ fontSize: 11, color: 'var(--ink-3)' }}>{p.payMethod === 'card' ? 'card' : 'payroll deduction'}</div><div style={{ fontWeight: 700 }}>{money(p.employeeTotal)}</div></div>}
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
-        {(p.items || []).map((it, i) => (
+        {(p.items || []).map((it, i) => { const s = U.stitchOf(it, p); return (
           <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '5px 9px', borderRadius: 99, border: '1px solid var(--line)', background: 'var(--surface-2)' }}>
             <span style={{ width: 11, height: 11, borderRadius: '50%', background: (U.COLORS[it.color] || U.COLORS.black).hex, flex: 'none' }} />
-            {it.qty}× {it.name} <span style={{ color: 'var(--ink-3)' }}>({it.fit} {it.size})</span>
+            {it.qty}× {it.name} <span style={{ color: 'var(--ink-3)' }}>({it.fit} {it.size}) · {s.logo || 'No logo'} · {s.embroideredName ? `“${s.embroideredName}”` : 'No name'}</span>
           </span>
-        ))}
+        ); })}
       </div>
       {children && <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>{children}</div>}
     </div>
@@ -203,8 +220,8 @@ function SentSwitch({ on, onChange, disabled }) {
 function Scrubs({ me, access, flash }) {
   const U = PD_UNIFORMS;
   const myEmail = (me.workEmail || '').toLowerCase();
-  const approver = String(((window.HR && window.HR.approvers) || {}).uniform || '').toLowerCase();
-  const isApprover = myEmail === approver || access.flags.isAdmin;
+  const decides = U.approversOf(window.HR && window.HR.approvers).includes(myEmail);
+  const isApprover = decides || access.flags.isAdmin;   // administrators see every order; only an approver decides
   const [tab, setTab] = useState('store');
   const [cart, setCart] = useState([]);
   const [mine, setMine] = useState([]);
@@ -219,12 +236,12 @@ function Scrubs({ me, access, flash }) {
   useEffect(() => { load(); const h = () => load(); window.addEventListener('pd-approvals-changed', h); return () => window.removeEventListener('pd-approvals-changed', h); }, []);
 
   const prior = mine.map(r => ({ status: r.status, createdAt: r.createdAt, items: (r.payload || {}).items || [] }));
-  const el = U.eligibility(me, prior, Date.now());
+  const el = U.eligibility(me, prior, Date.now(), uniformSetting(), access.caps.uniforms);
   const run = (p, okText) => { setBusy(true); setErr(''); return p.then(() => { if (okText && flash) flash(okText); return load(); }).catch(e => { setErr(e.message); throw e; }).finally(() => setBusy(false)); };
 
-  const addToCart = (p, fit, size, color) => setCart(c => {
-    const i = c.findIndex(x => x.productId === p.id && x.fit === fit && x.size === size && x.color === color);
-    return i >= 0 ? c.map((x, j) => j === i ? { ...x, qty: x.qty + 1 } : x) : [...c, { productId: p.id, fit, size, color, qty: 1 }];
+  const addToCart = (p, pick) => setCart(c => {
+    const i = c.findIndex(x => x.productId === p.id && Object.keys(pick).every(k => x[k] === pick[k]));
+    return i >= 0 ? c.map((x, j) => j === i ? { ...x, qty: x.qty + 1 } : x) : [...c, { productId: p.id, ...pick, qty: 1 }];
   });
   const submit = (order) => run(submitApproval('uniform', order), 'Order submitted.').then(() => { setCart([]); setTab('myorders'); }).catch(() => {});
   const decide = (o, decision) => run(decideApproval(o.id, decision), decision === 'approve' ? 'Order approved.' : 'Order denied.').catch(() => {});
@@ -248,10 +265,10 @@ function Scrubs({ me, access, flash }) {
 
   const content = () => {
     switch (tab) {
-      case 'store': return <><EligibilityPanel me={me} el={el} /><UniformStore el={el} onAdd={addToCart} /></>;
-      case 'cart': return <><EligibilityPanel me={me} el={el} /><UniformCart me={me} cart={cart} setCart={setCart} el={el} prior={prior} onSubmit={submit} busy={busy} err={err} /></>;
+      case 'store': return <><EligibilityPanel me={me} el={el} isAdmin={access.flags.isAdmin} /><UniformStore me={me} el={el} onAdd={addToCart} /></>;
+      case 'cart': return <><EligibilityPanel me={me} el={el} isAdmin={access.flags.isAdmin} /><UniformCart me={me} cart={cart} setCart={setCart} el={el} prior={prior} onSubmit={submit} busy={busy} err={err} /></>;
       case 'myorders': return list(mine.map(r => ({ ...r, submittedName: r.submittedName })), 'You haven’t ordered uniforms yet.');
-      case 'approve': return list(pending, 'No orders waiting for approval.', o => <><button className="btn btn-ghost" disabled={busy} onClick={() => decide(o, 'deny')}>Deny</button><button className="btn btn-primary" disabled={busy} onClick={() => decide(o, 'approve')}><Icon name="check" /> Approve</button></>);
+      case 'approve': return list(pending, 'No orders waiting for approval.', o => decides && <><button className="btn btn-ghost" disabled={busy} onClick={() => decide(o, 'deny')}>Deny</button><button className="btn btn-primary" disabled={busy} onClick={() => decide(o, 'approve')}><Icon name="check" /> Approve</button></>);
       case 'tosend': return (
         <div>
           <div className="card" style={{ padding: '12px 16px', marginBottom: 'var(--gap)', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>

@@ -15,7 +15,7 @@ const new1 = P('n1', 'Ned', { startDate: '2026-10-01' });
 const acc = P('a1', 'Abe', { department: 'Accounting', jobTitle: 'Accountant' });
 const top = (qty = 1, extra = {}) => ({ productId: 'top', fit: 'Women', size: 'M', color: 'black', qty, ...extra });
 const item = (productId, qty = 1) => ({ productId, fit: 'Women', size: 'M', color: 'blue', qty });
-const order = (items, extra = {}) => ({ items, logo: 'pure', embroideredName: 'Eli', payMethod: 'payroll', ...extra });
+const order = (items, extra = {}) => ({ items, payMethod: 'payroll', ...extra });
 
 test('a full-time clinical employee gets 2 tops, 2 pants, 2 undershirts and 1 jacket; more is on them', () => {
   const o = U.buildOrder(eli, order([top(3), item('pant_s', 2), item('layer', 2), item('jacket', 1)]), [], NOW);
@@ -33,14 +33,31 @@ test('with no full-time or part-time on record, nothing is free for now', () => 
   assert.equal(U.eligibility(bea, [], NOW).reason, 'noType');
   assert.equal(U.eligibility(P('d1', 'Dot', { employmentType: 'Per diem' }), [], NOW).reason, 'noType');
 });
-test('front desk can order only a jacket, paid by payroll deduction', () => {
+test('front desk orders a blouse and a jacket, paid by payroll deduction, and nothing else', () => {
+  const o2 = U.buildOrder(fay, order([item('blouse', 2), item('jacket', 1)], { payMethod: 'card' }), [], NOW, { blousePrice: 20 });
+  assert.deepEqual([o2.items.map(i => i.employeeQty), o2.employeeTotal, o2.payMethod], [[2, 1], 63, 'payroll']);
+  assert.throws(() => U.buildOrder(fay, order([item('blouse', 1)]), [], NOW), (e) => e.status === 400 && /no price/.test(e.message));
+  assert.throws(() => U.buildOrder(eli, order([item('blouse', 1)]), [], NOW, { blousePrice: 20 }), (e) => e.status === 400);
   assert.throws(() => U.buildOrder(fay, order([top(1)]), [], NOW), (e) => e.status === 400);
   const o = U.buildOrder(fay, order([item('jacket', 1)], { payMethod: 'card' }), [], NOW);
   assert.deepEqual([o.items[0].companyQty, o.items[0].employeeQty, o.payMethod], [0, 1, 'payroll']);
 });
-test('ordering before day 90 is refused, and so is ordering by someone whose role has no uniforms', () => {
+test('ordering before day 90 is refused, and so is ordering by someone it is turned off for', () => {
   assert.throws(() => U.buildOrder(new1, order([top(1)]), [], NOW), (e) => e.status === 403 && /90/.test(e.message));
-  assert.throws(() => U.buildOrder(acc, order([top(1)]), [], NOW), (e) => e.status === 403);
+  assert.throws(() => U.buildOrder(eli, order([top(1)]), [], NOW, {}, false), (e) => e.status === 403 && /turned off/.test(e.message));
+});
+test('the job title decides which uniforms a person chooses from, and an administrator can pick the group for a title', () => {
+  assert.deepEqual([eli, fay, acc].map(e => U.uniformRole(e)), ['clinical', 'frontdesk', 'frontdesk']);
+  assert.equal(U.uniformRole(acc, { titles: { accountant: 'clinical' } }), 'clinical');
+  assert.equal(U.uniformRole(acc, { titles: { accountant: 'constructor' } }), 'frontdesk');
+  assert.throws(() => U.buildOrder(acc, order([top(1)]), [], NOW), (e) => e.status === 400);
+});
+test('each item has its own logo and embroidered name, and either can be left off', () => {
+  const o = U.buildOrder(eli, order([top(1, { logo: 'fes', embroideredName: ' Dr. E ' }), top(1, { logo: '', embroideredName: '' }), top(1), item('pant_s', 1)]), [], NOW);
+  assert.deepEqual(o.items.map(i => [i.logo, i.embroideredName]), [['fes', 'Dr. E'], ['', ''], ['pure', 'Eli Elison'], ['', '']]);
+  assert.throws(() => U.buildOrder(eli, order([top(1, { logo: 'acme' })]), [], NOW), (e) => e.status === 400);
+  assert.deepEqual(U.stitchOf({}, { logo: 'pure', embroideredName: 'Eli' }), { logo: 'Pure Dental', embroideredName: 'Eli' });   // an order from before
+  assert.deepEqual(U.stitchOf(o.items[1], o), { logo: '', embroideredName: '' });
 });
 test('the allowance resets every April 1: last year\'s orders do not count', () => {
   const prior = (iso) => [{ status: 'approved', createdAt: iso, items: [{ cat: 'top', companyQty: 2 }] }];
@@ -61,7 +78,7 @@ const denise = P('d9', 'Denise', { department: 'Operations', jobTitle: 'Operatio
 const mia = P('m1', 'Mia', { department: 'Front Desk', jobTitle: 'Office Manager' });
 const ada = P('a9', 'Ada', { department: 'IT', jobTitle: 'Systems' });
 const people = [eli, pip, denise, mia, ada];
-function world(approvers = { uniform: 'denise@puredental.com' }) {
+function world(approvers = { uniform: 'denise@puredental.com' }, uniforms, grants = []) {
   const store = { approvals: {} }; let v = 1;
   const cosmos = async (c) => {
     const m = /\/colls\/(approvals)(\/docs\/([^/]+))?$/.exec(c.resId);
@@ -72,7 +89,7 @@ function world(approvers = { uniform: 'denise@puredental.com' }) {
     if (c.verb === 'POST') { const cur = coll[c.body.id]; if (!c.upsert && cur) return { status: 409, body: {} }; if (c.ifMatch && cur && cur._etag !== c.ifMatch) return { status: 412, body: {} }; coll[c.body.id] = { ...c.body, _etag: '"v' + (++v) + '"' }; return { status: 200, body: coll[c.body.id] }; }
     return undefined;
   };
-  const ep = (who) => loadEndpoint('approvals', { identity: { email: who.workEmail }, employees: people, support: { users: [{ email: 'ada@puredental.com', admin: true }], managers: [], approvers }, cosmos });
+  const ep = (who) => loadEndpoint('approvals', { identity: { email: who.workEmail }, employees: people, support: { users: [{ email: 'ada@puredental.com', admin: true }, ...grants], managers: [], approvers, uniforms }, cosmos });
   const call = async (who, req) => { const real = Date.now; Date.now = () => NOW; try { return await ep(who).call(req); } finally { Date.now = real; } };
   return { store, submit: (who, payload) => call(who, { method: 'POST', body: { action: 'submit', kind: 'uniform', payload } }), decide: (who, id, decision) => call(who, { method: 'POST', body: { action: 'decide', id, decision } }),
     list: (who) => call(who, { method: 'GET', query: { kind: 'uniform' } }), sent: (who, ids, sent = true) => call(who, { method: 'POST', body: { action: 'markSent', ids, sent } }) };
@@ -86,6 +103,53 @@ test('an order goes to the uniform approver alone, not the employee\'s manager, 
   assert.deepEqual(told(r), ['denise@puredental.com']);
   const p = r.body.record.payload;
   assert.deepEqual([p.items[0].companyQty, p.items[0].employeeQty, p.items[0].price, p.employeeTotal], [2, 1, 11.5, 11.5]);
+});
+test('ordering is on for everyone until it is turned off for them on the Permissions page', async () => {
+  assert.equal((await world().submit(ada, order([item('jacket', 1)]))).status, 200);
+  const off = (uniforms) => world(undefined, undefined, [{ email: 'eli@puredental.com', uniforms }]).submit(eli, order([top(1)]));
+  assert.equal((await off(false)).status, 403);
+  assert.equal((await off(true)).status, 200);
+  assert.equal((await off(undefined)).status, 200);
+  assert.equal((await world(undefined, { titles: { systems: 'clinical' } }).submit(ada, order([top(1)]))).status, 200);
+});
+test('the Permissions page has a Uniforms switch, and turning it off is saved', async () => {
+  const src = read('hradmin.jsx');
+  assert.match(src, /\['uniforms', 'Order uniforms'\]/); assert.match(src, /uniforms: permOn\(r, 'uniforms'\)/);
+  let doc;
+  const ep = loadEndpoint('accesscontrol', { identity: { email: ada.workEmail }, employees: people, support: { users: [], managers: [] }, accessDocs: [{ id: 'ada@puredental.com', email: 'ada@puredental.com', admin: true }], cosmos: async (c) => {
+    if (c.verb === 'POST' && /accessControl/.test(c.resId)) { doc = c.body; return { status: 200, body: c.body }; }
+  } });
+  const r = await ep.call({ method: 'POST', body: { email: 'eli@puredental.com', uniforms: false } });
+  assert.equal(r.status, 200); assert.equal(doc.uniforms, false);
+});
+test('only an administrator saves the uniform settings, and a bad group or price is refused', async () => {
+  const hal = P('h1', 'Hal', { department: 'Human Resources', jobTitle: 'HR Generalist' });
+  const docs = {};
+  const save = (who, value, previous) => loadEndpoint('orgconfig', { identity: { email: who.workEmail }, employees: [...people, hal], support: { users: [{ email: 'ada@puredental.com', admin: true }], managers: [] }, accessDocs: [{ id: 'ada@puredental.com', email: 'ada@puredental.com', admin: true }], cosmos: async (c) => {
+    if (!/\/colls\/appState/.test(c.resId)) return undefined;
+    if (c.verb === 'GET') return { status: 200, body: { Documents: Object.values(docs) } };
+    if (c.verb === 'POST') { docs[c.body.id] = { ...c.body, _etag: '"2"' }; return { status: 200, body: c.body }; }
+  } }).call({ method: 'POST', body: { section: 'uniforms', value, ...(previous !== undefined ? { previous } : {}) } });
+  const good = { titles: { 'Front Desk Coordinator': 'frontdesk', Accountant: 'clinical' }, blousePrice: '19.999' };
+  assert.equal((await save(hal, good)).status, 403);
+  assert.equal((await save(ada, { titles: { x: 'boss' } })).status, 400);
+  assert.equal((await save(ada, { blousePrice: 'lots' })).status, 400);
+  assert.equal((await save(ada, [])).status, 400);
+  assert.equal((await save(ada, good, {})).status, 200);
+  const stored = docs['roster-support'].uniforms;
+  assert.deepEqual(stored, { titles: { accountant: 'clinical', 'front desk coordinator': 'frontdesk' }, blousePrice: 20 });
+  assert.equal((await save(ada, { titles: {} }, {})).status, 409);   // from an old copy
+  assert.equal((await save(ada, { titles: {} }, stored)).status, 200);
+});
+test('several people can approve and purchase: all are told, any one decides, and each can mark it sent', async () => {
+  const w = world({ uniform: ['denise@puredental.com', 'mia@puredental.com'] });
+  const r = await w.submit(eli, order([top(1)])); const id = r.body.record.id;
+  assert.deepEqual(told(r).sort(), ['denise@puredental.com', 'mia@puredental.com']);
+  assert.equal((await w.list(denise)).status, 200); assert.equal((await w.list(mia)).status, 200); assert.equal((await w.list(pip)).status, 403);
+  assert.equal((await w.decide(ada, id, 'approve')).status, 403);   // an admin who is not on the list
+  assert.equal((await w.decide(mia, id, 'approve')).status, 200);
+  assert.equal((await w.decide(denise, id, 'deny')).status, 409);   // already decided
+  assert.equal((await w.sent(denise, [id])).status, 200); assert.equal(w.store.approvals[id].sent, true);
 });
 test('with no uniform approver chosen, an order is refused and nothing is saved', async () => {
   const w = world({});
@@ -117,8 +181,8 @@ test('the approver lists the orders and marks approved ones sent, and back; nobo
   assert.equal(w.store.approvals[a.body.record.id].sent, false);
 });
 
-test('the uniform approver is chosen on the Organization page', async () => {
-  assert.match(read('orgeditor.jsx'), /single\('uniform'/);
+test('the uniform approvers are chosen on the Organization and Permissions pages, and one address saves as a list', async () => {
+  assert.match(read('orgeditor.jsx'), /value\.uniform\.map/); assert.match(read('hradmin.jsx'), /saveOrgSection\('approvers'/);
   const support = { users: [{ email: 'ada@puredental.com', admin: true }], managers: [] };
   const docs = { 'roster-support': { id: 'roster-support', type: 'roster-support', _etag: '"1"' } };
   const ep = loadEndpoint('orgconfig', { identity: { email: ada.workEmail }, employees: people, support, accessDocs: [{ id: 'ada@puredental.com', email: 'ada@puredental.com', admin: true }], cosmos: async (c) => {
@@ -127,7 +191,9 @@ test('the uniform approver is chosen on the Organization page', async () => {
     if (c.verb === 'POST') { docs[c.body.id] = { ...c.body, _etag: '"2"' }; return { status: 200, body: c.body }; }
   } });
   const r = await ep.call({ method: 'POST', body: { section: 'approvers', value: { timeoffFinal: '', offboarding: [], offer: '', uniform: 'Denise@puredental.com' } } });
-  assert.equal(r.status, 200); assert.equal(docs['roster-support'].approvers.uniform, 'denise@puredental.com');
+  assert.equal(r.status, 200); assert.deepEqual(docs['roster-support'].approvers.uniform, ['denise@puredental.com']);
+  const both = await ep.call({ method: 'POST', body: { section: 'approvers', value: { ...docs['roster-support'].approvers, uniform: ['denise@puredental.com', 'Mia@puredental.com', 'mia@puredental.com'] } } });
+  assert.equal(both.status, 200); assert.deepEqual(docs['roster-support'].approvers.uniform, ['denise@puredental.com', 'mia@puredental.com']);
 });
 test('Scrubs is called Uniforms wherever a person sees it, and the page shows only what is real', () => {
   const app = read('app.jsx'), page = read('scrubs.jsx'), data = read('scrubs-data.jsx'), dash = read('dashboard.jsx');

@@ -2,6 +2,7 @@
    one doc per person keyed by lowercased email).
    GET  → every grant (admins, HR and leadership).
    POST { email, admin?, canPrint?, canSuspend?, canTerminate?, canDelete?, manager?, supervisor?, seeAll?,
+          uniforms? (may order uniforms; on unless saved as false),
           seeAllPages?, schedLocations?, schedTeams? }
         → saves one person's grant (admins only).
    POST { email, remove: true } → deletes that person's grant (admins only). */
@@ -25,7 +26,7 @@ async function clearOldCopy(id) {
   }
   throw new Error('clearing the old grant copy kept meeting newer saves');
 }
-const FIELDS = ['admin', 'canPrint', 'canSuspend', 'canTerminate', 'canDelete', 'manager', 'supervisor', 'seeAll'];
+const FIELDS = ['admin', 'canPrint', 'canSuspend', 'canTerminate', 'canDelete', 'manager', 'supervisor', 'seeAll', 'uniforms'];
 /* page ids "See Everyone" is limited to (empty means every page), and the offices and
    teams a person schedules (['*'] means all; unset means their own office) */
 const LIST_FIELDS = ['seeAllPages', 'schedLocations', 'schedTeams'];
