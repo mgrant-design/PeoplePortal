@@ -449,7 +449,7 @@ test('an older setting that holds one address still works as a list of one', asy
   assert.equal((await approve(asTwo(ada.workEmail, support))).status, 403);
 });
 
-test('a message that has gone once is marked, so moving someone back and forward again reaches only the test destinations', async () => {
+test('a message that has gone once is marked, so moving someone back and forward again tells nobody', async () => {
   const base = { ...stored()[0], stage: 'screening', at: 'call', told: { 'stage:interview': 1 } };
   const ep = as(mia.workEmail, [base]);
   const r = await ep.call({ method: 'POST', body: { ...base, at: 'ip_s', stage: 'interview', told: {} } });
@@ -457,6 +457,7 @@ test('a message that has gone once is marked, so moving someone back and forward
   const doc = saved(ep).body;
   assert.equal(doc.told['stage:interview'], 1, 'the mark is the server\'s: the browser cannot clear it');
   assert.ok(doc.atSince);
+  assert.equal(ep.net.length, 0); assert.equal(r.body.notify, undefined);
 });
 test('a screening call that cannot be placed says why', async () => {
   const ep = as(mia.workEmail);
@@ -466,19 +467,18 @@ test('a screening call that cannot be placed says why', async () => {
 
 /* ---- the offer and its link ---- */
 const lastDoc = (ep) => saved(ep).body;
-test('sending the same letter again keeps the link the candidate has; a changed or resent one is new and goes to them', async () => {
+test('sending the same letter again keeps the link and reaches the candidate; a changed or resent one has a new link', async () => {
   const first = as(hal.workEmail);
-  await approve(first);
+  await approve(first, { email: 'cal@example.com' });
   const sent = lastDoc(first);
   const again = as(hal.workEmail, [sent]);
-  await approve(again, { ...sent, _offerAction: 'approve' });
+  const mail = mailSends(); await approve(again, { ...sent, _offerAction: 'approve' });
+  assert.equal(mail.length, 1); assert.equal(lastDoc(again).told.offer, sent.told.offer);
   assert.equal(lastDoc(again).offer.signToken, sent.offer.signToken);
-  assert.equal(lastDoc(again).offer.testOnly, true);
   for (const patch of [{ _resend: true }, { offer: { ...sent.offer, role: 'Lead Hygienist' } }]) {
     const ep = as(hal.workEmail, [sent]);
     await approve(ep, { ...sent, _offerAction: 'approve', ...patch });
     assert.notEqual(lastDoc(ep).offer.signToken, sent.offer.signToken);
-    assert.equal(lastDoc(ep).offer.testOnly, false);
     assert.equal('_resend' in lastDoc(ep), false);
   }
 });
@@ -527,7 +527,7 @@ test('Email Instead sends what was typed, for any office, and keeps it on the ap
     const r = await ep.call({ method: 'POST', body: { action: 'screeningEmail', id: 's1', subject: 'Hello', message: 'Typed <b> text' } });
     assert.equal(r.status, 200); assert.equal(sent.length, 1);
     assert.equal(sent[0].subject, 'Hello'); assert.match(sent[0].html, /Typed &lt;b&gt; text/);
-    const rec = saved(ep).body; assert.equal(rec.at, 'call'); assert.equal(rec.screening.message, 'Typed <b> text'); assert.ok(rec.screening.emailedAt); assert.ok(rec.told.screening);
+    const rec = saved(ep).body; assert.equal(rec.at, 'call'); assert.equal(rec.screening.message, 'Typed <b> text'); assert.ok(rec.screening.emailedAt);
   }
   const past = asWith(hal.workEmail, waiting({ at: 'ip_s', stage: 'interview', office: 'Manorville' }));
   assert.equal((await past.call({ method: 'POST', body: { action: 'screeningEmail', id: 's1', subject: 'x', message: 'x' } })).status, 409);

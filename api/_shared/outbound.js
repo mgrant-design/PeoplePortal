@@ -9,9 +9,11 @@
    and before that the NOTIFY_MODE setting ("live" is Live, anything else is Test). A Test
    channel with no test destination saves the message and sends nothing.
 
-   Test destinations — saved from the Messages page (one document in appState, see TEST_DOC),
-   else these settings, else for email the DEVELOPERS list:
-     email        → REDIRECT_EMAILS (comma-separated)
+   The switches decide for every message: nothing goes to a test destination while its channel
+   is Live. When the switches cannot be read, the message is not sent and is saved as failed.
+
+   Test destinations — saved from the Messages page (one document in appState, see TEST_DOC).
+   Email has only those. The others can also come from these settings:
      text, call   → REDIRECT_PHONES (comma-separated)
      Google Chat  → REDIRECT_GCHAT_SPACE (the test space's address)
 
@@ -47,9 +49,9 @@ function mode() {
 }
 
 /* The four switches on the Messages page: { email, text, call, chat }, each true when Live.
-   A read that fails counts every channel as Test, which can only make the portal send
-   less. Never cached, so a change takes effect on the next message. */
-const MODE_DOC = 'outbound-mode';
+   A read that fails is tried once more, then throws. Never cached, so a change takes effect
+   on the next message. */
+const MODE_DOC = 'outbound-mode', UNREAD = 'The Test and Live switches could not be read';
 async function readModeDoc() {
   const r = await db.cosmos({ verb: 'GET', resId: `${APP}/docs/${MODE_DOC}`, path: `/${APP}/docs/${MODE_DOC}`, partitionKey: MODE_DOC });
   if (r && r.status === 200 && r.body && r.body.id === MODE_DOC) return r.body;
@@ -58,7 +60,9 @@ async function readModeDoc() {
 }
 async function modes() {
   let doc;
-  try { doc = await readModeDoc(); } catch (e) { return { email: false, text: false, call: false, chat: false }; }
+  try { doc = await readModeDoc(); } catch (e) {
+    try { doc = await readModeDoc(); } catch (e2) { throw new Error(UNREAD); }
+  }
   const before = doc ? doc.live === true : mode() === 'live';
   const ch = (doc && doc.channels) || {};
   const out = {};
@@ -70,6 +74,12 @@ async function currentMode(channel) {
   if (!CHANNELS.includes(channel)) throw new Error('unknown channel ' + channel);
   return (await modes())[channel] ? 'live' : 'redirect';
 }
+/* true when the channel is Live, false on Test, null when the switches cannot be read */
+async function isLive(channel) {
+  try { return (await currentMode(channel)) === 'live'; } catch (e) { return null; }
+}
+/* the message is saved as failed: with no switch to go by, it is sent to nobody */
+const unsent = (entry) => record({ ...entry, live: true, outcome: 'failed', reason: UNREAD, sentTo: [] });
 /* Set one channel's switch. Throws a plain-words Error if it could not be saved. */
 async function setLive(channel, live, by) {
   if (!CHANNELS.includes(channel)) throw new Error('Unknown channel');
@@ -100,11 +110,10 @@ async function savedTest() {
 async function testTargets() {
   const doc = (await savedTest()) || {};
   const pick = (savedList, setting) => (listOf(savedList).length ? listOf(savedList) : listOf(process.env[setting]));
-  const emails = pick(doc.emails, 'REDIRECT_EMAILS').map(x => x.toLowerCase());
   const phones = [...new Set(pick(doc.phones, 'REDIRECT_PHONES').map(sms.normPhone).filter(Boolean))];
   const callPhones = [...new Set(listOf(doc.callPhones).map(sms.normPhone).filter(Boolean))];
   return {
-    emails: [...new Set(emails.length ? emails : rules.DEVELOPERS)],
+    emails: [...new Set(listOf(doc.emails).map(x => x.toLowerCase()))],
     phones,
     callPhones: callPhones.length ? callPhones : phones,
     chatSpace: gchat.spaceName(doc.chatSpace || process.env.REDIRECT_GCHAT_SPACE || doc.chat || process.env.REDIRECT_GCHAT_WEBHOOK),
@@ -159,11 +168,12 @@ async function record({ id, live, ...entry }) {
 /* ---- email ---- */
 /* → { sent, reason?, redirected?, recorded? }. Never throws. `why` names what set it off,
    `toName` is the person's name when the caller knows it. */
-async function sendEmail({ to, toName, cc, subject, html, fromName, replyTo, why, test, applicantId }) {
+async function sendEmail({ to, toName, cc, subject, html, fromName, replyTo, why, applicantId }) {
   if (!to) return { sent: false, reason: 'no recipient' };
-  const live = !test && (await currentMode('email')) === 'live';   // `test`: send this one to the test addresses whatever the switch says
+  const live = await isLive('email');
   const ccList = Array.isArray(cc) ? cc.filter(Boolean) : (cc ? [cc] : []);
   const entry = { live, channel: 'email', why: why || '', people: [{ name: toName || '', email: String(to).toLowerCase() }], intended: [to, ...ccList.map(a => 'cc ' + a)], subject, body: html, ...(applicantId ? { applicantId } : {}) };
+  if (live === null) { await unsent(entry); return { sent: false, reason: UNREAD }; }
   const thread = (r) => (r.sent && r.threadId ? { threadId: r.threadId } : {});   // what its answers are found by
   if (live) {
     const r = await email.sendEmail({ to, cc, subject, html, fromName, replyTo });
@@ -230,16 +240,20 @@ const textingStatus = () => sms.registrationStatus();
    employee). Only people who have said yes get it; `noYes` counts the rest. In Test the test
    phones get one text each, not one per person, and only once the text service has approved.
    → { sent: how many real people were texted, noYes, errors: [], redirected?, recorded? }. Never throws. */
-async function sendTexts({ recipients, body, why, test }) {
+async function sendTexts({ recipients, body, why }) {
   const all = (recipients || []).map(r => (typeof r === 'string' ? { to: r } : r)).filter(r => r && (r.to || r.email));
   const out = { sent: 0, noYes: 0, errors: [] };
   if (!all.length) return out;
-  const live = !test && (await currentMode('text')) === 'live';
+  const live = await isLive('text');
   const numberFor = await consent();
   const list = all.map(r => ({ ...r, to: numberFor(r) })).filter(r => r.to);
   out.noYes = all.length - list.length;
   const naming = (rs) => rs.map(r => (r.name ? `${r.name} (${r.to || r.email})` : String(r.to || r.email)));
   const peopleOf = (rs) => rs.map(r => ({ name: r.name || '', email: String(r.email || '').toLowerCase(), phone: sms.normPhone(r.to) || '' }));
+  if (live === null) {
+    if (list.length) await unsent({ channel: 'text', why: why || '', people: peopleOf(list), intended: naming(list), subject: '', body });
+    return { ...out, errors: [UNREAD] };
+  }
   if (live) {
     if (!list.length) return out;
     if (!sms.smsConfigured()) return { ...out, skipped: 'not configured' };
@@ -280,14 +294,13 @@ async function sendTexts({ recipients, body, why, test }) {
 }
 
 /* one text to one person → { sent, reason?, redirected?, recorded? } */
-async function sendText({ to, name, email, body, why, test }) {
+async function sendText({ to, name, email, body, why }) {
   if (!sms.normPhone(to) && !email) return { sent: false, reason: 'no mobile number on file' };
-  const r = await sendTexts({ recipients: [{ to, name, email }], body, why, test });
+  const r = await sendTexts({ recipients: [{ to, name, email }], body, why });
   if (r.noYes) return { sent: false, reason: NO_YES };
-  if ((await currentMode('text')) === 'live') return r.sent ? { sent: true } : { sent: false, reason: r.skipped || String(r.errors[0] || 'not sent').replace(/^sms /, '') };
   if (r.redirected) return { sent: true, redirected: true, sentTo: r.sentTo };
   if (r.recorded) return { sent: false, recorded: true, reason: r.reason || 'Recorded' };
-  return { sent: false, reason: 'not sent' };
+  return r.sent ? { sent: true } : { sent: false, reason: r.skipped || String(r.errors[0] || 'not sent').replace(/^sms /, '') };
 }
 
 /* A text someone sent back to the portal's number (api/textreply). The portal is told only
@@ -323,9 +336,10 @@ const callEntryId = (callId) => 'ob-call-' + String(callId).replace(/[\/\\?#]/g,
    Each call that rings is saved; what was said is added when Retell reports it (recordCall). */
 async function placeCall({ to, name, email: personEmail, vars, why, metadata, firstDay, applicantId, voicemail }) {
   if (!retell.configured()) return { placed: false, reason: 'not configured' };
-  const live = (await currentMode('call')) === 'live';
+  const live = await isLive('call');
   const who = name ? `${name} (${to || 'no number'})` : String(to || '');
   const entry = { live, channel: 'call', why: why || '', people: [{ name: name || '', email: String(personEmail || '').toLowerCase(), phone: sms.normPhone(to) || '' }], intended: [who], subject: '', body: '', direction: 'outbound', ...(applicantId ? { applicantId } : {}) };
+  if (live === null) { await unsent(entry); return { placed: false, reason: UNREAD }; }
   const from = process.env.RETELL_FROM_NUMBER.trim(), agent = process.env.RETELL_AGENT_ID.trim();
   const own = voicemail ? { agent_override: { agent: { voicemail_option: { action: { type: 'static_text', text: voicemail } } } } } : {};
   const ring = (num) => retell.api('POST', '/v2/create-phone-call', { from_number: from, to_number: num, override_agent_id: agent, ...own, retell_llm_dynamic_variables: vars, metadata });
@@ -393,7 +407,8 @@ async function placeJoinCall({ kind, employee, other, role, question, why, metad
   if (!retell.configured()) return { placed: false, reason: "Riley's calls are not set up" };
   const num = sms.normPhone(employee && employee.number);
   if (!num) return { placed: false, reason: 'That is not a US phone number' };
-  const live = (await currentMode('call')) === 'live';
+  const live = await isLive('call');
+  if (live === null) return { placed: false, reason: UNREAD };
   let theirs = sms.normPhone(other && other.number);
   if (live) {
     if (!theirs) return { placed: false, reason: 'No phone number for ' + ((other && other.name) || 'them') };
@@ -570,12 +585,13 @@ const realSpace = (def) => gchat.spaceName(process.env[def.setting]);
 const chatConfigured = (space) => !!(CHAT_SPACES[space] && realSpace(CHAT_SPACES[space]) && gchat.appConfigured());
 /* Post text to one of the portal's Chat spaces ('hiring' or 'schedule').
    → { posted, error?, skipped?, redirected?, recorded? }. Never throws. */
-async function postChat(space, text, { why, about, test } = {}) {
+async function postChat(space, text, { why, about } = {}) {
   const def = CHAT_SPACES[space];
   if (!def) return { posted: false, error: 'unknown Chat space ' + space };
   const real = realSpace(def);
-  const live = !test && (await currentMode('chat')) === 'live';
+  const live = await isLive('chat');
   const entry = { live, channel: 'chat', why: why || '', people: about ? [{ name: about }] : [], space: def.label, intended: [`${def.label} space`], subject: '', body: text };
+  if (live === null) { await unsent(entry); return { posted: false, error: UNREAD }; }
   if (live) {
     if (!real) return { posted: false, skipped: 'no Chat address set' };
     const r = await gchat.createMessage(real, { text });
@@ -605,13 +621,14 @@ async function postCard(space, message, { why, summary, about, replaces } = {}) 
   const def = APP_SPACES[space];
   if (!def) return { posted: false, error: 'unknown Chat space ' + space };
   const real = realSpace(def);
-  const live = (await currentMode('chat')) === 'live';
+  const live = await isLive('chat');
   const swap = async (target, body) => {
     const r = await gchat.createMessage(target, body);
     if (r.posted && replaces) await gchat.deleteMessage(replaces);
     return r.posted ? { posted: true, message: r.name } : { posted: false, error: r.error };
   };
   const entry = { live, channel: 'chat', why: why || '', people: about ? [{ name: about }] : [], space: def.label, intended: [`${def.label} space`], subject: '', body: summary || '' };
+  if (live === null) { await unsent(entry); return { posted: false, error: UNREAD }; }
   if (live) {
     if (!real) return { posted: false, error: 'chat · no space set' };
     const r = await swap(real, message);
@@ -633,8 +650,9 @@ async function postCard(space, message, { why, summary, about, replaces } = {}) 
    goes under it. On Test it goes to the test space, with the person's name on it.
    → { posted, redirected?, recorded?, error? }. Never throws. */
 async function chatPerson({ to, name, text, link, why, todo }) {
-  const live = (await currentMode('chat')) === 'live';
+  const live = await isLive('chat');
   const entry = { live, channel: 'chat', why: why || '', people: [{ name: name || '', email: String(to || '').toLowerCase() }], intended: [name ? `${name} (${to})` : String(to)], subject: '', body: text, ...(todo ? { todo: true } : {}) };
+  if (live === null) { await unsent(entry); return { posted: false, error: UNREAD }; }
   const words = text + (link ? `\n<${link.url}|${link.label}>` : '');
   const target = live ? '' : (await testTargets()).chatSpace;
   if (!live && !target) {

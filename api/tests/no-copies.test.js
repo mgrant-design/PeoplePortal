@@ -146,9 +146,9 @@ test('among the shared files, only the checkpoint loads the email and text files
 test('the notice writer sends nothing out of the portal: it does not load the checkpoint', () => {
   assert.doesNotMatch(fs.readFileSync(path.join(API, '_shared', 'notices.js'), 'utf8'), /require\(['"]\.\/outbound['"]\)/);
 });
-test('the checkpoint is Live only for the exact word, and the built-in test inboxes are the developers', () => {
+test('the checkpoint is Live only for the exact word, and has no test inbox of its own', () => {
   const src = fs.readFileSync(path.join(API, '_shared', 'outbound.js'), 'utf8');
   assert.match(src, /if \(raw === 'live'\) return 'live';/);
   assert.match(src, /return 'redirect';\n\}/);
-  assert.equal(/@puredental\.com|\+1\d{10}|\d{3}-\d{3}-\d{4}/.test(src), false);   // no address or phone number lives in the code
+  assert.equal(/DEVELOPERS|@puredental\.com|\+1\d{10}|\d{3}-\d{3}-\d{4}/.test(src), false);   // no address or phone number lives in the code
 });

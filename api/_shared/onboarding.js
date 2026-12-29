@@ -131,7 +131,9 @@ async function setupGoogle(run, item) {
   const plan = { email: run.workEmail, first: run.first, last: run.last, ou: item.ou, groups: (item.groups || []).map(g => g + '@' + domain), sku: item.sku };
   const { test, error, doneAt, doneBy, doneByName, ...base } = item;
   if (!plan.email) return { ...base, error: 'google · no work email', triedAt: at };
-  if (run.test || (await outbound.currentMode('email')) !== 'live') {
+  let way;
+  try { way = run.test ? 'test' : await outbound.currentMode('email'); } catch (e) { return { ...base, error: 'google · ' + e.message, triedAt: at }; }
+  if (way !== 'live') {
     await outbound.recordAction({ why: 'Google account for ' + run.name, intended: [plan.email],
       subject: 'Would make a Google Workspace account',
       body: [plan.email, 'OU ' + plan.ou, 'Groups ' + plan.groups.join(', '), plan.sku].join('\n') });

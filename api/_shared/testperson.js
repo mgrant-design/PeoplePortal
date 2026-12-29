@@ -43,7 +43,7 @@ async function setTest(context, who, on, by) {
 /* one step back from Hired: the offer waits for approval again, ready to be sent and signed */
 async function testBack(rec) {
   const offer = { ...rec.offer, status: 'pending_approval' };
-  for (const k of ['approvedAt', 'approvedBy', 'sentAt', 'sentBy', 'sentByEmail', 'signedAt', 'signedVia', 'signature', 'signatureImage', 'signToken', 'signTokenExpires', 'testOnly', 'sentPrint']) delete offer[k];
+  for (const k of ['approvedAt', 'approvedBy', 'sentAt', 'sentBy', 'sentByEmail', 'signedAt', 'signedVia', 'signature', 'signatureImage', 'signToken', 'signTokenExpires', 'sentPrint']) delete offer[k];
   const next = { ...rec, offer, at: 'approve', stage: 'offer', atSince: Date.now() };
   delete next.hiredAt; delete next.hirePending;
   next.reached = atsReached(rec, next, Date.now());

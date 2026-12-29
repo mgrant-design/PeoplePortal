@@ -215,7 +215,7 @@ module.exports = async function (context, req) {
     const at = tries < TRIES ? retell.callingTime(Date.now() + WAIT_MS, firstDay) : null;
     if (tries >= TRIES) done.again = { stopped: `tried ${tries} times` };
     else if (at === null) done.again = { stopped: 'no calling hours left before their first day' };
-    else if ((await outbound.currentMode('call')) !== 'live') done.again = { stopped: 'Call is on Test' };
+    else if ((await outbound.currentMode('call').catch(() => 'unknown')) !== 'live') done.again = { stopped: 'Call is on Test' };
     else {
       try {
         await retell.callLater({ name: `Riley try ${tries + 1}: ${person || call.to_number}`, at, to: call.to_number, vars: known, metadata: { ...(call.metadata || {}), attempt: tries + 1 } });

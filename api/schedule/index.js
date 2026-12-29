@@ -43,7 +43,9 @@ const nameOf = e => e.name || `${e.first || ''} ${e.last || ''}`.trim();
    (moved also carries the shift). `simulated` means nothing was sent, redirected or recorded. ---- */
 async function sendPublishNotifications({ office, weekKey, publishedBy, shiftCount, hours, published, moved, link }) {
   const summary = { gchat: false, sms: 0, simulated: true, errors: [] };
-  const chatLive = (await outbound.currentMode('chat')) === 'live', textLive = (await outbound.currentMode('text')) === 'live';
+  /* switches that cannot be read: the checkpoint saves each message as failed */
+  const isLive = (channel) => outbound.currentMode(channel).then(m => m === 'live', () => false);
+  const chatLive = await isLive('chat'), textLive = await isLive('text');
   const human = `${office} — week of ${weekKey}: ${shiftCount} shift${shiftCount === 1 ? '' : 's'} (${hours} hrs) published by ${publishedBy}. View it under Schedule.`;
   if (!chatLive || outbound.chatConfigured('schedule')) {
     const r = await outbound.postChat('schedule', `📅 *Schedule published* — ${human}`, { why: 'Schedule published' });

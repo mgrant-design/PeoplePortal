@@ -6,8 +6,10 @@ const path = require('path');
 const { loadEndpoint, installStubs } = require('./helpers/endpoint');
 const SHARED = path.join(__dirname, '..', '_shared');
 
-const DEVS = ['mgrant@puredental.com', 'ryan.grant@puredental.com'];
-const dev = { id: 'd1', first: 'Dev', last: 'One', workEmail: DEVS[0], department: 'IT', jobTitle: 'Developer', location: 'Manorville', status: 'Active' };
+/* the test addresses saved in the Outbox */
+const SAVED = ['qa@puredental.com', 'qa2@puredental.com'];
+const savedTest = (emails = SAVED) => async (c) => (c.verb === 'GET' && c.resId.endsWith('/appState/docs/outbound-test') ? { status: 200, body: { id: 'outbound-test', type: 'outbound-test', emails } } : undefined);
+const dev = { id: 'd1', first: 'Dev', last: 'One', workEmail: require('../_shared/access-rules').DEVELOPERS[0], department: 'IT', jobTitle: 'Developer', location: 'Manorville', status: 'Active' };
 const hal = { id: 'h1', first: 'Hal', last: 'HR', workEmail: 'hal@puredental.com', department: 'Human Resources', jobTitle: 'HR Generalist', location: 'Manorville', status: 'Active' };
 const sam = { id: 'u1', first: 'Sam', last: 'Sup', workEmail: 'sam@puredental.com', department: 'Clinical Team', jobTitle: 'Team Lead', location: 'Manorville', status: 'Active' };
 const eli = { id: 'e1', first: 'Eli', last: 'Emp', workEmail: 'eli@puredental.com', department: 'Clinical Team', jobTitle: 'Dental Assistant', location: 'Manorville', status: 'Active', mobile: '631-555-0199' };
@@ -154,19 +156,20 @@ test('with no switch ever used, NOTIFY_MODE decides for all four',
     const real = await publish();
     assert.deepEqual(texts(real.ep).map(x => x.To), ['+16315550199']);
   }));
-test('switches that cannot be read count as Test, even with NOTIFY_MODE set to live',
+test('when the switches cannot be read nothing is sent to anyone, and each message is saved as failed',
   withSettings({ NOTIFY_MODE: 'live', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const { ep } = await publish({ saved: { status: 500, body: {} } });
-    assert.deepEqual(chats(ep).map(c => c.path), [TEST_SPACE]);
-    assert.deepEqual(texts(ep).map(x => x.To), ['+16315550001', '+16315550002']);
+    assert.equal(chats(ep).length + texts(ep).length, 0);
+    assert.deepEqual(outbox(ep).map(b => [b.channel, b.outcome]).sort(), [['chat', 'failed'], ['text', 'failed']]);
+    assert.ok(outbox(ep).every(b => /could not be read/.test(b.reason)));
   }));
 
 /* ---- sending an offer to a candidate ---- */
 const candidate = () => ({ id: 'c1', office: 'Manorville', name: 'Cal Cand', role: 'Hygienist', stage: 'offer', email: 'cal@example.com', phone: '(631) 555-0123', requestedByEmail: 'sam@puredental.com',
   offer: { status: 'draft', role: 'Hygienist', payType: 'Hourly', pay: '$41.50', startDate: '2027-01-04' } });
-const approveOffer = async () => {
+const approveOffer = async (testEmails) => {
   const ep = loadEndpoint('applicants', { identity: { email: hal.workEmail }, employees: [hal, sam, ada], support, optIns: ['+16315550123'],
-    cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/applicants') ? { status: 200, body: { Documents: [candidate()] } } : undefined) });
+    cosmos: async (c) => (c.verb === 'GET' && c.resId.endsWith('/applicants') ? { status: 200, body: { Documents: [candidate()] } } : savedTest(testEmails)(c)) });
   const emails = fakeGmail();
   const r = await ep.call({ method: 'POST', headers: { host: 'portal.test' }, body: { ...candidate(), _offerAction: 'approve', offer: { ...candidate().offer, status: 'sent' } } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -177,10 +180,10 @@ test('Test: the candidate\'s offer email and text go to the test destinations, w
   withSettings({ NOTIFY_MODE: 'redirect', ...TWILIO, ...REAL_CHAT, ...TEST_CHAT, ...TEST_PHONES }, async () => {
     const { ep, r, emails } = await approveOffer();
     assert.equal(emails.length, 1);
-    assert.equal(emails[0].to, DEVS.join(', ')); assert.equal(emails[0].cc, undefined);
+    assert.equal(emails[0].to, SAVED.join(', ')); assert.equal(emails[0].cc, undefined);
     assert.match(emails[0].subject, /^Your offer from Pure Dental/);
     assert.doesNotMatch(emails[0].html, /TEST/);
-    assert.deepEqual(r.body.emailResult, { sent: true, redirected: true, sentTo: DEVS });
+    assert.deepEqual(r.body.emailResult, { sent: true, redirected: true, sentTo: SAVED });
     assert.deepEqual(texts(ep).map(x => x.To), ['+16315550001', '+16315550002']);
     assert.ok(texts(ep)[0].Body.startsWith('Your offer from Pure Dental for the Hygienist position is ready, and we also emailed it to you. Review it here: https://portal.test/offersign.html?id=c1&token='));
     assert.equal(r.body.textResult.redirected, true);
@@ -203,9 +206,11 @@ test('Live: the offer email goes to the candidate alone, and is saved in full',
     assert.deepEqual(saved.sentTo, ['cal@example.com']);
   }));
 
-test('REDIRECT_EMAILS replaces the built-in test inboxes', withSettings({ NOTIFY_MODE: 'redirect', REDIRECT_EMAILS: 'qa@puredental.com' }, async () => {
-  const { emails } = await approveOffer();
-  assert.equal(emails[0].to, 'qa@puredental.com');
+test('Test with no test address saved: the email goes to nobody and waits in the Outbox', withSettings({ NOTIFY_MODE: 'redirect', REDIRECT_EMAILS: 'old@puredental.com' }, async () => {
+  const { ep, emails } = await approveOffer([]);
+  assert.equal(emails.length, 0);
+  const kept = outbox(ep).find(b => b.channel === 'email');
+  assert.equal(kept.outcome, 'recorded'); assert.equal(kept.reason, 'No test email'); assert.deepEqual(kept.intended, ['cal@example.com']);
 }));
 
 /* ---- a notice one person sends another ---- */
@@ -248,7 +253,7 @@ test('Messages lists emails, texts, calls and Chat posts newest first, says who 
     assert.equal(r.body.entries[0].long, true); assert.equal(r.body.entries[0].body, '');
     assert.equal(r.body.entries[2].body, 'older');
     assert.deepEqual(r.body.status.live, { email: false, text: false, call: false, chat: false });
-    assert.deepEqual(r.body.status.testEmails, DEVS);
+    assert.deepEqual(r.body.status.testEmails, []);
     assert.deepEqual(r.body.status.testPhones, ['+16315550001', '+16315550002']);
     assert.deepEqual(r.body.status.testCallPhones, ['+16315550001', '+16315550002']);
     assert.equal(r.body.status.testChatSpaceName, 'Portal Tests');
@@ -336,7 +341,7 @@ test('the saved test destinations are where a Test publish goes, ahead of the se
 /* ---- Send test ---- */
 const eliFull = { ...eli, startDate: '2026-12-21', managerEmail: 'sam@puredental.com', personalEmail: 'eli@example.com' };
 const sendTest = (channel, extra = {}) => {
-  const ep = loadEndpoint('outbox', { identity: { email: ada.workEmail }, employees: [dev, hal, sam, eliFull, ada], support: { ...support, offices: [{ name: 'Manorville', address: '1 Main St', city: 'Manorville', state: 'NY' }] }, optIns: ['+16315550199'], ...extra });
+  const ep = loadEndpoint('outbox', { identity: { email: ada.workEmail }, employees: [dev, hal, sam, eliFull, ada], support: { ...support, offices: [{ name: 'Manorville', address: '1 Main St', city: 'Manorville', state: 'NY' }] }, optIns: ['+16315550199'], cosmos: savedTest(), ...extra });
   const emails = fakeGmail();
   return ep.call({ method: 'POST', headers: { host: 'portal.test' }, body: { action: 'sendTest', channel, email: 'eli@puredental.com' } }).then(r => ({ ep, r, emails }));
 };
@@ -344,7 +349,7 @@ test('Send test for Email sends that person\'s welcome email where the Email swi
   withSettings({ NOTIFY_MODE: 'redirect' }, async () => {
     const { ep, r, emails } = await sendTest('email');
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.equal(emails.length, 1); assert.equal(emails[0].to, DEVS.join(', '));
+    assert.equal(emails.length, 1); assert.equal(emails[0].to, SAVED.join(', '));
     assert.match(emails[0].html, /Welcome to the team, Eli/);
     assert.equal(r.body.result.outcome, 'test');
     const saved = outbox(ep)[0];

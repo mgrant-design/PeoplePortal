@@ -20,10 +20,10 @@ function draft(rec, sender, booking) {
 const escape = (s) => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 const toHtml = (message) => String(message).split(/\n{2,}/).map(p => '<p>' + escape(p).replace(/\n/g, '<br>') + '</p>').join('');
 
-/* Sends it and, when it really went, marks the record with what was sent; `told` remembers it,
-   so a second send goes to the test addresses. Returns the outbound result. */
+/* Sends it and, when it really went, marks the record with what was sent.
+   Returns the outbound result. */
 const button = (link) => `<p style="margin:26px 0;text-align:center"><a href="${escape(link)}" style="display:inline-block;padding:13px 34px;border-radius:999px;background:#2e7bb0;color:#ffffff;font-size:16px;line-height:20px;font-weight:600;text-decoration:none">Choose a Time</a></p>`;
-async function send({ rec, told, sender, subject, message, booking, origin }) {
+async function send({ rec, sender, subject, message, booking, origin }) {
   if (!rec.email) return { sent: false, reason: 'no email on file' };
   const d = draft(rec, sender, booking);
   const pick = booking && origin ? { token: crypto.randomBytes(24).toString('hex'), host: sender.email, expires: Date.now() + 60 * 86400000 } : null;
@@ -31,11 +31,10 @@ async function send({ rec, told, sender, subject, message, booking, origin }) {
   // the answer comes to the portal's mailbox, and so to the Outbox; to the sender only while the portal cannot read it
   const reads = await outbound.canReadReplies();
   const text = { subject: String(subject || '').trim() || d.subject, message: String(message || '').trim() || d.message };
-  const result = await outbound.sendEmail({ to: rec.email, toName: rec.name, applicantId: rec.id, test: !!told.screening, why: 'Screening email',
+  const result = await outbound.sendEmail({ to: rec.email, toName: rec.name, applicantId: rec.id, why: 'Screening email',
     subject: text.subject, html: toHtml(text.message) + (link ? button(link) : ''), fromName: sender.name, replyTo: reads ? undefined : sender.email });
   if (result.sent) {
     const at = Date.now();
-    told.screening = told.screening || at;
     const { reply: _earlier, threadId: _thread, pick: _pick, ...had } = rec.screening || {};
     rec.screening = { ...had, ...text, ...(result.threadId ? { threadId: result.threadId } : {}), ...(pick ? { pick } : {}), emailedAt: at, by: sender.name, byEmail: sender.email, test: !!result.redirected };
     rec.at = 'call';

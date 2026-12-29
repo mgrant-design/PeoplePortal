@@ -673,7 +673,7 @@ function OfferLetter({ a, me, canPay, isApprover, onSave, onSubmit, onApprove, o
 /* ------- the person: one row per stage ------- */
 function atsRows(a, approver) {
   const at = atsAt(a), q = atsSeq(a), ix = q.indexOf(at), by = a.requestedByName || '—';
-  const remote = atsRemote(a), o = a.offer || {}, s = a.screening || {}, told = a.told || {}, wi = a.workingInterview || {};
+  const remote = atsRemote(a), o = a.offer || {}, s = a.screening || {}, wi = a.workingInterview || {};
   const rows = [];
   const add = (name, keys, cur, done) => {
     const last = keys[keys.length - 1], on = keys.includes(at), state = on ? 'cur' : ix > q.indexOf(last) ? 'done' : 'later';
@@ -711,14 +711,13 @@ function atsRows(a, approver) {
   add('Offer Sent', ['offer', 'approve'],
     () => at === 'offer' ? { text: by, pop: 'letter', button: ['Offer', 'letter'] }
       : { text: [offerApprover().name, o.submittedAt ? atsStamp(o.submittedAt) : ''].filter(Boolean).join(' · '), pop: 'letter', button: approver ? ['Approve', 'letter'] : a.test ? ['Offer', 'letter'] : ['Approval Pending'] },
-    () => ({ chip: o.testOnly ? ['Sent · Test', 'warn'] : ['Sent', 'ok'], text: [o.approvedBy, atsStamp(o.sentAt || o.approvedAt), money].filter(v => v && v !== '—').join(' · '), pop: 'letter' }));
+    () => ({ chip: ['Sent', 'ok'], text: [o.approvedBy, atsStamp(o.sentAt || o.approvedAt), money].filter(v => v && v !== '—').join(' · '), pop: 'letter' }));
   const signed = () => ({ chip: ['Signed', 'ok'], text: [a.name, atsStamp(o.signedAt)].join(' · '), pop: 'letter', green: true });
   add('Offer Signed', ['sent', 'signed'],
     () => at === 'signed' ? signed()
       : o.status === 'declined' ? { chip: ['Declined', 'warn'], text: [o.declineReason, atsStamp(o.declinedAt)].filter(Boolean).join(' · '), pop: 'letter', button: ['Offer', 'letter'] }
       : { text: a.name, pop: 'letter', button: approver || a.test ? ['Offer', 'letter'] : ['Signature Pending'] },
     signed);
-  if (told.offer && at === 'approve') rows.forEach(r => { if (r.key === 'Offer Sent') r.text += ' · Test send'; });
   return rows;
 }
 
