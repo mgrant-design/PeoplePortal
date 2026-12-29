@@ -14,7 +14,7 @@ const fay = P('f1', 'Fay', { department: 'Front Desk', jobTitle: 'Front Desk Coo
 const new1 = P('n1', 'Ned', { startDate: '2026-10-01' });
 const acc = P('a1', 'Abe', { department: 'Accounting', jobTitle: 'Accountant' });
 const top = (qty = 1, extra = {}) => ({ productId: 'top', fit: 'Women', size: 'M', color: 'black', qty, ...extra });
-const item = (productId, qty = 1) => ({ productId, fit: 'Women', size: 'M', color: 'blue', qty });
+const item = (productId, qty = 1, extra = {}) => ({ productId, fit: 'Women', size: 'M', color: 'black', ...(productId === 'blouse' ? { sleeve: 'Long sleeve' } : {}), qty, ...extra });
 const order = (items, extra = {}) => ({ items, payMethod: 'payroll', ...extra });
 
 test('a full-time clinical employee gets 2 tops, 2 pants, 2 undershirts and 1 jacket; more is on them', () => {
@@ -33,11 +33,11 @@ test('with no full-time or part-time on record, nothing is free for now', () => 
   assert.equal(U.eligibility(bea, [], NOW).reason, 'noType');
   assert.equal(U.eligibility(P('d1', 'Dot', { employmentType: 'Per diem' }), [], NOW).reason, 'noType');
 });
-test('front desk staff get 2 blouses and 2 blazers full-time, 1 of each part-time, once, plain and never sold', () => {
+test('front desk staff get 2 shirts and 2 blazers full-time, 1 of each part-time, once, plain and never sold', () => {
   const o = U.buildOrder(fay, order([{ ...item('blouse', 2), logo: 'pure', embroideredName: 'Fay' }, item('blazer', 2)]), [], NOW);
   assert.deepEqual(o.items.map(i => [i.companyQty, i.employeeQty, i.logo, i.embroideredName]), [[2, 0, '', ''], [2, 0, '', '']]);
   assert.deepEqual([o.employeeTotal, o.payMethod], [0, null]);
-  assert.throws(() => U.buildOrder(fay, order([item('blouse', 3)]), [], NOW), (e) => e.status === 400 && /2 blouses left/.test(e.message));
+  assert.throws(() => U.buildOrder(fay, order([item('blouse', 3)]), [], NOW), (e) => e.status === 400 && /2 shirts left/.test(e.message));
   assert.throws(() => U.buildOrder(fay, order([item('blazer', 1), item('blazer', 2)]), [], NOW), (e) => e.status === 400);
   const part = { ...fay, employmentType: 'Part-time' };
   assert.equal(U.buildOrder(part, order([item('blouse', 1), item('blazer', 1)]), [], NOW).items.length, 2);
@@ -55,6 +55,27 @@ test('front desk staff buy the full-zip jacket with a logo and name, by payroll 
   const hired = { ...fay, startDate: '2026-11-10' };
   assert.equal(U.buildOrder(hired, order([item('blouse', 2), item('blazer', 2)]), [], NOW).items.length, 2);
   assert.throws(() => U.buildOrder(hired, order([item('jacket', 1)]), [], NOW), (e) => e.status === 403 && /90/.test(e.message));
+});
+test('front desk shirts come in five colors with a sleeve, a blouse for women and a dress shirt for men; blazers are black only', () => {
+  for (const color of ['blue', 'black', 'white', 'gray', 'beige']) for (const sleeve of ['Long sleeve', 'Short sleeve']) {
+    const [w, m] = ['Women', 'Men'].map(fit => U.buildOrder(fay, order([item('blouse', 1, { color, sleeve, fit })]), [], NOW).items[0]);
+    assert.deepEqual([w.name, m.name, w.color, w.sleeve, w.cat], ['Blouse', 'Dress Shirt', color, sleeve, 'blouse']);
+  }
+  const no = (it, words, who = fay) => assert.throws(() => U.buildOrder(who, order([it]), [], NOW), (e) => e.status === 400 && words.test(e.message));
+  no(item('blouse', 1, { sleeve: undefined }), /long or short sleeves/); no(item('blouse', 1, { sleeve: 'None' }), /long or short sleeves/);
+  no(item('blazer', 1, { color: 'blue' }), /doesn’t come in royal blue/); no(item('blouse', 1, { color: 'constructor' }), /catalog/);
+  no(top(1, { color: 'white' }), /doesn’t come in white/, eli);   // scrubs stay black and blue
+  assert.equal(U.buildOrder(eli, order([top(1, { color: 'blue' })]), [], NOW).items[0].color, 'blue');
+  assert.equal('sleeve' in U.buildOrder(fay, order([item('blazer', 1)]), [], NOW).items[0], false);
+});
+test('the download for the vendor names the color and the sleeve', () => {
+  const ctx = { PD_UNIFORMS: U, window: {}, Object, String, Number, Date, Array };
+  require('vm').runInNewContext(read('scrubs-data.jsx') + ';this.csv = ordersCsv;', ctx);
+  const payload = U.buildOrder(fay, order([item('blouse', 1, { color: 'beige', sleeve: 'Short sleeve', fit: 'Men' }), item('blazer', 1)]), [], NOW);
+  const [head, shirt, blazer] = ctx.csv([{ createdAt: '2026-11-17T15:00:00Z', submittedName: 'Fay', payload }]).split('\n').map(l => l.slice(1, -1).split('","'));
+  const at = (row, col) => row[head.indexOf(col)];
+  assert.deepEqual(['Item', 'Color', 'Sleeve', 'Qty'].map(c => at(shirt, c)), ['Dress Shirt', 'Beige', 'Short sleeve', '1']);
+  assert.deepEqual(['Item', 'Color', 'Sleeve', 'Qty'].map(c => at(blazer, c)), ['Blazer', 'Black', '', '1']);
 });
 test('a uniform admin\'s prices replace the catalog ones, and a blank price goes back to it', () => {
   const setting = U.cleanSetting({ prices: { top: { Women: '$12.50', Men: '' }, jacket: { Women: 23 }, cape: { Women: 5 } } });

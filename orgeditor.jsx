@@ -300,7 +300,7 @@ function UniformsEditor({ canEdit }) {
     <div>
       <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: 'calc(var(--gap) * 1.5)' }}>
         <ApRow first title="Dental assistants" note="Free every year. They pay for anything extra."><span style={{ fontSize: 13.5 }}>Full-time: 2 tops, 2 pants, 2 undershirts, 1 jacket. Part-time: 1 of each.</span></ApRow>
-        <ApRow title="Front desk" note="Free once, when hired. No logo or name. They can buy the full-zip jacket."><span style={{ fontSize: 13.5 }}>Full-time: 2 blouses, 2 blazers. Part-time: 1 of each.</span></ApRow>
+        <ApRow title="Front desk" note="Free once, when hired. No logo or name. They can buy the full-zip jacket."><span style={{ fontSize: 13.5 }}>Full-time: 2 shirts, 2 blazers. Part-time: 1 of each.</span></ApRow>
         <ApRow title="Other staff" note="Nothing free. Paid by payroll deduction."><span style={{ fontSize: 13.5 }}>Full-zip jacket</span></ApRow>
         <ApRow title="Prices" note="Set by uniform admins."><span style={{ fontSize: 13.5 }}>On the Uniforms page, under Prices</span></ApRow>
       </div>

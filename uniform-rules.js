@@ -11,16 +11,17 @@
    an order, sends it to the vendor, and sets the prices.
    Dental assistants get 2 tops, 2 pants, 2 undershirts and 1 jacket a year full-time, 1 of
    each part-time; the year starts every April 1, and they order from their 90th day.
-   Front desk staff get 2 blouses and 2 blazers full-time, 1 of each part-time, once, from the
-   day they are hired. Those are plain and can't be bought beyond the allowance. From their
+   Front desk staff get 2 shirts and 2 blazers full-time, 1 of each part-time, once, from the
+   day they are hired. A shirt is a blouse for women and a dress shirt for men, long or short
+   sleeve, in five colors; blazers are black only. Those are plain and can't be bought beyond the allowance. From their
    90th day they can also buy the full-zip jacket, by payroll deduction.
    Other staff get nothing free; they can buy the full-zip jacket the same way.
-   Every item but the blouse and blazer has its own logo and embroidered name, and either can
+   Every item but the shirt and blazer has its own logo and embroidered name, and either can
    be left off. With no full-time or part-time on the record (and for per diem, still open),
    nothing is free for now. */
 (function () {
   const CATS = ['top', 'pant', 'layer', 'blouse', 'blazer', 'jacket'];
-  const CAT_LABEL = { top: 'Top', pant: 'Pant', layer: 'Undershirt', blouse: 'Blouse', blazer: 'Blazer', jacket: 'Jacket' };
+  const CAT_LABEL = { top: 'Top', pant: 'Pant', layer: 'Undershirt', blouse: 'Shirt', blazer: 'Blazer', jacket: 'Jacket' };
   /* once: the allowance is given one time, not every year */
   const GROUPS = {
     clinical: { id: 'clinical', name: 'Dental assistants', cats: ['top', 'pant', 'layer', 'jacket'], once: false,
@@ -31,7 +32,9 @@
   };
   const FITS = ['Women', 'Men'];
   const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
-  const COLORS = { black: { name: 'Black', hex: '#23262b' }, blue: { name: 'Royal Blue', hex: '#2f4fb0' } };
+  /* light: a dark picture shows on it, not a white one */
+  const COLORS = { black: { name: 'Black', hex: '#23262b' }, blue: { name: 'Royal Blue', hex: '#2f4fb0' }, white: { name: 'White', hex: '#ffffff', light: true }, gray: { name: 'Gray', hex: '#8a9099' }, beige: { name: 'Beige', hex: '#dccbab', light: true } };
+  const SLEEVES = ['Long sleeve', 'Short sleeve'];
   const LOGOS = {
     pure:   { id: 'pure',   name: 'Pure Dental',                offices: ['manorville', 'wading river'] },
     fes:    { id: 'fes',    name: 'Four Ever Smile',            offices: ['hauppauge', 'garden city'] },
@@ -39,16 +42,21 @@
   };
   /* stitched: starts with the office's logo and the person's name on it; the others start plain.
      allowanceOnly: free within the allowance and never sold, with no logo or name.
+     colors: the ones it comes in, black and blue when it doesn't say. sleeves: the sleeve is
+     chosen too. names: what it is called in each fit. The shirt keeps its first id, blouse, so
+     allowances already used and saved prices still count.
      prices are per fit and mirror the staff order form; a uniform admin can change them */
   const PRODUCTS = [
     { id: 'top', name: 'Modern-Fit V-Neck Top', cat: 'top', stitched: true, price: { Women: 11.5, Men: 16.5 }, desc: 'Logo and embroidered name included.' },
     { id: 'pant_s', name: 'Straight-Leg Scrub Pant', cat: 'pant', price: { Women: 17.5, Men: 16.5 }, desc: 'Regular, petite, or tall length.' },
     { id: 'pant_j', name: 'Jogger Scrub Pant', cat: 'pant', price: { Women: 14, Men: 18.5 }, desc: 'Comfort waistband and cuffed ankle.' },
     { id: 'layer', name: 'Long-Sleeve Undershirt', cat: 'layer', price: { Women: 10, Men: 19.5 }, desc: 'Worn under your scrub top.' },
-    { id: 'blouse', name: 'Blouse', cat: 'blouse', allowanceOnly: true, price: {}, desc: 'For front desk staff. No logo or embroidery.' },
-    { id: 'blazer', name: 'Blazer', cat: 'blazer', allowanceOnly: true, price: {}, desc: 'For front desk staff. No logo or embroidery.' },
+    { id: 'blouse', name: 'Shirt', names: { Women: 'Blouse', Men: 'Dress Shirt' }, cat: 'blouse', colors: ['black', 'blue', 'white', 'gray', 'beige'], sleeves: true, allowanceOnly: true, price: {}, desc: 'For front desk staff. No logo or embroidery.' },
+    { id: 'blazer', name: 'Blazer', cat: 'blazer', colors: ['black'], allowanceOnly: true, price: {}, desc: 'For front desk staff. No logo or embroidery.' },
     { id: 'jacket', name: 'Full-Zip Jacket', cat: 'jacket', stitched: true, price: { Women: 23, Men: 23 }, desc: 'Full-zip warm-up. Logo and name included.' },
   ];
+  const colorsOf = (p) => p.colors || ['black', 'blue'];
+  const nameOf = (p, fit) => (p.names || {})[fit] || p.name;
   const NONE = Object.fromEntries(CATS.map(c => [c, 0]));
 
   const fail = (status, message) => { const e = new Error(message); e.status = status; return e; };
@@ -148,7 +156,9 @@
     const items = raw.map(r => {
       const p = PRODUCTS.find(x => x.id === (r && r.productId));
       const qty = Number(r && r.qty);
-      if (!p || !FITS.includes(r.fit) || !SIZES.includes(r.size) || !COLORS[r.color] || !Number.isInteger(qty) || qty < 1 || qty > 20) throw fail(400, 'An item in the order isn’t in the catalog');
+      if (!p || !FITS.includes(r.fit) || !SIZES.includes(r.size) || !Object.prototype.hasOwnProperty.call(COLORS, r.color) || !Number.isInteger(qty) || qty < 1 || qty > 20) throw fail(400, 'An item in the order isn’t in the catalog');
+      if (!colorsOf(p).includes(r.color)) throw fail(400, `${p.name} doesn’t come in ${COLORS[r.color].name.toLowerCase()}`);
+      if (p.sleeves && !SLEEVES.includes(r.sleeve)) throw fail(400, `Choose long or short sleeves for the ${nameOf(p, r.fit).toLowerCase()}`);
       const why = blockedBy(p, el);
       if (why === 'group') throw fail(400, `${p.name} isn’t one of the ${GROUPS[el.role].name.toLowerCase()} uniforms`);
       if (why === 'ninety') throw fail(403, `${p.name} can be ordered from your 90th day, ${el.ninetyDate}`);
@@ -161,7 +171,7 @@
       if (logo !== '' && !Object.prototype.hasOwnProperty.call(LOGOS, logo)) throw fail(400, 'That logo isn’t on the list');
       const embroideredName = p.allowanceOnly || r.embroideredName === undefined ? start.embroideredName : String(r.embroideredName || '').trim().slice(0, 60);
       const companyQty = Math.min(qty, left[p.cat]); left[p.cat] -= companyQty;
-      return { productId: p.id, name: p.name, cat: p.cat, fit: r.fit, size: r.size, color: r.color, logo, embroideredName, qty, price, companyQty, employeeQty: qty - companyQty };
+      return { productId: p.id, name: nameOf(p, r.fit), cat: p.cat, fit: r.fit, size: r.size, color: r.color, ...(p.sleeves ? { sleeve: r.sleeve } : {}), logo, embroideredName, qty, price, companyQty, employeeQty: qty - companyQty };
     });
     const employeeTotal = Math.round(items.reduce((s, it) => s + it.employeeQty * it.price, 0) * 100) / 100;
     const payMethod = el.role === 'clinical' && input.payMethod === 'card' ? 'card' : 'payroll';
@@ -171,7 +181,7 @@
     };
   }
 
-  const api = { CATS, CAT_LABEL, GROUPS, FITS, SIZES, COLORS, LOGOS, PRODUCTS, cleanPrices, cleanSetting, approversOf, uniformRole, logoForOffice, cycleStart, startStitch, stitchOf, priceFor, eligibility, blockedBy, buildOrder, dayAtOffices };
+  const api = { CATS, CAT_LABEL, GROUPS, FITS, SIZES, COLORS, SLEEVES, LOGOS, PRODUCTS, colorsOf, nameOf, cleanPrices, cleanSetting, approversOf, uniformRole, logoForOffice, cycleStart, startStitch, stitchOf, priceFor, eligibility, blockedBy, buildOrder, dayAtOffices };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_UNIFORMS = api;
 })();

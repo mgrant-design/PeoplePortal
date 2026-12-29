@@ -11,6 +11,8 @@ function ColorSwatch({ c, active, onClick }) {
   return <button onClick={onClick} title={col.name} style={{ width: 22, height: 22, borderRadius: '50%', background: col.hex, border: active ? '2px solid var(--accent-strong)' : '1.5px solid var(--line)', outline: active ? '2px solid var(--accent-soft)' : 'none', cursor: 'pointer', flex: 'none', padding: 0 }} />;
 }
 
+const shirtOn = (c) => (PD_UNIFORMS.COLORS[c].light ? '#23262b' : '#fff');   // the picture's color on that background
+
 /* the saved uniform choices: who orders what, and the prices */
 const uniformSetting = () => (window.HR && window.HR.uniforms) || {};
 const wearers = (p) => Object.values(PD_UNIFORMS.GROUPS).filter(g => g.cats.includes(p.cat)).map(g => g.name).join(', ');
@@ -21,6 +23,7 @@ function ProductCard({ p, me, el, onAdd }) {
   const [fit, setFit] = useState('Women');
   const [size, setSize] = useState('M');
   const [color, setColor] = useState('black');
+  const [sleeve, setSleeve] = useState(U.SLEEVES[0]);
   const [stitch, setStitch] = useState(() => U.startStitch(p, me));
   const [added, setAdded] = useState(false);
   const price = U.priceFor(p, fit, uniformSetting());
@@ -28,26 +31,27 @@ function ProductCard({ p, me, el, onAdd }) {
   const blockedText = { off: 'Ordering is off', group: `${wearers(p)} only`, ninety: `From ${dayText(el.ninetyDate)}`, noType: 'No allowance', used: 'Allowance used', price: 'No price yet' }[blocked];
   return (
     <div className="card" style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ aspectRatio: '2', background: PD_UNIFORMS.COLORS[color].hex, display: 'grid', placeItems: 'center' }}>
-        <Icon name="shirt" style={{ width: 34, height: 34, color: '#fff' }} />
+      <div style={{ aspectRatio: '2', background: PD_UNIFORMS.COLORS[color].hex, display: 'grid', placeItems: 'center', borderBottom: '1px solid var(--line-soft)' }}>
+        <Icon name="shirt" style={{ width: 34, height: 34, color: shirtOn(color) }} />
       </div>
       <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
-          <span style={{ fontWeight: 600, fontSize: 13.5, lineHeight: 1.2 }}>{p.name}</span>
+          <span style={{ fontWeight: 600, fontSize: 13.5, lineHeight: 1.2 }}>{U.nameOf(p, fit)}</span>
           <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--ink-3)', fontSize: 10 }}>{U.CAT_LABEL[p.cat]}</span>
         </div>
         <div className="mono" style={{ fontWeight: 700, fontSize: 14, marginTop: -2 }}>{p.allowanceOnly ? <>Free <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--ink-3)' }}>· within the allowance</span></> : price === null ? 'No price yet' : <>{money(price)} <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--ink-3)' }}>· {fit}</span></>}</div>
         <div style={{ fontSize: 11.5, color: 'var(--ink-3)', lineHeight: 1.4, minHeight: 30 }}>{p.desc}</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {Object.keys(U.COLORS).map(c => <ColorSwatch key={c} c={c} active={c === color} onClick={() => setColor(c)} />)}
+          {U.colorsOf(p).map(c => <ColorSwatch key={c} c={c} active={c === color} onClick={() => setColor(c)} />)}
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
           <select value={fit} onChange={e => setFit(e.target.value)} style={{ ..._ssel, flex: 1 }}>{U.FITS.map(f => <option key={f}>{f}</option>)}</select>
           <select value={size} onChange={e => setSize(e.target.value)} style={{ ..._ssel, flex: 1 }}>{U.SIZES.map(s => <option key={s}>{s}</option>)}</select>
         </div>
+        {p.sleeves && <select value={sleeve} aria-label="Sleeve" onChange={e => setSleeve(e.target.value)} style={{ ..._ssel, width: '100%' }}>{U.SLEEVES.map(s => <option key={s}>{s}</option>)}</select>}
         {!p.allowanceOnly && <LogoAndName value={stitch} onChange={setStitch} />}
         <button disabled={!!blocked} className={added ? 'btn btn-ghost' : 'btn btn-primary'} style={{ width: '100%', justifyContent: 'center', padding: '8px', fontSize: 12.5, marginTop: 'auto' }}
-          onClick={() => { onAdd(p, { fit, size, color, ...stitch }); setAdded(true); setTimeout(() => setAdded(false), 1100); }}>
+          onClick={() => { onAdd(p, { fit, size, color, ...(p.sleeves ? { sleeve } : {}), ...stitch }); setAdded(true); setTimeout(() => setAdded(false), 1100); }}>
           {blocked ? blockedText : added ? <><Icon name="check" style={{ width: 14, height: 14 }} /> Added to cart</> : <><Icon name="plus" style={{ width: 14, height: 14 }} /> Add to cart</>}
         </button>
       </div>
@@ -110,7 +114,7 @@ function UniformStore({ me, el, onAdd, browse }) {
   if (!el.canOrder && !browse) return null;
   return (
     <div>
-      <p style={{ color: 'var(--ink-2)', fontSize: 13.5, marginBottom: 12 }}>Color schedule guideline: <b>Mon/Wed/Fri black</b>, <b>Tues/Thurs/Sat blue</b> · Lab: black or blue.</p>
+      {avail.some(p => p.cat === 'top') && <p style={{ color: 'var(--ink-2)', fontSize: 13.5, marginBottom: 12 }}>Color schedule guideline: <b>Mon/Wed/Fri black</b>, <b>Tues/Thurs/Sat blue</b> · Lab: black or blue.</p>}
       {browse && <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 12 }}>
         <span style={{ color: 'var(--ink-3)' }}>Uniforms for</span>
         <select value={group} onChange={e => { setGroup(e.target.value); setCat('all'); }} style={_ssel}>
@@ -147,10 +151,10 @@ function UniformCart({ me, cart, setCart, el, prior, onSubmit, busy, err }) {
           const p = U.PRODUCTS.find(x => x.id === it.productId);
           return (
             <div key={i} className="card" style={{ padding: 12, display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div style={{ width: 44, height: 44, borderRadius: 'var(--r-md)', flex: 'none', display: 'grid', placeItems: 'center', background: U.COLORS[it.color].hex }}><Icon name="shirt" style={{ width: 22, height: 22, color: '#fff' }} /></div>
+              <div style={{ width: 44, height: 44, borderRadius: 'var(--r-md)', flex: 'none', display: 'grid', placeItems: 'center', background: U.COLORS[it.color].hex, border: '1px solid var(--line)' }}><Icon name="shirt" style={{ width: 22, height: 22, color: shirtOn(it.color) }} /></div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 600, fontSize: 13.5 }}>{p.name}</div>
-                <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{U.CAT_LABEL[p.cat]} · {it.fit} · {it.size} · {colorName(it.color)} · {p.allowanceOnly ? 'Free' : money(U.priceFor(p, it.fit, uniformSetting()))}</div>
+                <div style={{ fontWeight: 600, fontSize: 13.5 }}>{U.nameOf(p, it.fit)}</div>
+                <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{U.CAT_LABEL[p.cat]} · {it.fit} · {it.size} · {colorName(it.color)}{it.sleeve ? ' · ' + it.sleeve : ''} · {p.allowanceOnly ? 'Free' : money(U.priceFor(p, it.fit, uniformSetting()))}</div>
                 <div style={{ marginTop: 5, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {a.companyQty > 0 && <span className="badge badge-ok" style={{ fontSize: 10.5 }}>{a.companyQty} free</span>}
                   {a.employeeQty > 0 && <span className="badge badge-warn" style={{ fontSize: 10.5 }}>{a.employeeQty} you pay</span>}
@@ -213,8 +217,8 @@ function OrderCard({ o, children }) {
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
         {(p.items || []).map((it, i) => { const s = U.stitchOf(it, p); return (
           <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '5px 9px', borderRadius: 99, border: '1px solid var(--line)', background: 'var(--surface-2)' }}>
-            <span style={{ width: 11, height: 11, borderRadius: '50%', background: (U.COLORS[it.color] || U.COLORS.black).hex, flex: 'none' }} />
-            {it.qty}× {it.name} <span style={{ color: 'var(--ink-3)' }}>({it.fit} {it.size}) · {s.logo || 'No logo'} · {s.embroideredName ? `“${s.embroideredName}”` : 'No name'}</span>
+            <span style={{ width: 11, height: 11, borderRadius: '50%', border: '1px solid var(--line)', background: (U.COLORS[it.color] || U.COLORS.black).hex, flex: 'none' }} />
+            {it.qty}× {it.name} <span style={{ color: 'var(--ink-3)' }}>({it.fit} {it.size}) · {colorName(it.color)}{it.sleeve ? ' · ' + it.sleeve : ''} · {s.logo || 'No logo'} · {s.embroideredName ? `“${s.embroideredName}”` : 'No name'}</span>
           </span>
         ); })}
       </div>
