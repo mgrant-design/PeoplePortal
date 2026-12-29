@@ -463,8 +463,12 @@ function NewHireForm({ me, access, offices, onBack, onOpenApplicant }) {
   const [err, setErr] = useState('');
   const ready = f.name.trim() && f.jobTitle.trim() && f.email.trim() && f.phone.trim() && f.startDate && f.office;
 
+  const typed = newHireApplicant(f, me, 0, '');
+  const before = useRejectedCheck([typed])(typed);
+  const barred = !!before && before.match === 'rejected';
+
   const send = async () => {
-    if (!ready || busy) return;
+    if (!ready || busy || barred) return;
     setBusy(true); setErr('');
     const rec = newHireApplicant(f, me, Date.now(), 'ap' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
     try {
@@ -509,10 +513,11 @@ function NewHireForm({ me, access, offices, onBack, onOpenApplicant }) {
           <PF label="Pay type"><select value={f.payType} onChange={e => set('payType', e.target.value)} style={{ ..._pf, appearance: 'auto' }}><option>Hourly</option><option>Salary</option></select></PF>
           <PF label={f.payType === 'Salary' ? 'Annual salary' : 'Hourly rate'}><input value={f.wage} onChange={e => set('wage', e.target.value)} placeholder={f.payType === 'Salary' ? '$95,000' : '$38.00 / hr'} style={_pf} /></PF>
         </div>
+        {before && <div style={{ marginTop: 14 }}><RejectedNote found={before} /></div>}
         {err && <div style={{ fontSize: 13, color: 'var(--danger)', marginTop: 14 }}>{err}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
           <button className="btn btn-ghost" onClick={onBack}>Cancel</button>
-          <button className="btn btn-primary btn-lg" disabled={!ready || busy} onClick={send}><Icon name="mail" /> {busy ? 'Sending…' : 'Send to HR'}</button>
+          <button className="btn btn-primary btn-lg" disabled={!ready || busy || barred} onClick={send}><Icon name="mail" /> {busy ? 'Sending…' : 'Send to HR'}</button>
         </div>
       </div>
     </div>

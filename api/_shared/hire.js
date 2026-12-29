@@ -7,9 +7,9 @@ const db = require('./cosmos');
 const { workEmailFor } = require('./access-rules');
 const { broadcast } = require('./push');
 const onboarding = require('./onboarding');
+const { lower, phoneKey, nameKey } = require('./same-person');
 
 const ROSTER = db.collPath('roster');
-const lower = (v) => String(v || '').trim().toLowerCase();
 const EMPLOYMENT_TYPES = ['Full-time', 'Part-time', 'Per diem'];
 
 /* a stable id per applicant */
@@ -27,13 +27,11 @@ async function employeeFromApplicant(rec, by) {
   if (already) return { employee: already, created: false };
   // someone already on the roster, or who worked here before, by personal email or mobile number
   const personal = lower(rec.email);
-  const digits = (v) => String(v || '').replace(/\D/g, '').slice(-10);
-  const phone = digits(rec.phone);
+  const phone = phoneKey(rec.phone);
   // a mobile number alone is not a person (a household can share one): it counts only with the same name
-  const fold = (v) => lower(v).replace(/[^a-z0-9]/g, '');
-  const sameName = (e) => fold(`${e.first || ''}${e.last || ''}`) === fold(rec.first || rec.last ? `${rec.first || ''}${rec.last || ''}` : rec.name);
+  const sameName = (e) => nameKey(e) === nameKey(rec);
   // a test person is always added as their own record: matching would mark someone real
-  const known = rec.test ? null : (personal && people.find(e => lower(e.personalEmail) === personal)) || (phone.length === 10 && people.find(e => digits(e.mobile) === phone && sameName(e))) || null;
+  const known = rec.test ? null : (personal && people.find(e => lower(e.personalEmail) === personal)) || (phone && people.find(e => phoneKey(e.mobile) === phone && sameName(e))) || null;
   const offer = rec.offer || {};
   const role = offer.role || rec.role || '';
   const managerEmail = offer.managerEmail || rec.requestedByEmail;

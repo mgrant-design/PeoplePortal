@@ -596,3 +596,34 @@ test('the words of an answer leave out the mail quoted under them', () => {
   assert.equal(plainText(part('text/html', '<div>Yes &amp; no<br>ok</div><div class="gmail_quote">On x wrote</div>')), 'Yes & no\nok');
   assert.equal(plainText(part('text/plain', 'On Tuesday I can talk')), 'On Tuesday I can talk');
 });
+
+/* ---------- people rejected before ---------- */
+const AT = Date.parse('2026-12-03T17:00:00Z');
+const gone = (patch = {}) => ({ id: 'r1', office: 'Totowa', name: 'Rae Jected', first: 'Rae', last: 'Jected', email: 'Rae@example.com', phone: '(631) 555-0177', role: 'Assistant', stage: 'interview', rejected: true, rejectedAt: AT, notes: ['private'], ...patch });
+const add = (patch = {}) => ({ id: 'new1', office: 'Manorville', name: 'Rae Jected', first: 'Rae', last: 'Jected', email: 'rae@example.com', phone: '', role: 'Assistant', stage: 'applied', ...patch });
+const tryAdd = async (rec, docs) => { const ep = as(mia.workEmail, docs); const r = await ep.call({ method: 'POST', body: rec }); return { r, wrote: !!saved(ep), net: ep.net.length }; };
+test('someone rejected before at any office is not added again, by email or by phone and name', async () => {
+  for (const rec of [add(), add({ name: 'R J', first: 'R', last: 'J' }), add({ email: 'other@example.com', phone: '1-631-555-0177' })]) {
+    const { r, wrote, net } = await tryAdd(rec, [gone()]);
+    assert.equal(r.status, 409); assert.equal(wrote, false); assert.equal(net, 0);
+    assert.match(r.body.error, /was rejected on Dec 3, 2026 and can’t be added again/);
+    assert.equal(JSON.stringify(r.body).includes('Totowa'), false); assert.equal(JSON.stringify(r.body).includes('private'), false);
+  }
+  assert.equal((await tryAdd(add(), [gone({ rejected: undefined, rejectedAt: undefined, stage: 'rejected' })])).r.status, 409);
+});
+test('the New Hire form is refused the same way', async () => {
+  assert.equal((await tryAdd(newHire(), [gone({ email: 'jordan@example.com' })])).r.status, 409);
+});
+test('a name alone, a phone alone, someone who declined our offer, or a test person does not stop them', async () => {
+  for (const doc of [gone({ email: 'b@example.com', phone: '' }), gone({ email: 'b@example.com', name: 'Someone Else', first: 'Someone', last: 'Else' }),
+    gone({ rejected: false, offer: { status: 'declined' } }), gone({ test: true })]) assert.equal((await tryAdd(add({ phone: '6315550177', ...(doc.phone ? {} : {}) , ...(doc.first === 'Someone' ? { first: 'New', last: 'Name', name: 'New Name' } : {}) }), [doc])).r.status, 200);
+});
+test('Start Over still brings a rejected applicant back', async () => {
+  const doc = gone({ office: 'Manorville' });
+  assert.equal((await tryAdd({ ...doc, rejected: false, rejectedAt: null, stage: 'applied', _offerAction: 'reopen' }, [doc])).r.status, 200);
+});
+test('checking people before adding them says only that they were rejected and when', async () => {
+  const ask = (who) => as(who, [gone()]).call({ method: 'POST', body: { action: 'checkRejected', people: [{ email: 'RAE@example.com' }, { first: 'Rae', last: 'Jected', email: 'b@example.com' }, { phone: '631.555.0177' }, { first: 'New', last: 'Person' }, {}] } });
+  const r = await ask(mia.workEmail);
+  assert.deepEqual(r.body.results, [{ match: 'rejected', by: 'email', at: AT }, { match: 'possible', by: 'name', at: AT }, { match: 'possible', by: 'phone', at: AT }, null, null]);
+});

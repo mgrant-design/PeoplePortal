@@ -211,7 +211,33 @@ const draftReady = (d) => d.first.trim() && d.last.trim() && d.email.trim() && d
 const atsStaff = () => atsEveryone().sort((x, y) => String(x.name).localeCompare(String(y.name)));
 const atsReferral = (a) => a.source === 'Referral' && a.referredByName ? 'Referred by ' + a.referredByName : '';
 
-function DraftCard({ d, offices, onChange, onRemove }) {
+/* people about to be added, checked against everyone rejected before at any office. → a function
+   that gives what was found for one of them. The server refuses them as well. */
+const rejKey = (p) => [p.first, p.last, p.email, p.phone].map(v => String(v || '').trim().toLowerCase()).join('|');
+const checkRejected = (people) => pdApi('/api/applicants', { method: 'POST', body: { action: 'checkRejected', people: people.map(p => ({ first: p.first, last: p.last, email: p.email, phone: p.phone })) } })
+  .then(d => Object.fromEntries(people.map((p, i) => [rejKey(p), (d.results || [])[i] || null])));
+function useRejectedCheck(people) {
+  const [known, setKnown] = useState({});
+  const asked = people.filter(p => (p.email || '').trim() || (p.phone || '').trim() || ((p.first || '').trim() && (p.last || '').trim()));
+  const keys = asked.map(rejKey).join('\n');
+  useEffect(() => {
+    const unread = asked.filter(p => !(rejKey(p) in known));
+    if (!unread.length) return;
+    let off = false;
+    const t = setTimeout(() => checkRejected(unread).then(found => { if (!off) setKnown(k => ({ ...k, ...found })); }).catch(() => {}), 400);
+    return () => { off = true; clearTimeout(t); };
+  }, [keys]);
+  return (p) => known[rejKey(p)] || null;
+}
+function RejectedNote({ found }) {
+  if (!found) return null;
+  const on = found.at ? ' on ' + new Date(found.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ' before', no = found.match === 'rejected';
+  return <div className="ats-mt" role="alert" style={no ? { background: 'var(--danger-soft)', color: 'var(--danger)', fontWeight: 600 } : { background: 'var(--warn-soft)' }}>
+    {no ? `Rejected${on}. They can’t be added again.` : `Possible match: someone with this ${found.by === 'name' ? 'name' : 'phone number'} was rejected${on}.`}
+  </div>;
+}
+
+function DraftCard({ d, before, offices, onChange, onRemove }) {
   const [showText, setShowText] = useState(false);
   const set = (k, v) => onChange(d._id, { [k]: v });
   return (
@@ -240,6 +266,7 @@ function DraftCard({ d, offices, onChange, onRemove }) {
           <label className="ats-ck"><input type="checkbox" checked={d.provider} onChange={e => set('provider', e.target.checked)} />Clinical provider</label>
         </div>
         <datalist id="ats-titles">{atsTitles().map(t => <option key={t} value={t} />)}</datalist>
+        <RejectedNote found={before} />
         {atsInDirectory(d) && <div className="ats-mt">{atsInDirectory(d)}</div>}
         {d.resumeText && (
           <div style={{ marginTop: 12 }}>
@@ -283,9 +310,11 @@ function AddApplicant({ offices, onSave, onClose, flash }) {
 
   const parsingCount = drafts.filter(d => d.parsing).length;
   const ready = drafts.length > 0 && parsingCount === 0 && drafts.every(draftReady);
+  const before = useRejectedCheck(drafts.filter(d => !d.parsing));
+  const barred = drafts.filter(d => (before(d) || {}).match === 'rejected');
 
   return (
-    <AtsPop title="Add Applicants" size="wide" onClose={onClose} footer={<><span className={'ats-say' + (err ? ' bad' : '')} role="alert">{err}</span><AtsBtn main onClick={() => { if (!ready) return setErr(parsingCount ? 'Résumés are still being read' : 'First name, last name, email and job title are needed'); onSave(drafts); }}>Add</AtsBtn></>}>
+    <AtsPop title="Add Applicants" size="wide" onClose={onClose} footer={<><span className={'ats-say' + (err ? ' bad' : '')} role="alert">{err}</span><AtsBtn main onClick={() => { if (!ready) return setErr(parsingCount ? 'Résumés are still being read' : 'First name, last name, email and job title are needed'); if (barred.length) return setErr(`Remove ${barred.map(d => (d.first + ' ' + d.last).trim()).join(', ')}: rejected before`); onSave(drafts); }}>Add</AtsBtn></>}>
         {!manual && (
           <label onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={onDrop} style={{ display: 'block', cursor: 'pointer', marginBottom: drafts.length ? 16 : 0 }}>
             <input type="file" accept=".pdf" multiple onChange={onFile} style={{ display: 'none' }} />
@@ -300,7 +329,7 @@ function AddApplicant({ offices, onSave, onClose, flash }) {
           <>
             <div className="ats-count">{drafts.length} applicant{drafts.length === 1 ? '' : 's'} to review{parsingCount ? ` · parsing ${parsingCount}…` : ''}</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {drafts.map(d => <DraftCard key={d._id} d={d} offices={offices} onChange={update} onRemove={remove} />)}
+              {drafts.map(d => <DraftCard key={d._id} d={d} before={before(d)} offices={offices} onChange={update} onRemove={remove} />)}
             </div>
           </>
         )}
@@ -1123,7 +1152,10 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onO
     }
     setList(cur => [...built, ...(cur || [])]);
     if (built[0]) setSel(built[0].id);
-    built.forEach(rec => post(rec).catch(e => { if (flash) flash('Couldn’t save to the server (' + ((e && e.message) || 'error') + ')'); }));
+    built.forEach(rec => post(rec).catch(e => {
+      if (e && e.body && e.body.rejectedBefore) { setList(cur => (cur || []).filter(a => a.id !== rec.id)); if (flash) flash(e.message); return; }
+      if (flash) flash('Couldn’t save to the server (' + ((e && e.message) || 'error') + ')');
+    }));
   };
 
   if (list === null) return <div className="fade-in" style={{ display: 'grid', placeItems: 'center', minHeight: '40vh', color: 'var(--ink-3)' }}><span className="spin" style={{ width: 22, height: 22, border: '2px solid var(--line)', borderTopColor: 'var(--accent)', borderRadius: '50%', display: 'block' }} /></div>;

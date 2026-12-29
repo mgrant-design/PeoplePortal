@@ -4,6 +4,9 @@
         what they answered, for anyone who may see the applicant.
    POST /api/applicants  → upsert ONE applicant record (body = the record). Returns { ok, applicant }.
 
+   POST { action: 'checkRejected', people: [{ first, last, email, phone }] } → { results }: for each,
+        whether they were rejected before at any office, and when. Nothing else about them.
+
    The record IS the applicant (parsed name/contact/address, résumé text, stage, feedback,
    notes, offer, working-interview, and a `resumes` list of pointers to PDFs held in Blob
    Storage — see api/resumeupload). Container partition key: /office.
@@ -19,6 +22,7 @@ const outbound = require('../_shared/outbound');
 const texts = require('../_shared/texts');
 const { siteOrigin } = texts;
 const { hireSigned } = require('../_shared/hire');
+const { rejectedBefore } = require('../_shared/same-person');
 const blobs = require('../_shared/blobs');
 const testPerson = require('../_shared/testperson');
 const screener = require('../_shared/screening-email');
@@ -328,6 +332,11 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     }
 
     /* ---------- WRITE: upsert one applicant ---------- */
+    if (body && body.action === 'checkRejected') {
+      const people = (Array.isArray(body.people) ? body.people : []).slice(0, 60).map(p => p || {});
+      const everyone = await listAll(coll);
+      return { status: 200, body: { results: people.map(p => rejectedBefore(p, everyone)) } };
+    }
     const APPLICANT_ACTIONS = ['screeningCall', 'screeningSchedule', 'screeningDraft', 'screeningEmail', 'replyRead'];
     if (body && APPLICANT_ACTIONS.includes(body.action)) {
       const rec = (await listAll(coll)).map(strip).find(d => d.id === body.id && (viewAll || mine(d)));
@@ -394,8 +403,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     let prevRec = null;
     // Records are stored per office, so one id can exist at two offices after a move. The
     // copy at this save's office is the stored record; any other copy is removed below.
-    let prevUnread = null, copies = [];
-    try { copies = (await listAll(coll)).filter(d => d.id === doc.id); } catch (e) { prevUnread = e; }
+    let prevUnread = null, copies = [], everyone = [];
+    try { everyone = await listAll(coll); copies = everyone.filter(d => d.id === doc.id); } catch (e) { prevUnread = e; }
     // without the stored record there is no stored pay, link or offer to keep, so no save goes through
     if (prevUnread) throw new Error('applicant read failed before a save: ' + prevUnread.message);
     prevRec = copies.find(d => d.office === doc.office) || copies[0] || null;
@@ -412,6 +421,14 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       doc = prevRec
         ? { ...rest, ...('requestedByEmail' in prevRec ? { requestedByEmail: prevRec.requestedByEmail } : {}), ...('requestedByName' in prevRec ? { requestedByName: prevRec.requestedByName } : {}) }
         : { ...rest, requestedByEmail: String(identity.email || '').toLowerCase(), ...(doc.requestedByName ? { requestedByName: doc.requestedByName } : {}) };
+    }
+    // someone rejected before, at any office, is not added again; Start Over on their own page is the way back
+    if (!prevRec) {
+      const before = rejectedBefore(doc, everyone);
+      if (before && before.match === 'rejected') {
+        const on = before.at ? ' on ' + new Date(before.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }) : ' before';
+        return { status: 409, body: { error: `${doc.name || 'This person'} was rejected${on} and can’t be added again`, rejectedBefore: before } };
+      }
     }
     // Someone who may not see pay cannot set or change it, with one case apart: a brand-new
     // person sent straight to the offer approver (the Submit a new hire form). The pay entered
