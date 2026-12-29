@@ -1,5 +1,6 @@
 /* api/feedback/index.js — feature requests and the roadmap ("feedback" container, partition key /id).
-   Managers and above can view; only admins submit, vote, comment, react, set status and delete. */
+   Everyone can view, submit, and edit what they submitted; only admins vote, comment, react,
+   set status and delete. */
 
 const { handler, resolveCaller, requireApp } = require('../_shared/caller');
 const { cosmos, listAll, strip, collPath } = require('../_shared/cosmos');
@@ -7,7 +8,15 @@ const { broadcast } = require('../_shared/push');
 const { writeNotice } = require('../_shared/notices');
 
 const STATUSES = ['Submitted', 'Under review', 'Planned', 'In progress', 'Complete', 'Declined'];
-const CATS = ['Dashboard', 'Applicants', 'My onboarding', 'Directory', 'Scheduling', 'My schedule', 'Time clock', 'Reviews', 'Reports', 'Agent Automations', 'Offboarding', 'Offices', 'Organization', 'Security', 'Modules', 'Roadmap', 'Ask Riley', 'Ask HR', 'Learning Library', 'Scrubs', 'Other'];
+const CATS = ['Dashboard', 'Applicants', 'Onboarding', 'People', 'Scheduling', 'My schedule', 'Time clock', 'Reviews', 'Reports', 'Riley settings', 'Offboarding', 'Offices', 'Organization', 'Security', 'Modules', 'Roadmap', 'Ask Riley', 'Ask HR', 'Learning Library', 'Scrubs', 'Other'];
+
+/* the title, description and category as typed, for a new request and for an edit; a category
+   that isn't on the list is kept only when it was typed under Other */
+const wording = (input) => ({
+  title: String(input.title || '').trim().slice(0, 200),
+  desc: String(input.desc || '').trim().slice(0, 2000),
+  cat: (input.cat === 'Other' && input.catOther) ? (String(input.catOther).trim().slice(0, 60) || 'Other') : (CATS.includes(input.cat) ? input.cat : 'Other'),
+});
 
 /* Fire a direct notice to one person about activity on a feature request, and push it live on
    the same SignalR channel the client already listens on. Written through the shared notice
@@ -68,9 +77,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     /* ---------- WRITE ---------- */
     const input = body;
     if (!input || !input.action) { return { status: 400, body: { error: 'action is required' } }; }
-    // Reads (fetch a file / a thread) are fine for any viewer; everything else mutates and is
-    // admin-only. Non-admin managers get read-only access to the section.
-    if (!['getAttachment', 'getComments'].includes(input.action) && !admin) { return { status: 403, body: { error: 'Admin only' } }; }
+    // Anyone may read, submit, and edit their own request (checked below); the rest is admin-only.
+    if (!['getAttachment', 'getComments', 'submit', 'edit'].includes(input.action) && !admin) { return { status: 403, body: { error: 'Admin only' } }; }
 
     if (input.action === 'submit') {
       if (!input.title || !String(input.title).trim()) { return { status: 400, body: { error: 'title is required' } }; }
@@ -87,9 +95,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       }
       const doc = {
         id: 'fr-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
-        title: String(input.title).trim().slice(0, 200),
-        desc: String(input.desc || '').trim().slice(0, 2000),
-        cat: (input.cat === 'Other' && input.catOther) ? (String(input.catOther).trim().slice(0, 60) || 'Other') : (CATS.includes(input.cat) ? input.cat : 'Other'),
+        ...wording(input),
         by: myName, byEmail: identity.email,
         status: 'Submitted', eta: '',
         ballots: [{ e: identity.email, v: 1 }],
@@ -248,6 +254,9 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
 
     // remaining actions operate on an existing doc
     if (!input.id) { return { status: 400, body: { error: 'id is required' } }; }
+    // read, change, write back only if nobody saved in between; otherwise read again, so an edit
+    // and a vote made at the same moment both count
+    for (let attempt = 0; attempt < 4; attempt++) {
     const docRes = await cosmos({ verb: 'GET', resId: `${coll}/docs/${input.id}`, path: `/${coll}/docs/${input.id}`, partitionKey: input.id });
     if (docRes.status !== 200) { return { status: 404, body: { error: 'request not found' } }; }
     const item = strip(docRes.body);
@@ -266,6 +275,11 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       if (nv !== 0) rest.push({ e: identity.email, v: nv });
       const { voters: _legacy, ...base } = item;
       next = { ...base, ballots: rest };
+    } else if (input.action === 'edit') {
+      if (String(item.byEmail || '').toLowerCase() !== identity.email) { return { status: 403, body: { error: 'You can edit only your own requests' } }; }
+      const words = wording(input);
+      if (!words.title) { return { status: 400, body: { error: 'title is required' } }; }
+      next = { ...item, ...words, editedAt: new Date().toISOString() };
     } else if (input.action === 'update') {
       if (!admin) { return { status: 403, body: { error: 'Admin only' } }; }
       next = { ...item };
@@ -295,8 +309,11 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       return { status: 400, body: { error: 'unknown action' } };
     }
 
-    const up = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: next, partitionKey: next.id, upsert: true });
+    const up = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: next, partitionKey: next.id, upsert: true, ifMatch: docRes.body._etag });
+    if (up.status === 412) continue;
     if (up.status !== 200 && up.status !== 201) { throw new Error('feedback update failed: ' + up.status); }
     broadcast(context, 'feedback-changed', { id: next.id, action: input.action });
     return { status: 200, body: { ok: true, item: clean(strip(up.body)) } };
+    }
+    return { status: 409, body: { error: 'Too busy — try again.' } };
 });

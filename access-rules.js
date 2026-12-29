@@ -181,8 +181,8 @@
 
   /* DEVELOPERS — until the portal goes live, the people building it hold every role at
      once (administrator, HR & Payroll, leadership, accounting and manager), here and on the
-     server, so each part can be seen and tried end to end. The Switch view control (long-press
-     the profile picture, or the View as button beside it) narrows what the page shows to any
+     server, so each part can be seen and tried end to end. The View as button beside the
+     profile picture narrows what the page shows to any
      one role. REMOVE THIS LIST BEFORE GO LIVE: with it empty, nothing here changes anyone's access. */
   const DEVELOPERS = ['mgrant@puredental.com', 'ryan.grant@puredental.com'];
   const isDeveloper = (me) => DEVELOPERS.includes(String((me && (me.workEmail || me.email)) || '').trim().toLowerCase());
@@ -234,7 +234,7 @@
       askHR: isAdmin || isHR || isExec || isManager || isSupervisor,
       recruiting: isAdmin || isHR || isExec || isManager,
       outbox: isAdmin || isHR || isExec || isManager,
-      feedbackView: isAdmin || isHR || isExec || isManager,
+      feedbackView: true,   // everyone posts requests and edits their own; the rest is for administrators
     };
     return { level, label: LEVEL_LABELS[level], seeAll, flags: { isExec, isHR, isAccounting, isManager, isSupervisor, isAdmin, isDeveloper: developer }, previewing: !!viewAs, caps, perms };
   }
@@ -282,7 +282,7 @@
     { id: 'ask', label: 'Ask Riley', group: 'My work', roles: ['everyone'] },
     { id: 'askhr', label: 'Ask HR', group: 'Management', roles: MGMT },
     { id: 'reports', label: 'Reports', group: 'Reports', roles: [...MGMT, 'accounting'] },
-    { id: 'feedback', label: 'Roadmap', group: 'Management', roles: ['admin', 'hr', 'leadership', 'manager'] },
+    { id: 'feedback', label: 'Roadmap', group: 'Everyone', roles: ['everyone'] },
     { id: 'offices', label: 'Offices', group: 'Settings', roles: ['admin', 'hr'] },
     { id: 'diredit', label: 'People editor', group: 'Management', roles: ['admin', 'hr'] },
     { id: 'organization', label: 'Organization', group: 'Settings', roles: ['admin'] },

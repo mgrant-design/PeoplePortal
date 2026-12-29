@@ -113,9 +113,41 @@ test('reghours: a supervisor cannot save regular hours', async () => {
   const r = await loadEndpoint('reghours', as(sam.workEmail)).call({ method: 'POST', body: { action: 'save', profile: { id: sam.workEmail } } });
   assert.equal(r.status, 403);
 });
-test('feedback: an employee cannot open the roadmap', async () => {
-  const r = await loadEndpoint('feedback', as(eli.workEmail)).call({ method: 'GET' });
-  assert.equal(r.status, 403);
+test('feedback: an employee opens the roadmap and submits a request', async () => {
+  assert.equal((await loadEndpoint('feedback', as(eli.workEmail)).call({ method: 'GET' })).status, 200);
+  const r = await loadEndpoint('feedback', as(eli.workEmail)).call({ method: 'POST', body: { action: 'submit', title: 'Bigger text', cat: 'Riley settings' } });
+  assert.equal(r.status, 200); assert.equal(r.body.item.cat, 'Riley settings'); assert.equal(r.body.item.byEmail, eli.workEmail);
+});
+const request = (by) => ({ id: 'fr-1', title: 'Old', desc: 'Old words', cat: 'Other', by: 'X', byEmail: by, status: 'Planned', eta: 'Q1', ballots: [{ e: 'z@puredental.com', v: 2 }], attachments: [{ fileId: 'f' }], createdAt: '2020-01-01T00:00:00Z' });
+const board = (who, doc, clashes = 0) => { let left = clashes; return loadEndpoint('feedback', { ...as(who.workEmail), cosmos: async (c) => {
+  if (c.verb === 'GET' && c.resId.endsWith('/feedback/docs/fr-1')) return { status: 200, body: { ...doc, _etag: 'v' + left } };
+  if (c.verb === 'POST' && c.resId.endsWith('/feedback')) return left-- > 0 ? { status: 412, body: {} } : { status: 200, body: c.body };
+} }); };
+const edit = { action: 'edit', id: 'fr-1', title: ' New ', desc: 'New words', cat: 'Onboarding' };
+test('feedback: anyone edits their own request at any age, and only the words and category change', async () => {
+  const r = await board(eli, request(eli.workEmail)).call({ method: 'POST', body: { ...edit, status: 'Complete', byEmail: 'x', eta: 'now' } });
+  assert.equal(r.status, 200);
+  const it = r.body.item;
+  assert.deepEqual([it.title, it.desc, it.cat, it.status, it.eta, it.byEmail, it.votes, it.attachments.length], ['New', 'New words', 'Onboarding', 'Planned', 'Q1', eli.workEmail, 2, 1]);
+  assert.ok(it.editedAt);
+  assert.equal((await board(eli, request(eli.workEmail)).call({ method: 'POST', body: { ...edit, title: ' ' } })).status, 400);
+  assert.equal((await board(eli, request(eli.workEmail)).call({ method: 'POST', body: { ...edit, cat: 'Other', catOther: 'Parking' } })).body.item.cat, 'Parking');
+});
+test('feedback: nobody edits another person\'s request, and voting, status and delete stay with admins', async () => {
+  for (const who of [eli, ada]) assert.equal((await board(who, request(mia.workEmail)).call({ method: 'POST', body: edit })).status, 403);
+  for (const action of ['vote', 'update', 'delete', 'addComment', 'reactComment', 'deleteComment']) assert.equal((await board(eli, request(eli.workEmail)).call({ method: 'POST', body: { action, id: 'fr-1', status: 'Complete' } })).status, 403, action);
+});
+test('feedback: a change made while someone else is saving is made again on the newer copy', async () => {
+  const ep = board(eli, request(eli.workEmail), 2);
+  assert.equal((await ep.call({ method: 'POST', body: edit })).status, 200);
+  const writes = ep.calls.filter(c => c.verb === 'POST' && c.resId.endsWith('/feedback'));
+  assert.deepEqual(writes.map(c => c.ifMatch), ['v2', 'v1', 'v0']);
+  assert.equal((await board(eli, request(eli.workEmail), 9).call({ method: 'POST', body: edit })).status, 409);
+});
+test('feedback: the page and the server list the same categories', () => {
+  const read = (...p) => require('fs').readFileSync(require('path').join(__dirname, '..', ...p), 'utf8');
+  const list = (src, name) => eval(new RegExp('const ' + name + ' = (\\[.*?\\]);').exec(src)[1]);
+  assert.deepEqual(list(read('feedback', 'index.js'), 'CATS'), list(read('..', 'feedback.jsx'), 'FB_CATS'));
 });
 test('applicants: a manager can list applicants', async () => {
   const r = await loadEndpoint('applicants', as(mia.workEmail)).call({ method: 'GET' });

@@ -119,7 +119,7 @@ function ChatIcon() {
 
 /* Admin-only view switcher — preview the portal at a different access level without
    logging out. Mirrors the login-screen dev picker; sets the same override the app
-   reads in <App>. Opened by long-pressing the user chip. */
+   reads in <App>. Opened by the View as button. */
 const VIEW_LEVELS = [
   ['', 'My access', 'Your real permissions (developers: every role at once)'],
   ['admin', 'Admin', 'Everything except pay'],
@@ -309,7 +309,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
     return () => window.removeEventListener('pd-open-todo', todo);
   }, [modulesAllReady]);
   // Only a real admin may preview other access levels (independent of any active preview,
-  // so you can always switch back). Long-press the user chip to open the switcher.
+  // so you can always switch back).
   const canSwitchView = !!(realAccess && realAccess.caps && realAccess.caps.manageUsers);
   const applyViewOverride = (val) => {
     setViewSwitchOpen(false);

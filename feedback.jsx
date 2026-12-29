@@ -1,5 +1,5 @@
 /* feedback.jsx — Feature requests + visual roadmap.
-   Everyone can submit & view; admin sets status / approves requests.
+   Everyone can view, submit, and edit their own; admins vote, comment, set status and delete.
    Persisted in Cosmos via /api/feedback (see data.jsx: fetchFeedback/feedbackAction). */
 
 const FB_STATUSES = ['Submitted', 'Under review', 'Planned', 'In progress', 'Complete', 'Declined'];
@@ -37,6 +37,28 @@ function VoteBox({ value, mine, up, down, onUp, onDown, readOnly }) {
   );
 }
 
+/* change the wording and category of a request already posted; only its author sees this */
+function EditRequest({ it, inp, onSave, onCancel }) {
+  const listed = FB_CATS.includes(it.cat);
+  const [d, setD] = useState({ title: it.title || '', desc: it.desc || '', cat: listed ? it.cat : 'Other', catOther: listed ? '' : it.cat || '' });
+  const [busy, setBusy] = useState(false);
+  const save = () => { if (!d.title.trim() || busy) return; setBusy(true); onSave(d).catch(() => setBusy(false)); };
+  return (
+    <div>
+      <input value={d.title} aria-label="Title" onChange={e => setD({ ...d, title: e.target.value })} style={{ ...inp, marginBottom: 10, fontWeight: 600 }} />
+      <textarea value={d.desc} aria-label="Description" rows={4} onChange={e => setD({ ...d, desc: e.target.value })} style={{ ...inp, resize: 'vertical', lineHeight: 1.5, marginBottom: 10 }} />
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <select value={d.cat} aria-label="Category" onChange={e => setD({ ...d, cat: e.target.value })} style={{ ...inp, width: 'auto', appearance: 'auto' }}>{FB_CATS.map(c => <option key={c}>{c}</option>)}</select>
+        {d.cat === 'Other' && <input value={d.catOther} onChange={e => setD({ ...d, catOther: e.target.value })} placeholder="Specify a category…" style={{ ...inp, width: 200 }} />}
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+          <button className="btn btn-quiet" onClick={onCancel}>Cancel</button>
+          <button className="btn btn-primary" disabled={!d.title.trim() || busy} onClick={save}><Icon name="check" /> {busy ? 'Saving…' : 'Save'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Feedback({ me, access, flash }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -62,6 +84,7 @@ function Feedback({ me, access, flash }) {
   const [replyTo, setReplyTo] = useState(null);
   const pressTimer = React.useRef(null);
   const [focusId, setFocusId] = useState(null);
+  const [editing, setEditing] = useState(null);   // the id of the request being edited
   const isAdmin = access.caps.manageUsers;
   const myEmail = (me.workEmail || me.email || '').toLowerCase();
 
@@ -246,6 +269,12 @@ function Feedback({ me, access, flash }) {
       })
       .catch(e => flash && flash('Couldn’t download (' + e.message + ')'));
   };
+  const isMine = (it) => !!myEmail && (it.byEmail || '').toLowerCase() === myEmail;
+  const saveEdit = (id, d) => window.feedbackAction({ action: 'edit', id, title: d.title.trim(), desc: d.desc.trim(), cat: d.cat, ...(d.cat === 'Other' && d.catOther.trim() ? { catOther: d.catOther.trim() } : {}) })
+    .then(({ item }) => { setItems(list => list.map(i => i.id === id ? { ...i, ...item } : i)); setEditing(null); })
+    .catch(e => { flash && flash('Couldn’t save the change (' + e.message + ')'); throw e; });
+  const editButton = (it) => isMine(it) && editing !== it.id && <button className="btn btn-quiet" style={{ fontSize: 12.5, flex: 'none' }} onClick={() => setEditing(it.id)}><Icon name="pen" style={{ width: 13, height: 13 }} /> Edit</button>;
+  const editedText = (it) => it.editedAt ? ' · edited ' + fmtWhen(it.editedAt) : '';
   const setStatus = (id, status) => {
     setItems(list => list.map(i => i.id === id ? { ...i, status } : i));
     window.feedbackAction({ action: 'update', id, status }).catch(e => { flash && flash('Couldn’t update status (' + e.message + ')'); load(); });
@@ -334,7 +363,7 @@ function Feedback({ me, access, flash }) {
           <p style={{ color: 'var(--ink-2)', fontSize: 14.5, marginTop: 6 }}>Suggest improvements and see what’s coming next.</p>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          {isAdmin && <button className="btn btn-primary" onClick={() => { setTab('Requests'); setAdding(a => !a); }}><Icon name="plus" /> New request</button>}
+          <button className="btn btn-primary" onClick={() => { setTab('Requests'); setAdding(a => !a); }}><Icon name="plus" /> New request</button>
         </div>
       </div>
 
@@ -344,7 +373,7 @@ function Feedback({ me, access, flash }) {
 
       {tab === 'Requests' && (
         <>
-          {isAdmin && adding && (
+          {adding && (
             <div className="card" style={{ padding: 'var(--pad)', marginBottom: 'var(--gap)', borderColor: 'var(--accent)' }}>
               <h3 style={{ fontSize: 15.5, marginBottom: 12 }}>Suggest an update</h3>
               <input value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} placeholder="Short title" style={{ ...inp, marginBottom: 10, fontWeight: 600 }} />
@@ -405,14 +434,17 @@ function Feedback({ me, access, flash }) {
               <div key={it.id} data-fb-id={it.id} className="card" style={{ padding: 'var(--pad)', display: 'flex', alignItems: 'flex-start', gap: 14, transition: 'box-shadow .25s, border-color .25s', ...(focusId === it.id ? { borderColor: 'var(--accent)', boxShadow: '0 0 0 3px var(--accent-soft)' } : null) }}>
                 <VoteBox value={it.votes || 0} mine={myVote[it.id] || 0} up={it.upCount || 0} down={it.downCount || 0} onUp={() => vote(it.id, 'up')} onDown={() => vote(it.id, 'down')} readOnly={!isAdmin} />
                 <div style={{ flex: 1, minWidth: 0 }}>
+                  {editing === it.id ? <EditRequest it={it} inp={inp} onSave={d => saveEdit(it.id, d)} onCancel={() => setEditing(null)} /> : <>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 600, fontSize: 15 }}>{it.title}</span>
                     <span className={`badge ${FB_TONE[it.status]}`}>{it.status}</span>
                     {it.eta && <span className="badge badge-prog"><Icon name="calendar" /> {it.eta}</span>}
+                    <span style={{ marginLeft: 'auto' }}>{editButton(it)}</span>
                   </div>
                   <p style={{ fontSize: 13.5, color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.45 }}>{it.desc}</p>
+                  </>}
                   {it.gif && it.gif.url && <img src={it.gif.url} alt={it.gif.title || 'gif'} style={{ maxWidth: 300, maxHeight: 220, borderRadius: 'var(--r-md)', display: 'block', marginTop: 8, border: '1px solid var(--line)' }} />}
-                  <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 6 }}>{it.cat} · suggested by {it.by}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 6 }}>{it.cat} · suggested by {it.by}{editedText(it)}</div>
                   <button onClick={() => toggleComments(it.id)} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, marginTop: 10, padding: '6px 10px', border: '1px solid', borderColor: openComments === it.id ? 'var(--accent)' : 'var(--line)', borderRadius: 'var(--r-md)', background: openComments === it.id ? 'var(--accent-soft)' : 'var(--surface)', color: openComments === it.id ? 'var(--accent-strong)' : 'var(--ink-2)', fontSize: 12.5, cursor: 'pointer' }}>
                     <Icon name="comment" style={{ width: 14, height: 14 }} />
                     {it.commentCount ? 'Comments' : 'Comment'}
@@ -495,13 +527,16 @@ function Feedback({ me, access, flash }) {
               <div key={it.id} data-fb-id={it.id} className="card" style={{ padding: 'var(--pad)', display: 'flex', alignItems: 'flex-start', gap: 14, transition: 'box-shadow .25s, border-color .25s', ...(focusId === it.id ? { borderColor: 'var(--accent)', boxShadow: '0 0 0 3px var(--accent-soft)' } : null) }}>
                 <Icon name={declined ? 'x' : 'check'} style={{ width: 18, height: 18, color: declined ? 'var(--ink-3)' : 'var(--ok)', flex: 'none', marginTop: 2 }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
+                  {editing === it.id ? <EditRequest it={it} inp={inp} onSave={d => saveEdit(it.id, d)} onCancel={() => setEditing(null)} /> : <>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 600, fontSize: 15 }}>{it.title}</span>
                     <span className={`badge ${declined ? 'badge-todo' : 'badge-ok'}`}>{declined ? 'Declined' : 'Shipped'}</span>
                   </div>
                   <p style={{ fontSize: 13.5, color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.45 }}>{it.desc}</p>
-                  <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 6 }}>{it.cat} · suggested by {it.by}{it.completedAt ? ' · ' + (declined ? 'declined ' : 'completed ') + new Date(it.completedAt).toLocaleDateString() : ''}</div>
+                  </>}
+                  <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 6 }}>{it.cat} · suggested by {it.by}{it.completedAt ? ' · ' + (declined ? 'declined ' : 'completed ') + new Date(it.completedAt).toLocaleDateString() : ''}{editedText(it)}</div>
                 </div>
+                {editButton(it)}
                 {isAdmin && <button className="btn btn-quiet" style={{ color: 'oklch(0.55 0.16 25)', fontSize: 12.5, flex: 'none' }} onClick={() => removeItem(it.id)}><Icon name="trash" style={{ width: 13, height: 13 }} /> Delete</button>}
               </div>
               );
@@ -531,6 +566,7 @@ function Feedback({ me, access, flash }) {
                         <p style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.4, minHeight: '2.8em', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{it.desc}</p>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 'auto', paddingTop: 10, flexWrap: 'wrap' }}>
                           <span className="badge badge-todo" style={{ fontSize: 10.5 }}>{it.cat}</span>
+                          {it.editedAt && <span style={{ fontSize: 10.5, color: 'var(--ink-3)' }}>Edited</span>}
                           {it.eta && <span className="badge badge-prog" style={{ fontSize: 10.5 }}><Icon name="calendar" /> {it.eta}</span>}
                           <span className="mono" style={{ fontSize: 10.5, color: 'var(--ink-3)', marginLeft: !isAdmin ? 'auto' : 0 }}>▲ {it.votes}</span>
                           {isAdmin && <button onClick={(e) => { e.stopPropagation(); removeItem(it.id); }} title="Delete" style={{ border: 'none', background: 'none', color: 'oklch(0.55 0.16 25)', cursor: 'pointer', padding: 0, marginLeft: 'auto' }}><Icon name="trash" style={{ width: 13, height: 13 }} /></button>}
