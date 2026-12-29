@@ -99,6 +99,15 @@ function publishSummary(notes) {
   const bad = notes.filter(n => !n.ok), good = notes.filter(n => n.ok);
   return { m: [...bad, ...good].map(n => n.m).join(' '), ok: !bad.length, ms: Math.min(20000, 3200 + 2500 * (notes.length - 1) + (bad.length ? 5000 : 0)) };
 }
+/* the roles picked in the Roles list that are on screen now: a role the chosen offices do not
+   have is set aside, not forgotten, and counts again when an office that has it is back */
+function rolesInUse(picked, onScreen) { return picked.filter(d => onScreen.includes(d)); }
+/* is a group folded? What was opened or folded by hand comes first, then the picked roles;
+   null means neither says, and the view's own default applies */
+function groupFolded(key, byHand, roles) {
+  if (key in byHand) return !!byHand[key];
+  return roles.length ? !roles.includes(key.split('|')[1]) : null;
+}
 /* ---- end of Builder logic ---- */
 
 function Scheduler({ me, access, onBack }) {
@@ -132,7 +141,8 @@ function Scheduler({ me, access, onBack }) {
   const [sortBy, setSortBy] = useState('hours');  // name | hours
   const [statusHi, setStatusHi] = useState(null); // empty | unpub | open
   const [focusEmp, setFocusEmp] = useState(null);
-  const [collapsed, setCollapsed] = useState({}); // 'office|dept' → true
+  const [collapsed, setCollapsed] = useState({}); // 'office|dept' → folded (true) or opened (false) by hand
+  const [pickedRoles, setPickedRoles] = useState([]); // roles picked in the Roles list; none = every role
   const [menu, setMenu] = useState(null);         // 'copy' | 'options' | null
   const [tplModal, setTplModal] = useState(null); // 'save' | 'load'
   const [regOpen, setRegOpen] = useState(false);  // regular-hours editor
@@ -661,9 +671,11 @@ function Scheduler({ me, access, onBack }) {
      anything out; it only folds the groups you are not working on, so the roster stays
      whole and the page stops being a mile long. */
   const groupKeys = useMemo(() => rows.filter(g => g.dept).map(g => g.office + '|' + g.dept), [rows]);
-  const collapseAll = () => setCollapsed(Object.fromEntries(groupKeys.map(k => [k, true])));
-  const expandAll = () => setCollapsed({});
-  const allClosed = groupKeys.length > 0 && groupKeys.every(k => collapsed[k]);
+  const rolesOn = rolesInUse(pickedRoles, groupKeys.map(k => k.split('|')[1]));
+  const folded = (k) => groupFolded(k, collapsed, rolesOn);
+  const collapseAll = () => { setPickedRoles([]); setCollapsed(Object.fromEntries(groupKeys.map(k => [k, true]))); };
+  const expandAll = () => { setPickedRoles([]); setCollapsed({}); };
+  const allClosed = groupKeys.length > 0 && groupKeys.every(folded);
   /* Roles, merged across offices: she builds "all the hygienists", and they sit in a
      separate group per office. This is the index into those — counts for the role as a
      whole, and one click to work it alone. */
@@ -678,16 +690,17 @@ function Scheduler({ me, access, onBack }) {
     });
     return Object.values(m).sort((a, b) => a.dept.localeCompare(b.dept));
   }, [rows, shifts]);
-  /* open this role's groups (at every office), fold everything else, and jump to it */
-  const soloRole = (d) => {
-    setCollapsed(Object.fromEntries(groupKeys.map(k => [k, k.split('|')[1] !== d])));
-    setTimeout(() => {
+  /* add or take away a role: the picked roles are open at every office, everything else is
+     folded, and the page jumps to the one just added. Taking the last one away shows them all. */
+  const toggleRole = (d) => {
+    const adding = !rolesOn.includes(d);
+    setPickedRoles(adding ? [...pickedRoles.filter(x => x !== d), d] : pickedRoles.filter(x => x !== d));
+    setCollapsed({});
+    if (adding) setTimeout(() => {
       const el = document.querySelector(`[data-grp-dept="${CSS.escape(d)}"]`);
       if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
     }, 0);
   };
-  const soloed = roleNav.length > 1 && groupKeys.some(k => collapsed[k]) && groupKeys.some(k => !collapsed[k])
-    ? (groupKeys.find(k => !collapsed[k]) || '|').split('|')[1] : null;
 
   /* ================= PHONE LAYOUT =================
      A separate render path, reached only when useSchedFit() says the week grid cannot fit. The desktop
@@ -773,7 +786,7 @@ function Scheduler({ me, access, onBack }) {
           <div className="schm-empty">No one on the roster for this selection.</div>
         ) : dayGroups.map(g => {
           const gk = g.office + '|' + g.dept;
-          const closed = !!collapsed[gk];
+          const closed = !!folded(gk);
           const hue = deptHue(g.dept || 'Unassigned');
           return (
             <div className="schm-group" key={gk || 'all'}>
@@ -936,16 +949,18 @@ function Scheduler({ me, access, onBack }) {
         {/* team sidebar (§3.2 — hours, search, sort; no cost per D2) */}
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           {/* Roles first: the week is built one role at a time, so this is the index into
-              the grid rather than a filter — clicking opens that role everywhere and folds
-              the rest. Sticky so it stays reachable while the grid scrolls past it. */}
+              the grid rather than a filter — the roles picked are open everywhere and the
+              rest are folded. Sticky so it stays reachable while the grid scrolls past it. */}
           {view !== 'person' && roleNav.length > 1 && (
             <div style={{ borderBottom: '1px solid var(--line)' }}>
-              <div style={{ padding: '9px 12px 6px', fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.06em', color: 'var(--ink-3)' }}>Roles</div>
+              <div style={{ padding: '9px 12px 6px', fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.06em', color: 'var(--ink-3)', display: 'flex', alignItems: 'center' }}>Roles
+                {rolesOn.length > 0 && <button onClick={expandAll} style={{ marginLeft: 'auto', border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontSize: 11.5, fontWeight: 700, color: 'var(--accent-strong)' }}>Show all</button>}
+              </div>
               {roleNav.map(r => {
-                const on = soloed === r.dept;
+                const on = rolesOn.includes(r.dept);
                 return (
-                  <button key={r.dept} onClick={() => on ? expandAll() : soloRole(r.dept)}
-                    title={on ? 'Show every role again' : `Work ${r.dept} on its own`}
+                  <button key={r.dept} aria-pressed={on} onClick={() => toggleRole(r.dept)}
+                    title={!on ? `Open ${r.dept}` : rolesOn.length > 1 ? `Fold ${r.dept}` : 'Show every role again'}
                     style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', border: 'none', cursor: 'pointer', padding: '7px 12px',
                       background: on ? 'var(--accent-soft)' : 'transparent', borderBottom: '1px solid var(--line-soft)' }}>
                     <span style={{ width: 8, height: 8, borderRadius: 2, flex: 'none', background: `oklch(0.65 0.13 ${deptHue(r.dept)})` }} />
@@ -1022,13 +1037,13 @@ function Scheduler({ me, access, onBack }) {
               )}
               {rows.map(group => {
                 const gk = group.office + '|' + group.dept;
-                let closed = !!collapsed[gk];
+                let closed = !!folded(gk);
                 if (area) {
                   const ids = new Set(group.people.map(p => p.id));
                   const nameOf = Object.fromEntries(group.people.map(p => [p.id, p.name]));
                   const hue = deptHue(group.dept);
                   const inGroup = viewShifts.filter(s => s.empId && ids.has(s.empId) && s._office === group.office);
-                  if (!(gk in collapsed) && inGroup.length === 0) closed = true;   // nothing scheduled: folded away until opened
+                  if (folded(gk) === null && inGroup.length === 0) closed = true;   // nothing scheduled: folded away until opened
                   return (
                   <React.Fragment key={gk}>
                     <div data-grp-dept={group.dept} onClick={() => setCollapsed(c => ({ ...c, [gk]: !closed }))} title={closed ? 'Expand' : 'Collapse'}

@@ -27,6 +27,7 @@ const HELP_GUIDES = [
           ['Week / 2 weeks / Month', 'How many days show. It opens on 2 weeks and remembers your choice on that computer. Text shrinks automatically as more days appear.'],
           ['Arrows and calendar', 'Move forward and back, or jump to a date.'],
           ['Office and role filters', 'Narrow the grid to one office or one role.'],
+          ['Roles list', 'Click one or more roles on the left to work on just those. The rest fold away until you click Show all.'],
           ['Search', 'Find a person by name.'],
           ['View', 'By area (the default) shows one block per department and office, with each shift tile carrying the person’s name. By department and By team member list the names down the left side instead.'],
           ['Sort', 'Sort the side list by hours worked to spot overtime.']]],

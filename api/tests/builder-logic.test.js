@@ -97,3 +97,20 @@ test('the Schedule tab marks a shift as waiting from the week itself and from th
   const src = fs.readFileSync(path.join(ROOT, 'scheduleread.jsx'), 'utf8');
   assert.match(src, /waitingShiftIds\('swapAccept', appr, \[\.\.\.shifts, \.\.\.allShifts\]\)/);
 });
+
+test('several picked roles are open at every office and the rest are folded', () => {
+  const { rolesInUse, groupFolded } = block('scheduler.jsx', '/* ---- Builder logic with no screen parts ---- */', '/* ---- end of Builder logic ---- */', ['rolesInUse', 'groupFolded']);
+  const roles = [...rolesInUse(['Hygienists', 'Front Desk'], ['Assistants', 'Front Desk', 'Hygienists'])];
+  assert.deepEqual(roles, ['Hygienists', 'Front Desk']);
+  assert.equal(groupFolded('Manorville|Hygienists', {}, roles), false);
+  assert.equal(groupFolded('Totowa|Front Desk', {}, roles), false);
+  assert.equal(groupFolded('Totowa|Assistants', {}, roles), true);
+  assert.equal(groupFolded('Totowa|Assistants', { 'Totowa|Assistants': false }, roles), false, 'a group opened by hand stays open');
+  assert.equal(groupFolded('Totowa|Hygienists', { 'Totowa|Hygienists': true }, roles), true, 'a group folded by hand stays folded');
+});
+test('a picked role the chosen offices do not have folds nothing, and no picks leaves the view\'s default', () => {
+  const { rolesInUse, groupFolded } = block('scheduler.jsx', '/* ---- Builder logic with no screen parts ---- */', '/* ---- end of Builder logic ---- */', ['rolesInUse', 'groupFolded']);
+  const roles = rolesInUse(['Orthodontists'], ['Front Desk']);
+  assert.equal(roles.length, 0);
+  assert.equal(groupFolded('Manorville|Front Desk', {}, roles), null);
+});
