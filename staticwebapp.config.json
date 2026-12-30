@@ -7,7 +7,8 @@
     ".js": "text/javascript",
     ".json": "application/json",
     ".woff2": "font/woff2",
-    ".mp4": "video/mp4"
+    ".mp4": "video/mp4",
+    ".pdf": "application/pdf"
   },
   "navigationFallback": {
     "rewrite": "/index.html",
@@ -25,6 +26,7 @@
     { "route": "/privacy", "rewrite": "/text-updates.html" },
     { "route": "/text-signup", "rewrite": "/text-signup.html" },
     { "route": "/interview-time", "rewrite": "/interview-time.html" },
+    { "route": "/start", "rewrite": "/start.html" },
     { "route": "/*.js", "headers": { "Cache-Control": "no-cache, must-revalidate" } },
     { "route": "/*.jsx", "headers": { "Cache-Control": "no-cache, must-revalidate" } },
     { "route": "/*.css", "headers": { "Cache-Control": "no-cache, must-revalidate" } },

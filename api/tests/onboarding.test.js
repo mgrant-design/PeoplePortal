@@ -48,7 +48,8 @@ test('the mock-up onboarding screens are gone', () => {
     'CredentialsStep', 'AccountsStep', 'AddHire', 'Automations', 'AutomationDetail', 'AgentConsole', 'CallTranscript', 'GoogleChatFeed',
     'ROLE_ONBOARDING', 'APP_CATALOG', 'PAPERWORK_DOCS', 'ROLE_ACCOUNT_RULES', 'ROLE_PROFILES', 'newHireProfile', 'loadAutomations', 'persistAutomations',
     'createHire', 'hireRecord', 'provisionApi', 'resumeParse', 'AGENT_CHANNELS'];
-  for (const f of screenFiles()) {
+  // start.js and start-words.js are the real new hire forms, and say New Hire Paperwork on the page
+  for (const f of screenFiles().filter(f => !/^start(-words)?\.js$/.test(f))) {
     const src = read(f);
     for (const name of gone) assert.doesNotMatch(src, new RegExp('\\b' + name + '\\b'), `${f} still names ${name}`);
   }

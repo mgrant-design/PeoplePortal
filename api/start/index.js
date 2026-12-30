@@ -1,0 +1,177 @@
+/* api/start/index.js — the new hire forms (start.html). No sign-in: the hire holds the long random
+   token in the link mailed to them when they signed their offer.
+
+   GET  ?t=<token>               → { c, v, day }   what the page needs, their answers so far, their first day
+   GET  ?t=<token>&file=forms    → their signed forms as a PDF, with only the end of their Social Security number
+   GET  ?t=<token>&file=handbook | privacy → the full policy
+   POST { t, action, … }         → { v, c }
+     agree  { lang }             'I Agree' on the first page
+     lang   { lang }             the language they read the page in
+     answer { id, values, skip } one page of answers. skip saves what is there and moves on
+     photo  { data, name }       the photo of their CPR card, or '' to remove it
+     sign   { sign }             { t: their name } or { d: the drawn line, b: its box }: signs every form that is ready
+     unsign                      takes the signature off
+
+   The answers are kept in private storage (_shared/startdata.js), never in the browser. */
+
+const { cosmosConfigured, cosmos, listAll, collPath, strip } = require('../_shared/cosmos');
+const ob = require('../_shared/onboarding');
+const data = require('../_shared/startdata');
+const rules = require('../_shared/start-rules');
+const outbound = require('../_shared/outbound');
+const welcome = require('../_shared/welcome');
+const { broadcast } = require('../_shared/push');
+const { logAudit } = require('../_shared/audit');
+const { siteOrigin } = require('../_shared/texts');
+
+const GONE = 'This link is no longer open. Please reply to the email it came in.';
+const PHOTO_MAX = 6 * 1024 * 1024, TEXT_MAX = 120;
+class Refused extends Error { constructor(status, message) { super(message); this.status = status; } }
+const text = (x) => String(x == null ? '' : x).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, TEXT_MAX);
+
+/* a typed name, or a line drawn with only plain drawing commands */
+function cleanSign(s) {
+  if (s && typeof s.t === 'string' && text(s.t)) return { t: text(s.t) };
+  if (s && typeof s.d === 'string' && s.d.length < 60000 && /^M[-MLQ0-9., ]+$/.test(s.d) && Array.isArray(s.b) && s.b.length === 4 && s.b.every(n => Number.isFinite(n) && Math.abs(n) < 5000) && s.b[2] > 0 && s.b[3] > 0) return { d: s.d, b: s.b };
+  throw new Refused(400, 'The signature couldn’t be read. Please sign again.');
+}
+
+/* their answers go onto their staff record, so nothing is typed twice */
+async function toRecord(context, run, v, id) {
+  const fields = id === 'right'
+    ? { middle: v.middle || '', birthdate: v.dob, mobile: v.cell, personalEmail: v.mail, address: [v.street + (v.apt ? ', Apt ' + v.apt : ''), v.city, v.state + ' ' + v.zip].join(', ') }
+    : { emergencyName: v.ename, emergencyRelation: v.rel, emergencyPhone: v.ephone };
+  try {
+    const coll = collPath('roster');
+    for (let i = 0; i < 3; i++) {
+      const now = (await listAll(coll)).find(e => e.id === run.empId);
+      if (!now) throw new Error('no staff record ' + run.empId);
+      const r = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: { ...strip(now), ...fields }, partitionKey: {}, upsert: true, ifMatch: now._etag });
+      if (r.status === 200 || r.status === 201) { broadcast(context, 'roster-changed', { id: run.empId, action: 'update' }); return; }
+      if (r.status !== 412) throw new Error('staff record not saved: ' + r.status);
+    }
+  } catch (e) { context.log.error('new hire answers not copied to the staff record', e); }
+}
+
+const signedPath = (run, at) => `${run.id}/signed-${at}.pdf`;
+
+module.exports = async function (context, req) {
+  const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
+  const answer = (status, body) => { context.res = { status, headers, body: JSON.stringify(body) }; };
+  const file = (f, name) => { context.res = { status: 200, isRaw: true, headers: { ...headers, 'Content-Type': f.type || 'application/pdf', 'Content-Disposition': `inline; filename="${name}"` }, body: f.data }; };
+  if (req.method === 'OPTIONS') return answer(204, {});
+  if (!cosmosConfigured()) return answer(500, { error: 'Missing Cosmos config' });
+  let input = (req.method === 'GET' ? req.query : req.body) || {};
+  if (typeof input === 'string') { try { input = JSON.parse(input); } catch (e) { input = {}; } }
+  try {
+    const token = String(input.t || '');
+    let run = /^[a-f0-9]{40,}$/.test(token) ? (await ob.listRuns()).find(r => data.holds(r, token)) : null;
+    if (!run || !data.open(run)) return answer(404, { error: GONE });
+    const all = await data.load(run), c = all.c, first = data.startingAnswers(run, all.applicant, all.employee);
+    const page = (v) => ({
+      c: { first: c.first, clinical: c.clinical, frontdesk: c.frontdesk, nj: c.nj, company: c.company, pay: c.pay, payday: c.payday, policies: c.policies },
+      v: data.shown(v), emailed: !!((run.forms || {}).emailedAt),
+      day: { start: run.start, arrival: run.arrival || '', manager: run.manager || '', managerTitle: run.managerTitle || '', address: c.office.address || '', city: c.office.city || '', state: c.office.state || '', zip: c.office.zip || '', phone: c.office.phone || '', parking: c.office.parking || '' },
+    });
+
+    if (req.method === 'GET') {
+      if (input.file === 'handbook' || input.file === 'privacy') {
+        const at = ((all.support.newHireForms || {})[input.file] || {}).path, f = at && await data.readFile(at);
+        return f ? file(f, input.file === 'handbook' ? 'Handbook.pdf' : 'Patient Privacy Policy.pdf') : answer(404, { error: 'That file isn’t available.' });
+      }
+      const { v } = await data.readAnswers(run);
+      if (input.file === 'forms') {
+        if (!v || !Object.keys(v.signed || {}).length) return answer(404, { error: 'The forms aren’t signed yet.' });
+        return file({ data: await data.build({ v, c, start: run.start, check: v.check }, { hideSsn: true }) }, 'New Hire Forms.pdf');
+      }
+      return answer(200, page(v || first));
+    }
+
+    const now = Date.now(), lang = rules.LANGS.includes(input.lang) ? input.lang : '';
+    let changed = '';
+    const next = await data.changeAnswers(run, first, async (was) => {
+      let v = { ...was, ok: { ...was.ok }, skip: { ...was.skip }, signed: { ...was.signed } };
+      const unsign = (id) => { for (const f of rules.TOUCH[id] || []) delete v.signed[f]; if (!Object.keys(v.signed).length) delete v.sign; };
+      /* a page that has everything it needs is answered; one that lost an answer is not */
+      const settle = (id) => {
+        const q = rules.questions(v, c).find(x => x.id === id);
+        if (!q) return;
+        if (rules.lacks({ ...v, cp: v.cpr ? 'Saved' : '' }, q).length) { delete v.ok[id]; v.skip[id] = 1; } else { v.ok[id] = 1; delete v.skip[id]; }
+      };
+      if (lang) v.lang = lang;
+      if (input.action === 'lang') return v;
+      if (input.action === 'agree') return { ...v, agreedAt: v.agreedAt || now };
+      if (!v.agreedAt) throw new Refused(409, 'Please open the first page and press I Agree.');
+      if (input.action === 'answer') {
+        const id = String(input.id || ''), q = rules.questions(v, c).find(x => x.id === id), given = input.values || {};
+        if (!q || !q.part || id === 'sign') throw new Refused(400, 'That page isn’t part of these forms.');
+        const before = JSON.stringify((rules.FIELDS[id] || []).map(k => v[k] || '').concat(id === 'right' ? v.ssn || '' : ''));
+        for (const k of rules.FIELDS[id] || []) {
+          if (!(k in given) || (k === 'size' && !c.frontdesk)) continue;
+          if (k === 'ssn') { const n = rules.digits(given.ssn); if (n.length === 9) v.ssn = `${n.slice(0, 3)}-${n.slice(3, 5)}-${n.slice(5)}`; continue; }
+          v[k] = text(given[k]); if (!v[k]) delete v[k];
+        }
+        if (id === 'pol' || id === 'njn') v.ok[id] = 1; else settle(id);
+        if (!v.ok[id] && !input.skip) throw new Refused(400, 'An answer on this page is missing.');
+        const after = JSON.stringify((rules.FIELDS[id] || []).map(k => v[k] || '').concat(id === 'right' ? v.ssn || '' : ''));
+        if (before !== after) { unsign(id); if (id === 'bg') v.bgAt = now; }
+        /* a different status can need a card, or no longer need one */
+        if (id === 'us' && before !== after) { delete v.wu; delete v.cn; delete v.ok.num; delete v.skip.num; }
+        changed = v.ok[id] ? id : '';
+        return v;
+      }
+      if (input.action === 'photo') {
+        if (!c.clinical) throw new Refused(400, 'That page isn’t part of these forms.');
+        const m = /^data:(image\/(?:jpeg|png|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/.exec(String(input.data || ''));
+        if (!input.data) { delete v.cpr; delete v.cprName; }
+        else {
+          const bytes = m && Buffer.from(m[2], 'base64');
+          if (!bytes || !bytes.length || bytes.length > PHOTO_MAX) throw new Refused(400, 'The photo couldn’t be saved. Please try another one.');
+          const at = `${run.id}/cpr-${now}.${{ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[m[1]] || 'pdf'}`;
+          await data.writeFile(at, bytes, m[1]);
+          v.cpr = at; v.cprName = text(input.name) || 'CPR Card';
+        }
+        if (v.ok.cpr || v.skip.cpr) settle('cpr');
+        return v;
+      }
+      if (input.action === 'unsign') { v.signed = {}; delete v.sign; return v; }
+      if (input.action === 'sign') {
+        const ready = rules.unsigned(v, c);
+        if (!ready.length) throw new Refused(409, 'There is nothing to sign yet.');
+        v.sign = cleanSign(input.sign);
+        for (const f of rules.forms(v, c)) if (f[2]) v.signed[f[0]] = now;   // one signature, so every form carries the same one
+        /* the signed copy is stored before the signature counts */
+        const pdf = await data.build({ v, c, start: run.start, check: v.check });
+        await data.writeFile(signedPath(run, now), pdf, 'application/pdf');
+        v.files = [...(v.files || []), signedPath(run, now)];
+        changed = 'sign';
+        return v;
+      }
+      throw new Refused(400, 'Unknown action');
+    });
+
+    if (changed === 'right' || changed === 'emer') await toRecord(context, run, next, changed);
+    const done = data.progress(next, c, run.forms), finished = !!done.signedAt && !(run.forms || {}).signedAt;
+    if (input.action !== 'lang' || !run.forms) {
+      try {
+        const saved = await ob.update(run.id, (r) => ({ ...r, forms: { ...data.progress(next, c, r.forms), ...((r.forms || {}).emailedAt ? { emailedAt: r.forms.emailedAt } : {}) } }));
+        run = saved || run;
+        if (changed === 'sign' && finished) {
+          if (!run.forms.emailedAt) {
+            const mail = welcome.signedForms({ first: run.first, link: data.linkOf(run, siteOrigin(req)), nj: c.nj, policies: rules.receipts(c), base: siteOrigin(req) }, { base: siteOrigin(req) });
+            const sent = await outbound.sendEmail({ to: next.mail || run.personalEmail, toName: run.name, subject: mail.subject, html: mail.html, fromName: 'Pure Dental', replyTo: [run.managerEmail, ob.HR_MAILBOX].filter(Boolean), why: 'Signed new hire forms for ' + run.name });
+            if (sent.sent) run = await ob.update(run.id, (r) => ({ ...r, forms: { ...r.forms, emailedAt: Date.now() } })) || run;
+          }
+          await ob.refreshCard(context, run.id);
+        }
+        broadcast(context, 'onboarding-changed', { id: run.id });
+      } catch (e) { context.log.error('the onboarding run was not updated from the new hire forms', e); }
+    }
+    if (changed === 'sign') await logAudit({ subjectType: 'employee', subjectId: run.empId, action: 'newHireFormsSigned', actorEmail: 'new-hire-link', detail: Object.keys(next.signed).join(', ') });
+    return answer(200, page(next));
+  } catch (e) {
+    if (e instanceof Refused) return answer(e.status, { error: e.message });
+    context.log.error('new hire forms failed', e);
+    return answer(500, { error: 'That didn’t save. Please try again.' });
+  }
+};

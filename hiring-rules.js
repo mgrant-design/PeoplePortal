@@ -102,7 +102,7 @@
     };
   }
 
-  const api = { ATS_KINDS: KINDS, ATS_ROUND_KEYS: ROUND_KEYS, atsKind, atsSecond, atsRounds, atsSeq, atsAt, atsReached, offerLetterText, letterWords, letterFollow, letterSaysPay, withoutAmounts };
+  const api = { EMPLOYER: CO, letterFacts, ATS_KINDS: KINDS, ATS_ROUND_KEYS: ROUND_KEYS, atsKind, atsSecond, atsRounds, atsSeq, atsAt, atsReached, offerLetterText, letterWords, letterFollow, letterSaysPay, withoutAmounts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_HIRING_RULES = api;
 })();

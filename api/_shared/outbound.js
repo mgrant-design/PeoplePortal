@@ -146,8 +146,8 @@ async function saveTestTargets({ emails, phones, callPhones, chatSpace }, by) {
   saved = { at: Date.now(), doc: next };
 }
 
-/* a new hire's starting password is never kept or shown: only they get it */
-const withoutPassword = (body) => String(body || '').replace(/(Temporary Password<\/td>\s*<td[^>]*>)[^<]*/gi, '$1Hidden');
+/* a new hire's starting password, and the link to their forms, are never kept or shown: only they get them */
+const withoutPassword = (body) => String(body || '').replace(/(Temporary Password<\/td>\s*<td[^>]*>)[^<]*/gi, '$1Hidden').replace(/(\/start\?t=)[a-f0-9]+/gi, '$1hidden');
 /* Save one message for the Messages page. `live` says which way its channel's switch
    pointed. `id` is given for a call, so its transcript can be added to the same entry.
    Never throws: a message is never lost or sent wrong because it could not be saved. */

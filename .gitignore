@@ -10,3 +10,4 @@ api/_shared/onboarding-rules.js
 api/_shared/hiring-rules.js
 *.md
 docs/
+api/_shared/start-rules.js

@@ -23,6 +23,7 @@ const workspace = require('./workspace');
 const rules = require('./onboarding-rules');
 const { normLoc } = require('./access-rules');
 const retell = require('./retell');
+const startdata = require('./startdata');
 
 const APP = db.collPath('appState');
 const TYPE = 'onboarding-run';
@@ -63,13 +64,13 @@ async function update(id, fn) {
 async function sendWelcomeEmail(run, office) {
   const at = new Date().toISOString();
   if (!run.personalEmail) return { outcome: 'failed', reason: 'no personal email', at };
-  const msg = welcome.build({ first: run.first, role: run.role, office, officeName: run.office, start: run.start, arrival: run.arrival || '', manager: run.manager, managerTitle: run.managerTitle }, { base: BASE });
+  const msg = welcome.build({ first: run.first, role: run.role, office, officeName: run.office, start: run.start, arrival: run.arrival || '', manager: run.manager, managerTitle: run.managerTitle, formsLink: startdata.linkOf(run, BASE) }, { base: BASE });
   const r = await outbound.sendEmail({
     to: run.personalEmail, toName: run.name, subject: msg.subject, html: msg.html, fromName: run.manager || 'Pure Dental',
     replyTo: [run.managerEmail, HR_MAILBOX].filter(Boolean), why: 'Welcome email for ' + run.name,
   });
   // the email as sent, so the Onboarding page can show it (View)
-  const view = { subject: msg.subject, html: msg.html };
+  const view = { subject: msg.subject, html: outbound.withoutPassword(msg.html) };
   if (r.sent && r.redirected) return { outcome: 'test', to: run.personalEmail, at, view };
   if (r.sent) return { outcome: 'sent', to: run.personalEmail, at, view };
   return { outcome: 'failed', reason: r.reason || 'not sent', at };
@@ -77,10 +78,11 @@ async function sendWelcomeEmail(run, office) {
 
 async function sendWelcomeText(run) {
   const at = new Date().toISOString();
-  const { text } = welcome.build({ first: run.first, officeName: run.office, office: { name: run.office }, start: run.start });
+  const { text } = welcome.build({ first: run.first, officeName: run.office, office: { name: run.office }, start: run.start, formsLink: startdata.linkOf(run, BASE) });
+  const kept = outbound.withoutPassword(text);   // the link is only for them
   const r = await outbound.sendText({ to: run.mobile, name: run.name, body: text, why: 'Welcome text for ' + run.name });
-  if (r.sent && r.redirected) return { outcome: 'test', to: run.mobile, phones: (r.sentTo || []).length, at, body: text };
-  if (r.sent) return { outcome: 'sent', to: run.mobile, at, body: text };
+  if (r.sent && r.redirected) return { outcome: 'test', to: run.mobile, phones: (r.sentTo || []).length, at, body: kept };
+  if (r.sent) return { outcome: 'sent', to: run.mobile, at, body: kept };
   if (/not signed up/.test(r.reason || '')) return { outcome: 'skipped', at };
   return { outcome: 'failed', reason: r.reason || 'not sent', at };
 }
@@ -225,6 +227,9 @@ async function startRun(context, { applicant, employee, how, employees, support 
     record: { how: how || 'created', at: employee.createdAt || employee.rehiredAt || new Date().toISOString() },
     accounts: rules.accountsFor(kind), createdAt: new Date().toISOString(),
   };
+  /* the link to their new hire forms. The forms are for people working at an office in the
+     United States, so someone hired as Remote gets none */
+  if (!startdata.remote(run)) run.formsLink = { token: startdata.newToken() };
   const c = await db.cosmos({ verb: 'POST', resId: APP, path: `/${APP}/docs`, body: run, partitionKey: TYPE, upsert: false });
   if (c.status === 409) { const won = await getRun(id); if (won) return won.run; }
   if (c.status !== 200 && c.status !== 201) throw new Error('onboarding run create failed: ' + c.status);
@@ -271,4 +276,7 @@ async function sendTest(channel, employee, { employees, support }) {
   throw new Error('unknown channel ' + channel);
 }
 
-module.exports = { HR_MAILBOX, TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, cardFor, setupAuto, callDetails, callResult, sendTest };
+/* a run as the portal's pages get it: the link opens the hire's own forms, so it stays here */
+const forPage = (run) => { if (!run) return run; const { formsLink, ...rest } = run; return { ...rest, ...(formsLink ? { hasForms: true } : {}) }; };
+
+module.exports = { forPage, HR_MAILBOX, TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, cardFor, setupAuto, callDetails, callResult, sendTest };

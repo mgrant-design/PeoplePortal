@@ -23,14 +23,14 @@ jobs:
           submodules: true
           lfs: false
       - name: Share the rule files with the API
-        run: cp access-rules.js approvals-text.js weekmerge.js uniform-rules.js onboarding-rules.js hiring-rules.js api/_shared/
+        run: cp access-rules.js approvals-text.js weekmerge.js uniform-rules.js onboarding-rules.js hiring-rules.js start-rules.js api/_shared/
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Install API dependencies
         run: cd api && npm ci
       - name: Check the API libraries load
-        run: cd api && node -e "require('@azure/storage-blob'); require('google-auth-library'); require('googleapis')"
+        run: cd api && node -e "require('@azure/storage-blob'); require('google-auth-library'); require('googleapis'); require('pdf-lib'); require('@pdf-lib/fontkit')"
       # Stamps the commit being deployed into version.json, read by the login screen and
       # /api/version. Derived from the commit itself, so it can never drift or be forgotten.
       - name: Run the tests

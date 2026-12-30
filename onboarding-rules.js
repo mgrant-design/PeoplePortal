@@ -110,6 +110,19 @@
     return { key: 'npi', label: name, state: 'waiting', chip: 'No NPI', text: 'Waiting on HR', card: 'No NPI given' };
   }
 
+  /* the new hire forms, from run.forms: { agreedAt, parts: [{ key, left, begun }], signedAt, bg, cpr }.
+     Each part is done once every question in it is answered; Read and Sign once every form is signed */
+  const FORM_PARTS = ['Personal Information', 'Work Eligibility', 'Read and Sign'];
+  function formSteps(f) {
+    const parts = f && f.agreedAt ? f.parts || [] : FORM_PARTS.map(key => ({ key, left: 1 }));
+    return parts.map(p => {
+      const sign = p.key === 'Read and Sign', done = sign ? !!f && !!f.signedAt : !p.left;
+      return { key: 'form-' + p.key.toLowerCase().replace(/[^a-z]+/g, '-'), label: p.key, state: done ? 'done' : 'pending', chip: done ? (sign ? 'Signed' : 'Done') : p.begun ? 'Started' : 'Not Yet',
+        text: sign && done ? when(f.signedAt) : '', card: done ? (sign ? 'Signed ' + when(f.signedAt) : 'Done') : p.begun ? 'Started' : 'Not yet',
+        ...(sign && done ? { file: 'forms' } : p.key.startsWith('CPR') && f && f.cpr ? { file: 'cpr' } : {}) };
+    });
+  }
+
   function stepsFor(run) {
     const r = run || {};
     const steps = [];
@@ -128,6 +141,7 @@
     else if (t.outcome === 'skipped') steps.push({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Skipped', text: 'Didn’t sign up for texts', card: 'Skipped: didn’t sign up for texts' });
     else steps.push(err('text', 'Welcome Text', label('text', t.reason)));
 
+    if (r.hasForms || r.formsLink) steps.push(...formSteps(r.forms));
     if (r.provider) {
       steps.push(npiStep(r.npi));
       steps.push({ key: 'license', label: 'State License Check', state: 'pending', chip: 'Not Checked', text: '', card: 'Not checked' });

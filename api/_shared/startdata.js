@@ -1,0 +1,130 @@
+/* api/_shared/startdata.js — the new hire forms a hire fills out from the link in their welcome
+   email (start.html, api/start). The questions are in start-rules.js.
+
+   What they answer, with their Social Security number, is kept only in a private storage
+   container (FILES), one folder per onboarding run:
+     <run id>/answers.json   the answers and the signature
+     <run id>/signed-….pdf   the forms as signed
+     <run id>/cpr-….jpg      the photo of a CPR card
+   The run itself carries only where they stand (run.forms), so nothing else in the portal
+   ever reads the answers by accident. */
+
+const crypto = require('crypto');
+const db = require('./cosmos');
+const blobs = require('./blobs');
+const rules = require('./start-rules');
+const forms = require('./startforms');
+const { letterFacts, EMPLOYER } = require('./hiring-rules');
+const { uniformRole } = require('./uniform-rules');
+const { normLoc } = require('./access-rules');
+
+const FILES = 'onboardingfiles';
+const DAY = 864e5, OPEN_DAYS = 30, NO_DATE_DAYS = 90;
+const remote = (run) => /remote/i.test(run.office || '');
+
+/* ---- the link ---- */
+const newToken = () => crypto.randomBytes(24).toString('hex');
+const linkOf = (run, base) => (run.formsLink ? `${String(base).replace(/\/+$/, '')}/start?t=${run.formsLink.token}` : '');
+/* the link works until 30 days after the first day */
+function open(run, now = Date.now()) {
+  if (!run.formsLink) return false;
+  const start = Date.parse((run.start || '') + 'T12:00:00Z');
+  return now < (isNaN(start) ? Date.parse(run.createdAt) + NO_DATE_DAYS * DAY : start + OPEN_DAYS * DAY);
+}
+function holds(run, token) {
+  const a = Buffer.from(String((run.formsLink || {}).token || '')), b = Buffer.from(String(token || ''));
+  return a.length > 20 && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/* ---- storage ---- */
+async function container() {
+  const c = blobs.containerClient(FILES);
+  await c.createIfNotExists();   // private: opened only through the portal
+  return c;
+}
+async function readFile(path) {
+  try { const b = (await container()).getBlockBlobClient(path); const r = await b.download(); const parts = []; for await (const x of r.readableStreamBody) parts.push(x); return { data: Buffer.concat(parts), etag: r.etag, type: r.contentType }; }
+  catch (e) { if (e && e.statusCode === 404) return null; throw e; }
+}
+async function writeFile(path, data, type, conditions) {
+  await (await container()).getBlockBlobClient(path).uploadData(data, { blobHTTPHeaders: { blobContentType: type }, ...(conditions ? { conditions } : {}) });
+}
+const answersAt = (run) => run.id + '/answers.json';
+async function readAnswers(run) {
+  const f = await readFile(answersAt(run));
+  return f ? { v: JSON.parse(f.data.toString('utf8')), etag: f.etag } : { v: null, etag: null };
+}
+/* change the answers: fn(answers) → the next ones. Two saves at once both land. */
+async function changeAnswers(run, first, fn) {
+  for (let i = 0; i < 4; i++) {
+    const { v, etag } = await readAnswers(run);
+    const next = await fn(v || first);
+    try { await writeFile(answersAt(run), Buffer.from(JSON.stringify(next)), 'application/json', etag ? { ifMatch: etag } : { ifNoneMatch: '*' }); return next; }
+    catch (e) { if (!e || (e.statusCode !== 412 && e.statusCode !== 409)) throw e; }
+  }
+  throw new Error('the answers were not saved: too many changes at once');
+}
+
+/* ---- what the portal already knows ---- */
+
+/* "12 Birch Lane, Apt 2, Medford, NY 11763" → { street, apt, city, state, zip }. Only an address
+   that reads this way fills the boxes; any other one is left for them to type. */
+function splitAddress(t) {
+  const m = /^(.+?),\s*(?:(?:apt\.?|apartment|unit|suite|#)\s*([\w-]+),\s*)?([^,]+),\s*([A-Za-z]{2})\.?,?\s+(\d{5}(?:-\d{4})?)(?:,?\s*(?:USA|United States))?$/i.exec(String(t || '').trim());
+  if (!m || !rules.STATES.includes(m[4].toUpperCase())) return {};
+  const s = /^(.*?)[,\s]+(?:apt\.?|apartment|unit|suite|#)\s*([\w-]+)$/i.exec(m[1]);
+  return { street: s ? s[1] : m[1], apt: m[2] || (s ? s[2] : ''), city: m[3].trim(), state: m[4].toUpperCase(), zip: m[5] };
+}
+function startingAnswers(run, applicant, employee) {
+  const e = employee || {}, a = applicant || {}, v = { ok: {}, skip: {}, signed: {} };
+  const had = { first: run.first, middle: e.middle || a.middle, last: run.last, cell: run.mobile, mail: run.personalEmail, ...splitAddress(a.address || e.address),
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(e.birthdate || '') ? { dob: e.birthdate } : {}) };
+  for (const [k, x] of Object.entries(had)) if (x) v[k] = String(x);
+  return v;
+}
+
+/* the pay on their signed offer, as the pay notice needs it; null when it is not a plain amount */
+function payOf(applicant) {
+  const o = (applicant && applicant.offer) || {}, m = /^\$([\d,]+(?:\.\d+)?)/.exec(letterFacts(applicant || {}, o).pay || '');
+  if (!m) return null;
+  if (o.payType === 'Salary') return { hour: false, line: '$' + m[1] + ' a Year' };
+  if (o.payType && o.payType !== 'Hourly') return null;
+  const n = Number(m[1].replace(/,/g, '')), money = (x) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return { hour: true, rate: money(n), over: money(Math.ceil(n * 150) / 100), line: `$${money(n)} an Hour` };
+}
+
+/* what the questions and the forms need to know about the hire (start-rules.js, startforms.js) */
+function context(run, applicant, employee, support) {
+  const s = support || {}, office = (s.offices || []).find(o => normLoc(o.name) === normLoc(run.office)) || { name: run.office };
+  const files = s.newHireForms || {};
+  return {
+    first: run.first, clinical: ['dentist', 'hygienist', 'assistant'].includes(run.kind),
+    frontdesk: uniformRole({ jobTitle: run.role, department: (employee && employee.department) || (applicant && applicant.dept) || '' }, s.uniforms) === 'frontdesk',
+    nj: /^(nj|new jersey)$/i.test(String(office.state || '').trim()), company: EMPLOYER, office,
+    pay: payOf(applicant), payday: files.payday || '', policies: { handbook: !!files.handbook, privacy: !!files.privacy },
+    preparer: run.manager || '', preparerTitle: run.managerTitle || '',
+  };
+}
+
+async function load(run) {
+  const { employees, support } = await db.loadRosterAndSupport();
+  const applicant = (await db.listAll(db.collPath('applicants'))).map(db.strip).find(a => a.id === run.applicantId) || null;
+  const employee = employees.find(e => e.id === run.empId) || null;
+  return { employees, support: support || {}, applicant, employee, c: context(run, applicant, employee, support) };
+}
+
+/* where they stand, kept on the run */
+function progress(v, c, had) {
+  const left = rules.missing(v, c).length, signed = Object.values(v.signed || {});
+  const all = !left && signed.length > 0 && !rules.unsigned(v, c).length;
+  return { ...(had || {}), agreedAt: v.agreedAt || '', lang: v.lang || 'en', bg: v.bg || '', parts: rules.parts(v, c), left, signedAt: all ? Math.max(...signed) : 0,
+    ...(v.cpr ? { cpr: true } : {}), ...(v.size ? { size: v.size } : {}), at: Date.now() };
+}
+
+/* what the page gets back: everything they typed, except the number itself */
+function shown(v) {
+  const { ssn, cpr, cprName, files, check, ...rest } = v;
+  return { ...rest, ssnEnd: rules.digits(ssn).slice(-4), cp: cpr ? cprName : '' };
+}
+
+module.exports = { FILES, newToken, linkOf, open, holds, remote, readFile, writeFile, readAnswers, changeAnswers, splitAddress, startingAnswers, payOf, context, load, progress, shown, build: forms.build };

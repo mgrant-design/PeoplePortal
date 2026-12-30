@@ -45,7 +45,7 @@ function obDay(iso) {
 
 /* ---------- the onboarding run: a hire's steps, from api/onboarding ---------- */
 const OB = () => window.PD_ONBOARDING;
-const OB_STEP_ICON = { offer: 'pen', record: 'users', email: 'mail', text: 'chat', npi: 'shield', license: 'shield', dea: 'shield', accounts: 'list', call: 'phone', chat: 'comment', trainings: 'book' };
+const OB_STEP_ICON = { offer: 'pen', record: 'users', email: 'mail', text: 'chat', npi: 'shield', license: 'shield', dea: 'shield', accounts: 'list', call: 'phone', chat: 'comment', trainings: 'book', 'form-personal-information': 'users', 'form-work-eligibility': 'shield', 'form-cpr-and-hepatitis-b': 'shield', 'form-read-and-sign': 'pen' };
 const obTone = (s) => (s.state === 'error' ? 'error' : s.state === 'done' ? 'ok' : 'neutral');
 const OB_CHIP = {
   ok: { background: 'var(--ok-soft)', color: 'var(--ok)' },
@@ -290,7 +290,15 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
   const sub = [run.role, run.office, run.start && 'Starts ' + obDay(run.start), run.manager && 'Manager: ' + run.manager].filter(Boolean).join(' · ');
   const [viewing, setViewing] = useState('');
   const canView = (k) => (k === 'email' && run.email && run.email.view) || (k === 'text' && run.text && run.text.body) || (k === 'chat' && run.chat && (run.chat.outcome === 'posted' || run.chat.outcome === 'test'));
+  /* the signed forms, or the photo of the CPR card, in a new tab */
+  const openFile = (file) => {
+    const w = window.open('', '_blank');
+    pdApi('/api/onboarding?id=' + encodeURIComponent(run.id) + '&file=' + file)
+      .then(f => { const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(f.data), c => c.charCodeAt(0))], { type: f.type })); if (w) w.location = url; else window.location = url; })
+      .catch(e => { if (w) w.close(); flash && flash('Couldn’t open it (' + ((e && e.message) || 'error') + ')'); });
+  };
   const action = (s) => {
+    if (s.file && canCheck) return <>{s.text && ' · '}<a href="#" onClick={e => { e.preventDefault(); openFile(s.file); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>View</a></>;
     if (canView(s.key)) return <> · <a href="#" onClick={e => { e.preventDefault(); setViewing(s.key); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>View</a></>;
     if (s.key === 'npi' && (s.state !== 'done' || canCheck)) return <> · <a href="#" onClick={e => { e.preventDefault(); setNpiOpen(true); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>{s.state === 'flag' ? 'Review' : canCheck ? 'Check Again' : 'View'}</a></>;
     return null;

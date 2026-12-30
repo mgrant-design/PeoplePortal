@@ -3,6 +3,8 @@
    GET  → { runs, canCheck, notStarted: [{ empId, name }] }
           runs the caller may see: everyone's for company-wide view or See Everyone on the
           Onboarding page, otherwise the hires in the caller's reporting tree.
+   GET  ?id=<run>&file=forms | cpr  → { type, data }: the hire's signed forms, or the photo of their CPR
+          card. Administrators and HR only; each opening is written to the audit log.
           Each run carries `trainings`: what is assigned to the hire in Learning and where they
           stand today, for a caller who may see that hire's trainings.
    POST (IT/HR: administrators and HR)
@@ -18,6 +20,8 @@ const db = require('../_shared/cosmos');
 const { reportingTree, seesAllOn, appAllowed, normLoc } = require('../_shared/access-rules');
 const ob = require('../_shared/onboarding');
 const learning = require('../_shared/learning');
+const startdata = require('../_shared/startdata');
+const { logAudit } = require('../_shared/audit');
 const { broadcast } = require('../_shared/push');
 
 const nameOf = (e) => e.name || `${e.first || ''} ${e.last || ''}`.trim();
@@ -54,7 +58,17 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   if (!c.access.caps.onboardStatus) throw new HttpError(403, 'No access to onboarding');
 
   if (String(req.method).toUpperCase() === 'GET') {
-    const runs = visible(c, await ob.listRuns());
+    const { id, file } = req.query || {};
+    if (file) {
+      if (!canCheck(c)) throw new HttpError(403, 'Only administrators and HR can open new hire forms');
+      const got = await ob.getRun(String(id || '')), { v } = got ? await startdata.readAnswers(got.run) : {};
+      const at = v && (file === 'cpr' ? v.cpr : file === 'forms' ? (v.files || []).slice(-1)[0] : '');
+      const f = at && await startdata.readFile(at);
+      if (!f) throw new HttpError(404, 'That file isn’t available');
+      await logAudit({ subjectType: 'employee', subjectId: got.run.empId, action: file === 'cpr' ? 'cprCardOpened' : 'newHireFormsOpened', actorEmail: c.identity.email });
+      return { body: { type: f.type, data: f.data.toString('base64') } };
+    }
+    const runs = visible(c, await ob.listRuns()).map(ob.forPage);
     const have = new Set(runs.map(r => r.empId));
     const notStarted = canCheck(c)
       ? c.employees.filter(e => e.hiredFromApplicantId && e.status !== 'Terminated' && !have.has(e.id)).map(e => ({ empId: e.id, name: nameOf(e) }))
@@ -69,7 +83,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const done = async (id) => {
     const run = await ob.refreshCard(context, id);
     broadcast(context, 'onboarding-changed', { id });
-    const [next] = await withTrainings(context, c, [run || (await ob.getRun(id) || {}).run].filter(Boolean));
+    const [next] = await withTrainings(context, c, [run || (await ob.getRun(id) || {}).run].filter(Boolean).map(ob.forPage));
     return { body: { run: next } };
   };
   const mustExist = async (id) => {
@@ -122,7 +136,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const applicant = (await db.listAll(db.collPath('applicants'))).map(db.strip).find(a => a.id === emp.hiredFromApplicantId) || { id: emp.hiredFromApplicantId };
     const run = await ob.startRun(context, { applicant, employee: emp, how: emp.rehiredAt ? 'rehired' : 'created', employees: c.employees, support: c.support });
     broadcast(context, 'onboarding-changed', { id: run.id });
-    return { body: { run } };
+    return { body: { run: ob.forPage(run) } };
   }
 
   throw new HttpError(400, "action must be 'check', 'npiCheck', 'npiReviewed', 'retryAccounts' or 'start'");

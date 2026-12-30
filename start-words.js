@@ -1,0 +1,185 @@
+/* start-words.js — the new hire forms in the languages a new hire can choose. The page is written in
+   English (start.js); as it is drawn, every line that is here is put in the language they picked.
+   A line that is missing here stays in English. */
+
+/* [name in its own language, code, right to left, dates] */
+const LANGS=[['English','en',0,'en-US'],['Español','es',0,'es-US'],['Українська','uk',0,'uk'],['العربية','ar',1,'ar-u-ca-gregory-nu-latn'],['فارسی','fa',1,'fa-u-ca-gregory'],['Filipino','fil',0,'fil-PH']];
+/* English | Spanish | Ukrainian | Arabic | Farsi | Filipino */
+const WORDS=`
+Before then, we will have you answer a few questions to fill out the|Antes de eso, te vamos a hacer unas preguntas para llenar los|До цього ми поставимо вам кілька запитань, щоб заповнити|قبلها، رح نسألك كم سؤال عشان نعبّي|قبلش چند تا سؤال ازتون می‌پرسیم تا|Bago ’yon, may ilang tanong lang kami para ma‑fill out ang
+new hire paperwork|documentos de contratación|документи для роботи|أوراق التوظيف|فرم‌های استخدام|mga new hire form
+CPR Card|Tarjeta de RCP|Картка CPR|بطاقة الإنعاش (CPR)|کارت احیا (CPR)|CPR card
+I Agree|Acepto|Погоджуюся|أوافق|موافقم|Payag ako
+Background Check|Revisión de antecedentes|Перевірка біографічних даних|فحص الخلفية|بررسی سوابق|Background check
+Give Permission|Autorizo|Даю дозвіл|أوافق|اجازه می‌دهم|Payag ako
+Decline|No autorizo|Не даю дозволу|لا أوافق|اجازه نمی‌دهم|Hindi ako payag
+Personal Information|Datos personales|Особисті дані|المعلومات الشخصية|مشخصات فردی|Personal info
+Name|Nombre completo|Ім’я та прізвище|الاسم الكامل|نام و نام خانوادگی|Buong pangalan
+First Name|Nombre|Ім’я|الاسم الأول|نام|First name
+Middle Name|Segundo nombre|Друге ім’я|الاسم الأوسط|نام میانی|Middle name
+Last Name|Apellidos|Прізвище|اسم العائلة|نام خانوادگی|Apelyido
+Other Last Names|Otros apellidos usados|Інші прізвища|أسماء عائلة أخرى|نام‌های خانوادگی دیگر|Iba pang apelyidong ginamit
+None|Ninguno|Немає|لا يوجد|نداره|Wala
+Birthday|Fecha de nacimiento|Дата народження|تاريخ الميلاد|تاریخ تولد|Birthday
+Address|Dirección|Адреса|العنوان|آدرس|Address
+Street Address|Calle y número|Вулиця, номер будинку|الشارع ورقم المبنى|خیابان و پلاک|Numero at street
+Apartment|Apartamento|Квартира|رقم الشقة|واحد|Apartment
+City|Ciudad|Місто|المدينة|شهر|City
+State|Estado|Штат|الولاية|ایالت|State
+ZIP Code|Código postal|Індекс (ZIP)|الرمز البريدي|کد پستی|ZIP code
+Phone|Teléfono|Телефон|رقم التلفون|تلفن|Phone number
+Email|Correo|Імейл|الإيميل|ایمیل|Email
+Social Security Number|Número de Seguro Social|Номер Social Security (SSN)|رقم الضمان الاجتماعي (SSN)|شماره سوشال سکیوریتی (SSN)|Social Security number (SSN)
+Edit|Editar|Змінити|تعديل|ویرایش|I-edit
+Back|Atrás|Назад|رجوع|بازگشت|Bumalik
+Next|Siguiente|Далі|التالي|بعدی|Next
+Finish|Terminar|Завершити|إنهاء|پایان|Tapusin
+Done|Listo|Готово|تم|انجام شد|Tapos na
+Skip for Now|Dejar para después|Пізніше|بعدين|باشه برای بعد|Skip muna
+Work Eligibility|Autorización de empleo|Право на роботу|الأهلية للعمل|وضعیت اجازه کار|Work eligibility
+U.S. Citizen|Ciudadano/a de EE. UU.|Громадянство США|مواطن أمريكي|شهروند آمریکا|U.S. citizen
+Permanent Resident|Residente permanente|Постійний житель (ґрін-карта)|مقيم دائم (البطاقة الخضراء)|مقیم دائم (گرین‌کارت)|Permanent resident (green card)
+Authorized to Work Until a Date|Con permiso de trabajo hasta una fecha|Маю дозвіл на роботу до певної дати|عندي تصريح عمل لتاريخ محدد|اجازه کار تا تاریخ مشخص|May work permit na may expiration
+Noncitizen National of the U.S.|Nacional no ciudadano/a de EE. UU.|Національна особа США без громадянства|من رعايا الولايات المتحدة غير المواطنين|تبعه آمریکا بدون شهروندی|U.S. national, hindi citizen
+Permanent Resident Card|Tarjeta de residente permanente|Ґрін-карта|البطاقة الخضراء|گرین‌کارت|Green card
+Work Authorization|Permiso de trabajo|Дозвіл на роботу|تصريح العمل|اجازه کار|Work permit
+USCIS or A-Number|Número de USCIS o número A|Номер USCIS або A-Number|رقم USCIS أو الرقم A|شماره USCIS یا A-Number|USCIS number o A-Number
+A-Number, I-94 or Passport|Número A, I-94 o pasaporte|A-Number, I-94 або паспорт|الرقم A أو I-94 أو جواز السفر|A-Number، I-94 یا گذرنامه|A-Number, I-94 o passport
+Expires|Vence|Дійсний до|تاريخ الانتهاء|تاریخ انقضا|Expiration
+Download|Descargar|Завантажити|تنزيل|دانلود|I-download
+Emergency Contact|Contacto de emergencia|Контакт на всяк випадок|شخص للطوارئ|تماس اضطراری|Emergency contact
+Relationship|Parentesco o relación|Ким вам доводиться|صلة القرابة|نسبت|Kaano-ano mo
+Add File|Agregar archivo|Додати файл|إضافة ملف|افزودن فایل|Mag-add ng file
+CPR and Hepatitis B|RCP y hepatitis B|CPR і гепатит B|الإنعاش (CPR) والتهاب الكبد B|احیا (CPR) و هپاتیت B|CPR at Hepatitis B
+CPR Card Photo|Foto de la tarjeta de RCP|Фото картки CPR|صورة بطاقة الإنعاش (CPR)|عکس کارت احیا (CPR)|Picture ng CPR card
+CPR Card Expires|Vencimiento de la tarjeta|Картка дійсна до|تاريخ انتهاء البطاقة|تاریخ انقضای کارت|Expiration ng CPR card
+Hepatitis B Vaccine|Vacuna contra la hepatitis B|Щеплення від гепатиту B|لقاح التهاب الكبد B|واکسن هپاتیت B|Hepatitis B vaccine
+Vaccinated|Ya me vacuné|Щеплення вже є|أخدت اللقاح|واکسن زدم|May vaccine na ako
+Vaccine Requested|Quiero la vacuna|Хочу зробити щеплення|أريد اللقاح|واکسن می‌خوام|Gusto kong magpa-vaccine
+Vaccine Declined|No quiero la vacuna|Не хочу щеплення|لا أريد اللقاح|واکسن نمی‌خوام|Ayaw kong magpa-vaccine
+Declined|No quiero la vacuna|Не хочу щеплення|لا أريد اللقاح|واکسن نمی‌خوام|Ayaw kong magpa-vaccine
+Uniform Size|Talla de uniforme|Розмір уніформи|مقاس اليونيفورم|سایز یونیفرم|Size ng uniform
+Women|Mujer|Жіночий|نسائي|زنانه|Pambabae
+Men|Hombre|Чоловічий|رجالي|مردانه|Panlalaki
+Pay Rate|Salario|Ставка|الأجر|دستمزد|Rate
+Review Your Answers and Sign|Revisa tus respuestas y firma|Перевірка відповідей та підпис|مراجعة الإجابات والتوقيع|مرور جواب‌ها و امضا|I-check ang mga sagot at pirmahan
+Pay Notice|Aviso de pago|Умови оплати|إشعار الأجر|اطلاعیه دستمزد|Notice sa sahod
+Policies|Políticas de la empresa|Правила компанії|سياسات الشركة|مقررات شرکت|Mga policy ng kumpanya
+A full copy of each policy will be sent by email.|Te vamos a mandar por correo una copia completa de cada política.|Повний текст усіх правил ми надішлемо вам на імейл.|رح نبعت نسخة كاملة من كل سياسة على الإيميل.|یه نسخه کامل از هر کدوم براتون ایمیل می‌شه.|Ie-email namin sa ’yo ang buong copy ng bawat policy.
+Policies Received|Políticas recibidas|Правила отримано|السياسات المستلمة|سیاست‌های دریافتی|Mga natanggap na policy
+Handbook, Confidentiality, Patient Privacy, and Harassment Prevention|Manual, confidencialidad, privacidad del paciente y prevención del acoso|Довідник, конфіденційність, приватність пацієнтів, запобігання домаганням|دليل الموظف، والسرية، وخصوصية المرضى، ومنع التحرش|دفترچه راهنما، محرمانگی، حریم خصوصی بیماران و پیشگیری از آزار|Handbook, confidentiality, patient privacy, at harassment prevention
+Handbook and Workplace Policies|Manual y políticas de trabajo|Довідник і правила роботи|دليل الموظف وسياسات العمل|دفترچه راهنما و سیاست‌های کاری|Handbook at mga policy sa trabaho
+Handbook|Manual del empleado|Довідник працівника|دليل الموظف|دفترچه راهنمای کارکنان|Handbook
+Confidentiality|Confidencialidad|Конфіденційність|السرية|محرمانگی|Confidentiality
+Patient Privacy|Privacidad del paciente|Приватність пацієнтів|خصوصية المرضى|حریم خصوصی بیماران|Patient privacy
+Harassment Prevention|Prevención del acoso|Запобігання домаганням|منع التحرش|پیشگیری از آزار|Harassment prevention
+Schedules, time off, pay, and workplace rules at Pure Dental.|Horarios, días libres, pago y reglas de trabajo en Pure Dental.|Графіки, вихідні, оплата та правила роботи в Pure Dental.|جداول العمل والإجازات والأجور وقواعد العمل في Pure Dental.|برنامه کاری، مرخصی، حقوق و قوانین کار در Pure Dental.|Mga schedule, leave, sahod, at patakaran sa trabaho sa Pure Dental.
+Sales reports, customer lists, and other company information stay private.|La información de la empresa, como informes de ventas y listas de clientes, se mantiene privada.|Інформація компанії, як-от звіти про продажі та списки клієнтів, залишається приватною.|تبقى معلومات الشركة، مثل تقارير المبيعات وقوائم العملاء، سرية.|اطلاعات شرکت، مانند گزارش‌های فروش و فهرست مشتریان، محرمانه می‌ماند.|Private ang impormasyon ng kumpanya, tulad ng mga sales report at listahan ng customer.
+Patient records are only opened when the work requires it.|Los expedientes de los pacientes solo se abren cuando el trabajo lo requiere.|Картки пацієнтів відкривають лише тоді, коли цього потребує робота.|لا تُفتح ملفات المرضى إلا عندما يتطلب العمل ذلك.|پرونده بیماران فقط وقتی باز می‌شود که کار به آن نیاز داشته باشد.|Binubuksan lang ang record ng pasyente kapag kailangan sa trabaho.
+Running Late|Llegar tarde|Запізнення|التأخر|دیر رسیدن|Kapag mahuhuli
+The manager needs to know ASAP and at least 1 hour before the shift starts.|Hay que avisar al gerente lo antes posible y al menos 1 hora antes de que empiece el turno.|Про запізнення потрібно повідомити керівника якнайшвидше, щонайменше за 1 годину до початку зміни.|يجب إبلاغ المدير في أقرب وقت ممكن، وقبل بدء المناوبة بساعة واحدة على الأقل.|باید در اولین فرصت و دست‌کم ۱ ساعت پیش از شروع شیفت به مدیر خبر داد.|Kailangang malaman ito ng manager agad at hindi bababa sa 1 oras bago magsimula ang shift.
+Time Off|Días libres|Вихідні|الإجازات|مرخصی|Leave
+Planned time off is requested at least two weeks ahead.|Los días libres planificados se piden con al menos dos semanas de anticipación.|Заплановані вихідні погоджують щонайменше за два тижні.|تُطلب الإجازات المخطط لها قبل أسبوعين على الأقل.|مرخصی برنامه‌ریزی‌شده دست‌کم دو هفته زودتر درخواست می‌شود.|Hinihiling ang planadong leave nang hindi bababa sa dalawang linggo bago ito.
+Time Clock|Registro de horas|Облік часу|تسجيل الدوام|ثبت ساعت کار|Pag-clock in
+Hours are recorded on a computer at work, not on a phone.|Las horas se registran en una computadora del trabajo, no en un teléfono.|Робочі години відмічають на комп’ютері на роботі, а не на телефоні.|تُسجَّل ساعات العمل على جهاز كمبيوتر في مكان العمل، وليس على الهاتف.|ساعت‌های کار در محل کار با کامپیوتر ثبت می‌شود، نه با تلفن.|Itinatala ang oras sa computer sa trabaho, hindi sa cellphone.
+Cell Phones|Celulares|Мобільні телефони|الهواتف المحمولة|تلفن همراه|Cellphone
+Personal phones are for breaks and meals.|Los teléfonos personales se usan en los descansos y las comidas.|Особистими телефонами користуються під час перерв та обіду.|تُستخدم الهواتف الشخصية في أوقات الاستراحة والوجبات.|از تلفن شخصی در زمان استراحت و غذا استفاده می‌شود.|Ginagamit ang personal na cellphone tuwing break at oras ng kain.
+What Is Private|Qué es privado|Що є приватним|ما هو سري|چه چیزی محرمانه است|Ano ang private
+Sales reports, marketing plans, and customer lists are private.|Los informes de ventas, los planes de marketing y las listas de clientes son privados.|Звіти про продажі, маркетингові плани та списки клієнтів є приватними.|تقارير المبيعات وخطط التسويق وقوائم العملاء سرية.|گزارش‌های فروش، برنامه‌های بازاریابی و فهرست مشتریان محرمانه هستند.|Private ang mga sales report, marketing plan, at listahan ng customer.
+Sharing|Compartir información|Поширення|المشاركة|در میان گذاشتن|Pagbabahagi
+Company information is only shared with approval from management.|La información de la empresa solo se comparte con la aprobación de la gerencia.|Інформацію компанії передають лише з дозволу керівництва.|لا تُشارك معلومات الشركة إلا بموافقة الإدارة.|اطلاعات شرکت فقط با تأیید مدیریت در اختیار دیگران قرار می‌گیرد.|Ibinabahagi lang ang impormasyon ng kumpanya kapag may pahintulot ng management.
+Reporting|Cómo informar|Повідомлення|الإبلاغ|گزارش دادن|Pagre-report
+If someone is sharing company information, the supervisor needs to know.|Si alguien está compartiendo información de la empresa, hay que avisar al supervisor.|Якщо хтось поширює інформацію компанії, про це потрібно повідомити керівника.|إذا كان أحد يشارك معلومات الشركة، فيجب إبلاغ المشرف.|اگر کسی اطلاعات شرکت را در اختیار دیگران می‌گذارد، باید به سرپرست خبر داد.|Kung may nagbabahagi ng impormasyon ng kumpanya, kailangang malaman ito ng supervisor.
+Names, photos, X-rays, appointments, treatment, insurance, and payments are private.|Los nombres, las fotos, las radiografías, las citas, los tratamientos, el seguro y los pagos son privados.|Імена, фото, рентгенівські знімки, записи на прийом, лікування, страхування та оплата є приватними.|الأسماء والصور والأشعة والمواعيد والعلاج والتأمين والمدفوعات سرية.|نام‌ها، عکس‌ها، تصاویر رادیولوژی، نوبت‌ها، درمان، بیمه و پرداخت‌ها محرمانه هستند.|Private ang mga pangalan, litrato, X-ray, appointment, treatment, insurance, at bayad.
+Phones|Teléfonos|Телефони|الهواتف|تلفن‌ها|Mga cellphone
+Patient photos are not kept on personal phones or posted online without the patient’s written permission.|Las fotos de los pacientes no se guardan en teléfonos personales ni se publican en internet sin el permiso escrito del paciente.|Фото пацієнтів не зберігають на особистих телефонах і не публікують в інтернеті без письмового дозволу пацієнта.|لا تُحفظ صور المرضى على الهواتف الشخصية ولا تُنشر على الإنترنت دون إذن كتابي من المريض.|بدون اجازه کتبی بیمار، عکس‌های او در تلفن شخصی نگه‌داری یا در اینترنت منتشر نمی‌شود.|Hindi itinatago sa personal na cellphone o ipino-post online ang litrato ng pasyente nang walang nakasulat na pahintulot niya.
+A possible privacy problem is reported to Human Resources right away.|Un posible problema de privacidad se informa de inmediato a Recursos Humanos.|Про можливе порушення приватності одразу повідомляють відділ кадрів.|يُبلَّغ قسم الموارد البشرية فورًا بأي مشكلة محتملة تتعلق بالخصوصية.|هر مشکل احتمالی در حفظ حریم خصوصی بی‌درنگ به منابع انسانی گزارش می‌شود.|Inire-report agad sa Human Resources ang posibleng problema sa privacy.
+Who Is Protected|A quién protege|Кого захищають|من تحميه السياسة|از چه کسانی محافظت می‌شود|Sino ang protektado
+The policy protects employees, vendors, visitors, customers, and clients.|La política protege a empleados, proveedores, visitantes y clientes.|Правила захищають працівників, постачальників, відвідувачів і клієнтів.|تحمي السياسة الموظفين والموردين والزوار والعملاء.|این سیاست از کارکنان، تأمین‌کنندگان، بازدیدکنندگان و مشتریان محافظت می‌کند.|Pinoprotektahan ng policy ang mga empleyado, vendor, bisita, customer, at kliyente.
+Harassment can be reported to Human Resources or any manager.|El acoso se puede denunciar ante Recursos Humanos o cualquier gerente.|Про домагання можна повідомити відділ кадрів або будь-якого керівника.|يمكن الإبلاغ عن التحرش إلى قسم الموارد البشرية أو أي مدير.|آزار را می‌توان به منابع انسانی یا هر مدیری گزارش داد.|Puwedeng i-report ang harassment sa Human Resources o sa sinumang manager.
+After a Report|Después de una denuncia|Після повідомлення|بعد الإبلاغ|پس از گزارش|Pagkatapos mag-report
+Every report is investigated, and nobody can be punished for making one.|Cada denuncia se investiga, y nadie puede ser castigado por presentarla.|Кожне повідомлення розслідують, і нікого не можна за нього покарати.|يُحقَّق في كل بلاغ، ولا يجوز معاقبة أحد على تقديمه.|هر گزارش بررسی می‌شود و هیچ‌کس را نمی‌توان به خاطر آن تنبیه کرد.|Iniimbestigahan ang bawat report, at walang puwedeng parusahan dahil dito.
+Harassment is not allowed, and nobody can be punished for reporting it.|El acoso no está permitido, y nadie puede ser castigado por denunciarlo.|Домагання заборонені, і нікого не можна покарати за повідомлення про них.|التحرش ممنوع، ولا يجوز معاقبة أحد على الإبلاغ عنه.|آزار ممنوع است و هیچ‌کس را نمی‌توان به خاطر گزارش آن تنبیه کرد.|Bawal ang harassment, at walang puwedeng parusahan dahil sa pagre-report nito.
+Read|Leer|Читати|قراءة|خواندن|Basahin
+Progress:|Progreso:|Прогрес:|التقدم:|پیشرفت:|Progress:
+I agree to sign the forms above, and my answers are true to the best of my knowledge.|Acepto firmar los documentos de arriba, y mis respuestas son verdaderas a mi leal saber y entender.|Погоджуюся підписати документи вище. Наскільки мені відомо, мої відповіді правдиві.|أوافق على توقيع النماذج أعلاه، وإجاباتي صحيحة على حد علمي.|با امضای فرم‌های بالا موافقم و تا جایی که می‌دانم، پاسخ‌هایم درست است.|Payag akong pirmahan ang mga form sa itaas, at sa pagkakaalam ko, totoo ang mga sagot ko.
+Sign|Firmar|Підписати|توقيع|امضا|Pumirma
+Redraw|Firmar otra vez|Підписати ще раз|توقيع من جديد|امضای دوباره|Pumirma ulit
+Clear|Borrar|Очистити|مسح|پاک کردن|Burahin
+Save|Guardar|Зберегти|حفظ|ذخیره|I-save
+Add|Agregar|Додати|إضافة|افزودن|Idagdag
+Change|Cambiar|Змінити|تغيير|تغییر|Palitan
+Change Something|Cambiar algo|Змінити щось|تغيير شي|عوض کردن یه چیزی|I-edit ang sagot
+Completed|Completado|Вже готово|اللي خلص|تموم‌شده‌ها|Tapos na
+First Day|Primer día|Перший день|أول يوم|روز اول|First day
+Bring ID|Trae tu identificación|Візьміть посвідчення|الهوية معك|کارت شناسایی همراهتون باشه|Magdala ng ID
+New Hire Paperwork|Documentos de contratación|Документи для роботи|أوراق التوظيف|فرم‌های استخدام|Mga new hire form
+Pay Rate and Payday|Salario y día de pago|Ставка і день виплати|الأجر ويوم القبض|دستمزد و روز پرداخت|Rate at araw ng sahod
+Pure Dental may obtain a background report about you from HireRight, a consumer reporting agency, for employment purposes.|Pure Dental puede solicitar a HireRight, una agencia de informes del consumidor, un informe sobre sus antecedentes con fines de empleo.|Pure Dental може отримати від HireRight, агентства, що готує звіти про споживачів, звіт про Ваші біографічні дані для цілей працевлаштування.|يجوز لـ Pure Dental الحصول على تقرير عن خلفيتك من HireRight، وهي وكالة لإعداد تقارير المستهلكين، لأغراض التوظيف.|Pure Dental می‌تواند برای مقاصد استخدامی، گزارشی از سوابق شما را از HireRight، که یک مؤسسه گزارش‌دهی مصرف‌کنندگان است، دریافت کند.|Puwedeng kumuha ang Pure Dental ng background report tungkol sa iyo mula sa HireRight, isang consumer reporting agency, para sa trabaho.
+New Hire|Nuevo ingreso|Новий працівник|موظف جديد|همکار جدید|Bagong empleyado
+Signed Copy Emailed|Copia firmada enviada|Копію вже надіслали|النسخة الموقّعة انبعتت|نسخه امضاشده ایمیل شد|Na-email na ang copy
+I understand that due to my occupational exposure to blood or other potentially infectious materials I may be at risk of acquiring hepatitis B virus (HBV) infection. I have been given the opportunity to be vaccinated with hepatitis B vaccine, at no charge to myself. However, I decline hepatitis B vaccination at this time. I understand that by declining this vaccine, I continue to be at risk of acquiring hepatitis B, a serious disease. If in the future I continue to have occupational exposure to blood or other potentially infectious materials and I want to be vaccinated with hepatitis B vaccine, I can receive the vaccination series at no charge to me.|Entiendo que, debido a mi exposición laboral a sangre u otros materiales potencialmente infecciosos, puedo correr el riesgo de contraer la infección por el virus de la hepatitis B (VHB). Se me ha dado la oportunidad de recibir la vacuna contra la hepatitis B sin costo para mí. Sin embargo, rechazo la vacuna contra la hepatitis B en este momento. Entiendo que, al rechazar esta vacuna, sigo corriendo el riesgo de contraer hepatitis B, una enfermedad grave. Si en el futuro sigo teniendo exposición laboral a sangre u otros materiales potencialmente infecciosos y quiero vacunarme contra la hepatitis B, puedo recibir la serie de vacunas sin costo para mí.|Я розумію, що через контакт на роботі з кров’ю чи іншими потенційно інфекційними матеріалами я можу мати ризик зараження вірусом гепатиту B (HBV). Мені надали можливість безкоштовно зробити щеплення від гепатиту B. Однак наразі я відмовляюся від щеплення від гепатиту B. Я розумію, що через цю відмову ризик захворіти на гепатит B, серйозну хворобу, залишається. Якщо в майбутньому я й далі матиму на роботі контакт із кров’ю чи іншими потенційно інфекційними матеріалами й захочу зробити щеплення від гепатиту B, я зможу безкоштовно отримати повний курс.|أفهم أن تعرّضي أثناء العمل للدم أو لمواد أخرى قد تكون معدية قد يجعلني عرضة لخطر الإصابة بفيروس التهاب الكبد B (HBV). وقد أُتيحت لي فرصة أخذ لقاح التهاب الكبد B مجانًا. ومع ذلك، أرفض أخذ لقاح التهاب الكبد B في الوقت الحالي. وأفهم أن رفضي لهذا اللقاح يعني أنني سأبقى عرضة لخطر الإصابة بالتهاب الكبد B، وهو مرض خطير. وإذا استمر في المستقبل تعرّضي أثناء العمل للدم أو لمواد أخرى قد تكون معدية وأردت أخذ لقاح التهاب الكبد B، يمكنني الحصول على سلسلة اللقاح كاملة مجانًا.|می‌دانم که به دلیل تماس شغلی با خون یا سایر مواد بالقوه عفونی، ممکن است در معرض خطر ابتلا به ویروس هپاتیت B (HBV) باشم. به من فرصت داده شده است که واکسن هپاتیت B را رایگان دریافت کنم. با این حال، در حال حاضر واکسن هپاتیت B را رد می‌کنم. می‌دانم که با رد این واکسن، همچنان در معرض خطر ابتلا به هپاتیت B هستم که بیماری خطرناکی است. اگر در آینده تماس شغلی من با خون یا سایر مواد بالقوه عفونی ادامه داشته باشد و بخواهم واکسن هپاتیت B بزنم، می‌توانم دوره کامل واکسن را رایگان دریافت کنم.|Nauunawaan ko na dahil sa pagkakalantad ko sa trabaho sa dugo o iba pang posibleng nakakahawang materyal, maaaring nanganganib akong magkaroon ng hepatitis B virus (HBV) infection. Binigyan ako ng pagkakataong mabakunahan laban sa hepatitis B nang walang bayad. Gayunman, tinatanggihan ko ang bakuna laban sa hepatitis B sa ngayon. Nauunawaan ko na sa pagtanggi sa bakunang ito, patuloy akong nanganganib na magkaroon ng hepatitis B, na isang malubhang sakit. Kung sa hinaharap ay patuloy akong malantad sa trabaho sa dugo o iba pang posibleng nakakahawang materyal at gusto kong mabakunahan laban sa hepatitis B, maaari kong matanggap ang buong serye ng bakuna nang walang bayad.
+Amount|Cantidad|Сума|المبلغ|مبلغ|Halaga
+New Jersey Notices|Avisos de New Jersey|Повідомлення штату Нью-Джерсі|إشعارات ولاية نيوجرسي|اطلاعیه‌های ایالت نیوجرسی|Mga notice ng New Jersey
+A full copy of each notice will be sent by email.|La copia completa de cada aviso llegará por correo.|Повний текст кожного повідомлення надійде на пошту.|النسخة الكاملة من كل إشعار رح توصل بالإيميل.|نسخه کامل هر اطلاعیه با ایمیل فرستاده می‌شه.|Ipapadala sa email ang buong kopya ng bawat notice.
+Pay rate, overtime rate, and payday.|Sueldo, pago de horas extra y día de pago.|Ставка, оплата понаднормових і день виплати.|الأجر، وأجر الساعات الإضافية، ويوم الدفع.|دستمزد، نرخ اضافه‌کاری و روز پرداخت.|Sahod, overtime rate, at araw ng sahod.
+Sick Leave|Días por enfermedad|Лікарняні|الإجازة المرضية|مرخصی استعلاجی|Sick leave
+One hour is earned for every 30 hours worked, up to 40 hours a year.|Se gana 1 hora por cada 30 trabajadas, hasta 40 al año.|1 година за кожні 30 відпрацьованих, до 40 годин на рік.|ساعة عن كل 30 ساعة شغل، لحد 40 ساعة بالسنة.|هر ۳۰ ساعت کار یک ساعت مرخصی داره، تا ۴۰ ساعت در سال.|1 oras sa bawat 30 oras ng trabaho, hanggang 40 oras kada taon.
+Family Leave Insurance|Seguro de licencia familiar|Страхування сімейної відпустки|تأمين الإجازة العائلية|بیمه مرخصی خانوادگی|Family leave insurance
+New Jersey pays part of a paycheck during family leave.|New Jersey paga parte del sueldo durante la licencia familiar.|Штат платить частину зарплати під час сімейної відпустки.|الولاية بتدفع جزء من الراتب خلال الإجازة العائلية.|ایالت بخشی از حقوق دوران مرخصی خانوادگی رو می‌ده.|May bahagi ng sahod na bayad ng New Jersey habang naka-family leave.
+Whistleblower Protection|Protección al denunciar|Захист викривачів|حماية المبلّغين|حمایت از گزارش‌دهنده|Whistleblower protection
+Nobody can be punished for reporting something illegal or unsafe.|Nadie puede ser castigado por denunciar algo ilegal o peligroso.|Не можна карати за повідомлення про незаконне чи небезпечне.|ممنوع معاقبة أي حدا بلّغ عن شي غير قانوني أو خطر.|کسی به خاطر گزارش کار غیرقانونی یا خطرناک مجازات نمی‌شه.|Bawal parusahan ang nag-report ng ilegal o delikadong bagay.
+Earning Time|Cómo se ganan|Як накопичуються|كيف بتتجمّع|چطور جمع می‌شه|Paano naiipon
+One hour of sick leave is earned for every 30 hours worked, up to 40 hours a year.|Se gana una hora por enfermedad por cada 30 horas trabajadas, hasta 40 horas al año.|За кожні 30 відпрацьованих годин нараховується 1 година лікарняних, до 40 годин на рік.|كل 30 ساعة شغل بتعطي ساعة إجازة مرضية، لحد 40 ساعة بالسنة.|به ازای هر ۳۰ ساعت کار، یک ساعت مرخصی استعلاجی جمع می‌شه، تا ۴۰ ساعت در سال.|May 1 oras na sick leave sa bawat 30 oras ng trabaho, hanggang 40 oras kada taon.
+First Use|Primer uso|Коли можна взяти|أول استعمال|اولین استفاده|Unang paggamit
+Sick leave can be used starting 120 days after the first day of work.|Se pueden usar a partir de los 120 días después del primer día de trabajo.|Лікарняні можна брати через 120 днів після першого робочого дня.|الإجازة المرضية ممكن تتاخد بعد 120 يوم من أول يوم شغل.|از ۱۲۰ روز بعد از اولین روز کار می‌شه از مرخصی استعلاجی استفاده کرد.|Puwedeng gamitin ang sick leave 120 araw matapos ang unang araw ng trabaho.
+Covered Reasons|Motivos cubiertos|Причини|الأسباب المشمولة|موارد مجاز|Mga saklaw na dahilan
+Illness, medical care, care for family, domestic or sexual violence, school meetings, and public health emergencies are covered.|Cubre enfermedad, atención médica, cuidado de la familia, violencia doméstica o sexual, reuniones escolares y emergencias de salud pública.|Сюди входять хвороба, лікування, догляд за рідними, домашнє чи сексуальне насильство, шкільні зустрічі та надзвичайні ситуації у сфері охорони здоров’я.|بتشمل المرض، والعلاج، ورعاية العائلة، والعنف المنزلي أو الجنسي، واجتماعات المدرسة، وحالات الطوارئ الصحية العامة.|بیماری، درمان، مراقبت از خانواده، خشونت خانگی یا جنسی، جلسه‌های مدرسه و شرایط اضطراری بهداشت عمومی رو شامل می‌شه.|Saklaw ang sakit, pagpapagamot, pag-aalaga sa pamilya, domestic o sexual violence, meeting sa school, at public health emergency.
+Protection|Protección|Захист|الحماية|حمایت|Proteksyon
+Nobody can be punished for asking for sick leave or using it.|Nadie puede ser castigado por pedir o usar días por enfermedad.|Нікого не можна карати за те, що він просить або бере лікарняні.|ممنوع معاقبة أي حدا طلب إجازة مرضية أو أخدها.|کسی به خاطر درخواست یا استفاده از مرخصی استعلاجی مجازات نمی‌شه.|Bawal parusahan ang humingi o gumamit ng sick leave.
+New Jersey pays 85% of average weekly wages, up to a yearly limit.|New Jersey paga el 85% del sueldo semanal promedio, hasta un límite anual.|Штат платить 85% середньої тижневої зарплати, до річного ліміту.|الولاية بتدفع 85% من متوسط الأجر الأسبوعي، لحد سقف سنوي.|ایالت ۸۵٪ میانگین دستمزد هفتگی رو تا یه سقف سالانه می‌ده.|85% ng average na lingguhang sahod ang bayad ng New Jersey, hanggang sa taunang limit.
+Length|Duración|Тривалість|المدة|مدت|Tagal
+Payments last up to 12 weeks in a row, or 56 separate days, in a 12-month period.|Los pagos duran hasta 12 semanas seguidas, o 56 días separados, en un período de 12 meses.|Виплати тривають до 12 тижнів поспіль або 56 окремих днів протягом 12 місяців.|الدفعات بتستمر لحد 12 أسبوع ورا بعض، أو 56 يوم متفرّق، خلال 12 شهر.|پرداخت‌ها تا ۱۲ هفته پشت سر هم، یا ۵۶ روز جدا از هم، در یک دوره ۱۲ ماهه ادامه داره.|Hanggang 12 linggong sunod-sunod, o 56 magkakahiwalay na araw, ang bayad sa loob ng 12 buwan.
+A new child, care for a loved one, and domestic or sexual violence are covered.|Cubre la llegada de un hijo, el cuidado de un ser querido y la violencia doméstica o sexual.|Сюди входять поява дитини, догляд за близькими та домашнє чи сексуальне насильство.|بتشمل قدوم طفل جديد، ورعاية شخص عزيز، والعنف المنزلي أو الجنسي.|فرزند جدید، مراقبت از عزیزان و خشونت خانگی یا جنسی رو شامل می‌شه.|Saklaw ang bagong anak, pag-aalaga sa mahal sa buhay, at domestic o sexual violence.
+Applying|Cómo solicitarlo|Як подати заяву|تقديم الطلب|درخواست دادن|Pag-apply
+Applications are made at myleavebenefits.nj.gov/fli.|La solicitud se hace en myleavebenefits.nj.gov/fli.|Заяву подають на сайті myleavebenefits.nj.gov/fli.|الطلب بيتقدّم على \u2066myleavebenefits.nj.gov/fli\u2069.|درخواست در \u2066myleavebenefits.nj.gov/fli\u2069 ثبت می‌شه.|Sa myleavebenefits.nj.gov/fli nag-a-apply.
+Nobody can be punished for reporting something they reasonably believe is illegal, fraudulent, or unsafe for patients.|Nadie puede ser castigado por denunciar algo que razonablemente cree que es ilegal, fraudulento o peligroso para los pacientes.|Нікого не можна карати за повідомлення про те, що він обґрунтовано вважає незаконним, шахрайським або небезпечним для пацієнтів.|ممنوع معاقبة أي حدا بلّغ عن شي عنده سبب معقول يعتقد إنه غير قانوني أو احتيال أو خطر على المرضى.|کسی به خاطر گزارش چیزی که با دلیل معقول غیرقانونی، تقلب یا خطرناک برای بیماران می‌دونه، مجازات نمی‌شه.|Bawal parusahan ang nag-report ng bagay na may makatwirang dahilan para paniwalaang ilegal, panloloko, o delikado sa mga pasyente.
+Refusing|Negarse|Відмова|الرفض|خودداری|Pagtanggi
+Nobody can be punished for refusing to take part in it.|Nadie puede ser castigado por negarse a participar en eso.|Нікого не можна карати за відмову брати в цьому участь.|ممنوع معاقبة أي حدا رفض يشارك فيه.|کسی به خاطر شرکت نکردن در اون مجازات نمی‌شه.|Bawal parusahan ang tumangging makisali rito.
+Reporting to the Government|Denuncia ante el gobierno|Звернення до державних органів|التبليغ للحكومة|گزارش به دولت|Pag-report sa gobyerno
+A supervisor gets a written notice first, unless a supervisor already knows or it is an emergency.|Primero se avisa por escrito a un supervisor, a menos que un supervisor ya lo sepa o sea una emergencia.|Спершу письмово повідомляють керівника, якщо керівник ще не знає і це не надзвичайна ситуація.|بالأول بيتقدّم بلاغ مكتوب للمشرف، إلا إذا في مشرف بيعرف من قبل أو كانت حالة طارئة.|اول به سرپرست کتبی خبر داده می‌شه، مگر این‌که سرپرستی از قبل بدونه یا وضعیت اضطراری باشه.|Uunahing bigyan ng nakasulat na notice ang supervisor, maliban kung alam na ito ng isang supervisor o emergency ito.
+Gender Equity Notice|Aviso de igualdad de género|Рівність статей|إشعار المساواة بين الجنسين|اطلاعیه برابری جنسیتی|Gender equity notice
+Employer|Empleador|Роботодавець|صاحب العمل|کارفرما|Employer
+Overtime Rate|Pago de horas extra|Оплата понаднормових|أجر الساعات الإضافية|نرخ اضافه‌کاری|Overtime rate
+Pay Schedule|Frecuencia de pago|Графік виплат|جدول الدفع|زمان‌بندی پرداخت|Iskedyul ng sahod
+Every Two Weeks|Cada dos semanas|Кожні два тижні|كل أسبوعين|هر دو هفته|Kada dalawang linggo
+Payday|Día de pago|День виплати|يوم الدفع|روز پرداخت|Araw ng sahod
+Friday|Viernes|П’ятниця|الجمعة|جمعه|Biyernes
+Have This Nearby|Ten esto a la mano|Тримайте під рукою|خلّي هالشي جنبك|اینو دم دست داشته باشید|Ihanda na ito
+An electronic signature has the same legal effect as a signature on paper.|La firma electrónica tiene la misma validez legal que la firma en papel.|Електронний підпис має таку саму юридичну силу, як і підпис на папері.|للتوقيع الإلكتروني الأثر القانوني نفسه للتوقيع على الورق.|امضای الکترونیکی همان اعتبار قانونی امضای روی کاغذ را دارد.|Ang electronic signature ay may parehong bisa sa batas gaya ng pirma sa papel.
+That didn’t save. Please try again.|No se guardó. Inténtalo de nuevo.|Не вдалося зберегти. Спробуйте ще раз.|ما انحفظ. جرّب مرة تانية.|ذخیره نشد. لطفاً دوباره امتحان کنید.|Hindi na-save. Pakisubukan ulit.
+The photo couldn’t be saved. Please try another one.|No se pudo guardar la foto. Prueba con otra.|Не вдалося зберегти фото. Спробуйте інше.|ما انحفظت الصورة. جرّب صورة تانية.|عکس ذخیره نشد. لطفاً یه عکس دیگه امتحان کنید.|Hindi na-save ang picture. Pakisubukan ang iba.
+`.trim().split('\n').map(l=>l.split('|'));
+/* each language counts in its own way: Ukrainian and Arabic change the word with the number, and Farsi has its own digits */
+const ln=n=>n+([4,6,9].includes(n%10)?' na':'');
+const um=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>1&&n%10<5&&(n%100<12||n%100>14)?b:c;
+const am=(n,one,two,few,many)=>n===1?one:n===2?two:n+' '+(n<11?few:many),AM=n=>am(n,'دقيقة وحدة','دقيقتين','دقايق','دقيقة'),ua=n=>n+' '+um(n,'хвилину','хвилини','хвилин'),em=n=>n+(n===1?' minuto':' minutos'),fd=n=>String(n).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]);
+/* sentences with a name, a date or a number in them */
+const LINES=[
+ [/^Welcome, (.+)\.$/,a=>`¡Hola, ${a}!`,a=>`Раді вас бачити, ${a}!`,a=>`أهلا وسهلا، \u2068${a}\u2069!`,a=>`${a} عزیز، خوش اومدید.`,a=>`Kumusta, ${a}!`],
+ [/^All Done, (.+)\.$/,a=>`¡Listo, ${a}!`,a=>`Усе готово, ${a}!`,a=>`كل شي جاهز، \u2068${a}\u2069!`,a=>`${a} عزیز، همه‌چیز آماده‌ست.`,a=>`Ayos na lahat, ${a}!`],
+ [/^Your first day is (.+)\.$/,a=>`Tu primer día es el ${a}.`,a=>`Ваш перший робочий день\u00a0— ${a}.`,a=>`أول يوم شغل: ${a}.`,a=>`اولین روز کارتون ${a} هست.`,a=>`Sa ${a} ang first day mo.`],
+ [/^Women’s (\w+)$/,z=>`Mujer ${z}`,z=>`Жіночий ${z}`,z=>`نسائي \u2066${z}\u2069`,z=>`زنانه \u2066${z}\u2069`,z=>`Pambabae ${z}`],
+ [/^Men’s (\w+)$/,z=>`Hombre ${z}`,z=>`Чоловічий ${z}`,z=>`رجالي \u2066${z}\u2069`,z=>`مردانه \u2066${z}\u2069`,z=>`Panlalaki ${z}`],
+ [/^(\d+)% Complete$/,n=>`${n}% completado`,n=>`Готово ${n}%`,n=>`خلص ${n}%`,n=>`${fd(n)}٪ تموم شده`,n=>`${n}% tapos na`],
+ [/^\. It will take about 5 minutes, and you can sign electronically at the end\.$/,()=>'. Son unos 5 minutos, y puedes firmar en línea al final.',()=>'. Це хвилин на 5, а наприкінці все можна підписати онлайн.',()=>'. كلها حوالي 5 دقايق، والتوقيع أونلاين بالآخر.',()=>' پر بشه. حدود ۵ دقیقه طول می‌کشه و آخرش می‌تونید آنلاین امضا کنید.',()=>'. Mga 5 minuto lang ’to, at puwede kang mag-sign online sa dulo.'],
+ [/^Finished in (\d+) minutes?\.$/,n=>`Terminaste en ${em(+n)}.`,n=>`Це зайняло ${ua(+n)}.`,n=>`كلها أخدت ${AM(+n)}.`,n=>`توی ${fd(n)} دقیقه تموم شد.`,n=>`Natapos mo sa loob ng ${ln(+n)} minuto.`],
+ [/^(\d+) Items? Left$/,n=>+n===1?'Falta 1 respuesta':`Faltan ${n} respuestas`,n=>+n===1?'Залишилася 1 відповідь':`Залишилося ${n} ${um(+n,'відповідь','відповіді','відповідей')}`,n=>+n===1?'باقي جواب واحد':+n===2?'باقي جوابين':`باقي ${n} ${+n<11?'أجوبة':'جواب'}`,n=>`${fd(n)} تا جواب مونده`,n=>`${ln(+n)} sagot na lang ang kulang`],
+ [/^(\$[\d,.]+) an Hour$/,a=>a+' por hora',a=>a+' за годину',a=>`\u2066${a}\u2069 للساعة`,a=>`ساعتی \u2066${a}\u2069`,a=>a+' kada oras'],
+ [/^(.+), Manager$/,a=>a+', gerente',a=>a+', керівник',a=>a+'، الإدارة',a=>'مدیر: '+a,a=>a+', manager'],
+ [/^(\$[\d,.]+) a Year$/,a=>a+' al año',a=>a+' на рік',a=>`\u2066${a}\u2069 بالسنة`,a=>`سالی \u2066${a}\u2069`,a=>a+' kada taon']];
+function say(s,code){const k=LANGS.findIndex(l=>l[1]===code),t=s.trim();if(k<1||!t)return s;const one=x=>WORDS.find(w=>w[0]===x)?.[k]||(()=>{for(const l of LINES){const m=l[0].exec(x);if(m)return l[k](...m.slice(1).map(y=>WORDS.find(w=>w[0]===y)?.[k]||y));}})();
+  let r=one(t);if(!r&&t.includes(', ')){const p=t.split(', ').map(x=>one(x)||x);if(p.join(', ')!==t)r=p.join(', ');}return r?s.replace(t,()=>r):s;}
+function sayAll(root,code){if(code==='en')return;if(root.nodeType===3){const r=say(root.data,code);if(r!==root.data)root.data=r;return;}if(root.nodeType!==1)return;
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);while(w.nextNode())if(!w.currentNode.parentElement.closest('.ink,.glm,.fk,.dtx,style')){const r=w.currentNode.parentElement.tagName==='OUTPUT'&&code==='fa'?fd(w.currentNode.data):say(w.currentNode.data,code);if(r!==w.currentNode.data)w.currentNode.data=r;}
+  [root,...root.querySelectorAll('[aria-label]')].forEach(e=>{const a=e.getAttribute('aria-label');if(a)e.setAttribute('aria-label',say(a,code));});}
