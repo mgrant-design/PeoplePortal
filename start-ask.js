@@ -31,12 +31,13 @@ async function ask(){
   if(!live())return;
   const line=me.line=new window.retellClientJsSdk.RetellWebClient();
   const start=()=>{if(!live()||me.live)return;me.live=Date.now();face(BARS,'Listening');if(small)put('rq',say('Listening',code()));words(me,c);};
-  line.on('call_started',start);
+  /* Listening shows once the sound really gets through, a moment after the call begins */
+  line.on('call_started',()=>{const pc=line.transport&&line.transport.pc,go=()=>/connected|completed/.test(pc.iceConnectionState)&&start();if(!pc)return start();go();pc.addEventListener('iceconnectionstatechange',go);});
   /* how loud Riley is, so the button knows when the answer has been said */
   line.on('audio',a=>{let t=0;for(const x of a)t+=x*x;if(Math.sqrt(t/a.length)>.008){me.loud=Date.now();if(me.told)me.heard=1;}});
   line.on('call_ended',()=>{if(live()){me.line=null;me.answer?hush(1):me.seen?sorry('The question didn’t go through. Please try again.'):hush();}});
   line.on('error',async()=>{if(!live())return;me.line=null;const p=await navigator.permissions?.query({name:'microphone'}).catch(()=>null);if(live())sorry(!navigator.mediaDevices||p&&p.state!=='granted'?'The microphone is turned off for this page.':'The question didn’t go through. Please try again.');});
-  me.watch=setInterval(()=>{const now=Date.now();if(!live()||!me.live)return;
+  me.watch=setInterval(()=>{const now=Date.now();if(!live())return;if(!me.live){if(now-me.began>25000)sorry('The question didn’t go through. Please try again.');return;}
     /* nothing was asked */
     if(!me.seen&&now-me.live>15000)return hush();
     if(!me.told||document.hidden)return;
