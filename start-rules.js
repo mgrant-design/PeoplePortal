@@ -32,6 +32,8 @@
   function questions(v, c) {
     const l = [], q = (id, part, t, k, o) => l.push({ id, part, t, k, ...o }), skip = 'Skip for Now';
     q('hello', '', 'Welcome, ' + c.first + '.', 'hello');
+    /* signing by hand skips every question */
+    if (v.paper) { q('paper', '', 'Paper Forms', 'paper'); q('end', '', '', 'end'); return l; }
     q('bg', RS, 'Background Check', 'pick', { p: 'Pure Dental may obtain a background report about you from HireRight, a consumer reporting agency, for employment purposes.', opts: BG });
     q('photo', '', 'Driver’s License', 'photo', { p: 'Personal information will be filled in automatically from the photo.', skip: 'Type It Instead' });
     q('right', PI, PI, 'facts', { boxes: about(c), skip });
@@ -152,7 +154,7 @@
       ...(/Decl/.test(v.hep || '') ? [['hep', 'Hepatitis B Vaccine', done('cpr'), 'Declined']] : []),
     ];
   }
-  const unsigned = (v, c) => forms(v, c).filter(f => f[2] && !(v.signed || {})[f[0]]);
+  const unsigned = (v, c) => (v.paper ? ((v.signed || {}).paper ? [] : [['paper', 'Paper Forms', true, '']]) : forms(v, c)).filter(f => f[2] && !(v.signed || {})[f[0]]);
   const asked = (v, c) => questions(v, c).filter(q => q.part);
   const answered = (v, c, q) => (q.id === 'sign' ? Object.keys(v.signed || {}).length > 0 && !unsigned(v, c).length : !!(v.ok || {})[q.id]);
   const missing = (v, c) => asked(v, c).filter(q => q.id !== 'sign' && !answered(v, c, q));
@@ -169,6 +171,7 @@
 
   /* where each part stands, for the Onboarding page: [{ key, left, begun }] */
   function parts(v, c) {
+    if (v.paper) { const left = (v.signed || {}).paper ? 0 : 1; return PARTS.filter(p => p !== LC || c.clinical).map(key => ({ key, left, begun: !left })); }
     const l = asked(v, c);
     return PARTS.filter(p => l.some(q => q.part === p)).map(p => {
       const mine = l.filter(q => q.part === p);

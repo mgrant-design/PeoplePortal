@@ -425,3 +425,15 @@ main:has(.gov) .lgw{z-index:auto}
 .gd .fin .ghi ul:has(>:nth-child(8)) li{line-height:20px}
 .gd .fin .ghi:has(li:nth-child(8)) section{padding-block:10px 11px}
 @keyframes gscan{from{transform:translateY(-46px)}to{transform:translateY(190px)}}
+/* signing by hand */
+.gd .gpp{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin:26px auto 0;max-width:440px}
+.gd .gpp .btn{flex:1 1 190px;justify-content:center;min-height:46px;font-size:15px}
+.gd .gpp [aria-busy]{cursor:progress;opacity:.75}
+.gd .own .gq .quiet{margin-top:20px}
+.gd .own .gq p{max-width:430px;margin-inline:auto;text-wrap:balance}
+.gd .gpf{list-style:none;margin:22px auto 0;padding:0;max-width:440px;max-height:150px;overflow-y:auto;border:1px solid var(--line);border-radius:var(--r-sm)}
+.gd .gpf li{display:flex;align-items:center;gap:10px;padding:7px 8px 7px 14px;border-top:1px solid var(--line);font-size:14.5px;text-align:start}
+.gd .gpf li:first-child{border-top:0}
+.gd .gpf li>svg{width:16px;height:16px;flex:none;color:var(--accent-strong)}
+.gd .gpf li span{flex:1;min-width:0;overflow-wrap:anywhere}
+.gd .gpf .ats-x{position:static;margin:0;flex:none}

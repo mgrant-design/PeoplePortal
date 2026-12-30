@@ -9,12 +9,16 @@
      lang   { lang }             the language they read the page in
      answer { id, values, skip } one page of answers. skip saves what is there and moves on
      line   { form, lines }      lines they changed on a tax form itself: form is 'w4', 'ny' or 'nj'
+     paper  { on }               sign by hand, or go back to filling out online
+     page   { data, name }       one uploaded page or file; unpage { id } takes one away
+     finish                      every page is in: they become the signed copy
      photo  { data, name }       the photo of their CPR card, or '' to remove it
      sign   { sign }             { t: their name } or { d: the drawn line, b: its box }: signs every form that is ready
      unsign                      takes the signature off
 
    The answers are kept in private storage (_shared/startdata.js), never in the browser. */
 
+const crypto = require('crypto');
 const { cosmosConfigured, cosmos, listAll, collPath, strip } = require('../_shared/cosmos');
 const ob = require('../_shared/onboarding');
 const data = require('../_shared/startdata');
@@ -26,7 +30,7 @@ const { logAudit } = require('../_shared/audit');
 const { siteOrigin } = require('../_shared/texts');
 
 const GONE = 'This link is no longer open. Please reply to the email it came in.';
-const PHOTO_MAX = 6 * 1024 * 1024, TEXT_MAX = 120;
+const PHOTO_MAX = 6 * 1024 * 1024, FILE_MAX = 15 * 1024 * 1024, PAGES_MAX = 40, TEXT_MAX = 120;
 class Refused extends Error { constructor(status, message) { super(message); this.status = status; } }
 const text = (x) => String(x == null ? '' : x).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, TEXT_MAX);
 
@@ -81,6 +85,14 @@ module.exports = async function (context, req) {
         return f ? file(f, input.file === 'handbook' ? 'Handbook.pdf' : 'Patient Privacy Policy.pdf') : answer(404, { error: 'That file isn’t available.' });
       }
       const { v } = await data.readAnswers(run);
+      if (input.file === 'paper') {
+        const { v } = await data.readAnswers(run), known = Object.fromEntries(['first', 'last', 'street', 'apt', 'city', 'state', 'zip', 'cell', 'mail'].map(k => [k, (v || first)[k] || '']));
+        return file({ data: await data.build({ v: { ...known, lang: rules.LANGS.includes(input.lang) ? input.lang : 'en' }, c, start: run.start }, { paper: true }) }, 'New Hire Forms.pdf');
+      }
+      if (input.file === 'forms' && v && v.paper && (v.signed || {}).paper) {
+        const f = await data.readFile(v.files[v.files.length - 1]);
+        return f ? file(f, 'New Hire Forms.pdf') : answer(404, { error: 'That file isn’t available.' });
+      }
       if (input.file === 'forms') {
         if (!v || !Object.keys(v.signed || {}).length) return answer(404, { error: 'The forms aren’t signed yet.' });
         return file({ data: await data.build({ v, c, start: run.start, check: v.check }, { hideSsn: true }) }, 'New Hire Forms.pdf');
@@ -89,8 +101,9 @@ module.exports = async function (context, req) {
     }
 
     const now = Date.now(), lang = rules.LANGS.includes(input.lang) ? input.lang : '';
-    let changed = '';
+    let changed = '', gone = [];
     const next = await data.changeAnswers(run, first, async (was) => {
+      gone = [];
       let v = { ...was, ok: { ...was.ok }, skip: { ...was.skip }, signed: { ...was.signed } };
       const unsign = (id) => { rules.unsign(v, id); if (!Object.keys(v.signed).length) delete v.sign; };
       const held = (id) => JSON.stringify((rules.FIELDS[id] || []).map(k => v[k] || '').concat(id === 'right' ? v.ssn || '' : '', id === 'bank' ? v.acct || '' : ''));
@@ -102,7 +115,36 @@ module.exports = async function (context, req) {
       };
       if (lang) v.lang = lang;
       if (input.action === 'lang') return v;
-      if (input.action === 'agree') return { ...v, agreedAt: v.agreedAt || now };
+      const online = () => { gone.push(...(v.pages || []).map(p => p.path)); delete v.paper; delete v.pages; v.signed = {}; delete v.sign; };
+      if (input.action === 'agree') { if (v.paper) online(); return { ...v, agreedAt: v.agreedAt || now }; }
+      if (input.action === 'paper') { if (input.on === false) { if (v.paper) online(); } else if (!v.paper) { v.paper = 1; v.signed = {}; delete v.sign; } return v; }
+      if (v.paper) {
+        if (input.action === 'page') {
+          const m = /^data:(image\/(?:jpeg|png)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/.exec(String(input.data || '')), bytes = m && Buffer.from(m[2], 'base64');
+          if ((v.pages || []).length >= PAGES_MAX) throw new Refused(400, 'No more files can be added.');
+          const f = bytes && bytes.length && bytes.length <= FILE_MAX && { data: bytes, type: m[1] };
+          if (!f || !(await data.join([f]).catch(() => null))) throw new Refused(400, 'The file couldn’t be opened. Please try another one.');
+          const id = crypto.randomBytes(6).toString('hex'), path = `${run.id}/page-${id}.${{ 'image/jpeg': 'jpg', 'image/png': 'png' }[m[1]] || 'pdf'}`;
+          await data.writeFile(path, bytes, m[1]);
+          v.pages = [...(v.pages || []), { id, path, type: m[1], name: text(input.name) || 'Signed Forms' }]; v.signed = {}; delete v.sign;
+          return v;
+        }
+        if (input.action === 'unpage') {
+          gone.push(...(v.pages || []).filter(p => p.id === input.id).map(p => p.path));
+          v.pages = (v.pages || []).filter(p => p.id !== input.id); v.signed = {}; delete v.sign;
+          return v;
+        }
+        if (input.action === 'finish') {
+          if (!(v.pages || []).length) throw new Refused(409, 'There is nothing to finish yet.');
+          const got = await Promise.all(v.pages.map(async p => ({ type: p.type, data: ((await data.readFile(p.path)) || {}).data })));
+          if (got.some(f => !f.data)) throw new Error('an uploaded page is missing');
+          await data.writeFile(signedPath(run, now), await data.join(got), 'application/pdf');
+          v.files = [...(v.files || []), signedPath(run, now)]; v.sign = { up: 1 }; v.signed = Object.fromEntries(['paper', 'tax', 'i9', 'dd'].map(k => [k, now]));
+          changed = 'sign';
+          return v;
+        }
+        throw new Refused(409, 'These forms are being signed on paper.');
+      }
       if (!v.agreedAt) throw new Refused(409, 'Please open the first page and press I Agree.');
       if (input.action === 'answer') {
         const id = String(input.id || ''), q = rules.questions(v, c).find(x => x.id === id), given = input.values || {};
@@ -164,6 +206,7 @@ module.exports = async function (context, req) {
       throw new Refused(400, 'Unknown action');
     });
 
+    for (const path of gone) await data.removeFile(path).catch(e => context.log.error('an uploaded page was not removed', e));
     if (changed === 'right' || changed === 'emer') await toRecord(context, run, next, changed);
     const done = data.progress(next, c, run.forms), finished = !!done.signedAt && !(run.forms || {}).signedAt;
     if (input.action !== 'lang' || !run.forms) {

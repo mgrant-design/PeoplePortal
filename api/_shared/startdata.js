@@ -6,6 +6,7 @@
      <run id>/answers.json   the answers and the signature
      <run id>/signed-….pdf   the forms as signed
      <run id>/cpr-….jpg      the photo of a CPR card
+     <run id>/page-….jpg     each page uploaded by someone who signed by hand
    The run itself carries only where they stand (run.forms), so nothing else in the portal
    ever reads the answers by accident. */
 
@@ -49,6 +50,7 @@ async function readFile(path) {
 async function writeFile(path, data, type, conditions) {
   await (await container()).getBlockBlobClient(path).uploadData(data, { blobHTTPHeaders: { blobContentType: type }, ...(conditions ? { conditions } : {}) });
 }
+const removeFile = async (path) => (await container()).getBlockBlobClient(path).deleteIfExists();
 const answersAt = (run) => run.id + '/answers.json';
 async function readAnswers(run) {
   const f = await readFile(answersAt(run));
@@ -123,18 +125,18 @@ async function load(run) {
 
 /* where they stand, kept on the run */
 function progress(v, c, had) {
-  const left = rules.missing(v, c).length, signed = Object.values(v.signed || {});
+  const left = v.paper ? +!(v.signed || {}).paper : rules.missing(v, c).length, signed = Object.values(v.signed || {});
   const all = !left && signed.length > 0 && !rules.unsigned(v, c).length;
   /* what HR already typed into Paychex counts only for the signature it was read from */
   const entered = Object.fromEntries(Object.entries((had || {}).entered || {}).filter(([f, e]) => e.signed === (v.signed || {})[f]));
   return { ...(had || {}), entered, agreedAt: v.agreedAt || '', lang: v.lang || 'en', bg: v.bg || '', parts: rules.parts(v, c), left, signedAt: all ? Math.max(...signed) : 0,
-    signed: v.signed || {}, ...(v.cpr ? { cpr: true } : {}), ...(v.size ? { size: v.size } : {}), at: Date.now() };
+    signed: v.signed || {}, paper: !!v.paper, ...(v.cpr ? { cpr: true } : {}), ...(v.size ? { size: v.size } : {}), at: Date.now() };
 }
 
 /* what the page gets back: everything they typed, except their Social Security and account numbers */
 function shown(v) {
-  const { ssn, acct, cpr, cprName, files, check, ...rest } = v;
-  return { ...rest, ssnEnd: rules.digits(ssn).slice(-4), acctEnd: acct ? rules.digits(acct).slice(-4) : v.acctEnd || '', cp: cpr ? cprName : '' };
+  const { ssn, acct, cpr, cprName, files, check, pages, ...rest } = v;
+  return { ...rest, ssnEnd: rules.digits(ssn).slice(-4), acctEnd: acct ? rules.digits(acct).slice(-4) : v.acctEnd || '', cp: cpr ? cprName : '', pages: (pages || []).map(p => ({ id: p.id, name: p.name })) };
 }
 
-module.exports = { FILES, newToken, linkOf, open, holds, remote, readFile, writeFile, readAnswers, changeAnswers, splitAddress, startingAnswers, payOf, firstPay, context, load, progress, shown, build: forms.build };
+module.exports = { FILES, newToken, linkOf, open, holds, remote, readFile, writeFile, removeFile, join: forms.join, readAnswers, changeAnswers, splitAddress, startingAnswers, payOf, firstPay, context, load, progress, shown, build: forms.build };

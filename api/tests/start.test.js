@@ -28,6 +28,7 @@ function setup({ role = 'Dental Assistant', kind = 'assistant', office = 'Manorv
   } });
   require(path.join(API, '_shared', 'blobs.js')).containerClient = () => ({ createIfNotExists: async () => {}, getBlockBlobClient: (p) => ({
     download: async () => { if (!files[p]) throw Object.assign(new Error('none'), { statusCode: 404 }); return { etag: files[p].etag, contentType: files[p].type, readableStreamBody: Readable.from([files[p].data]) }; },
+    deleteIfExists: async () => { delete files[p]; },
     uploadData: async (d, o) => { const c = o.conditions || {}, f = files[p]; if ((c.ifMatch && (!f || f.etag !== c.ifMatch)) || (c.ifNoneMatch === '*' && f)) throw Object.assign(new Error('changed'), { statusCode: 412 }); files[p] = { data: Buffer.from(d), etag: '"' + (++n) + '"', type: o.blobHTTPHeaders.blobContentType }; },
   }) });
   require(path.join(API, '_shared', 'outbound.js')).sendEmail = async (m) => { mails.push(m); return { sent: true }; };
@@ -234,4 +235,26 @@ test('the barcode on the back of a license fills in who they are and where they 
   assert.deepEqual(licenseOf('@\n\x1e\rANSI 636001080002DL00410278ZN03190008DLDAQ000000000\nDCSPRATT\nDDEN\nDACOWEN\nDADJAMES\nDBB04021999\nDAG12 MIDDLE ROAD APT 2B\nDAIMEDFORD\nDAJNY\nDAK117630000'),
     { first: 'Owen', middle: 'James', last: 'Pratt', dob: '1999-04-02', street: '12 Middle Road', apt: '2B', city: 'Medford', state: 'NY', zip: '11763' });
   assert.equal(licenseOf('not a license'), null);
+});
+test('signing on paper: the packet, the uploaded pages, and the signed copy', async () => {
+  const s = setup(), { PDFDocument } = require('pdf-lib'), png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const packet = await s.get({ file: 'paper', lang: 'en' });
+  assert.equal((await PDFDocument.load(packet.body)).getPageCount(), 3);
+  let r = await s.post({ action: 'paper' });
+  assert.ok(r.body.v.paper);
+  assert.equal((await s.post({ action: 'finish' })).status, 409);
+  assert.equal((await s.post({ action: 'page', name: 'x.pdf', data: 'data:application/pdf;base64,' + Buffer.from('not a pdf').toString('base64') })).status, 400);
+  await s.post({ action: 'page', name: 'one.png', data: png });
+  r = await s.post({ action: 'page', name: 'two.png', data: png });
+  assert.deepEqual(r.body.v.pages.map(p => p.name), ['one.png', 'two.png']); assert.doesNotMatch(r.raw, /page-/);
+  r = await s.post({ action: 'unpage', id: r.body.v.pages[0].id });
+  assert.equal(Object.keys(s.files).filter(f => /page-/.test(f)).length, 1);
+  assert.equal((await s.post({ action: 'finish' })).status, 200);
+  const run = s.docs.appState['onb-n1'];
+  assert.ok(run.forms.signedAt && run.forms.paper); assert.equal(run.forms.left, 0); assert.equal(s.mails.length, 1);
+  assert.equal((await PDFDocument.load((await s.get({ file: 'forms' })).body)).getPageCount(), 1);
+  /* going back online takes the pages away and asks everything again */
+  r = await s.post({ action: 'agree', lang: 'en' });
+  assert.ok(!r.body.v.paper && !r.body.v.pages.length && !Object.keys(r.body.v.signed).length);
+  assert.equal(Object.keys(s.files).filter(f => /page-/.test(f)).length, 0); assert.equal(s.docs.appState['onb-n1'].forms.signedAt, 0);
 });

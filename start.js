@@ -1,12 +1,12 @@
 /* start.js — the new hire forms, opened from the link in the welcome email (api/start). Plain JS, like
    offersign.js: a new hire has no account and no sign-in yet.
    start-rules.js has the questions, start-words.js the languages, start-forms.js and start-tax.js what
-   the Read buttons open, start-scan.js the license reader. Every page of answers is saved as they leave it, so the same link opens where
+   the Read buttons open, start-scan.js the license reader, start-paper.js the forms to print. Every page of answers is saved as they leave it, so the same link opens where
    they left off. What is typed on the open page is in D until then; nothing is kept in the browser. */
 const R=window.PD_START_RULES,TOKEN=new URLSearchParams(location.search).get('t')||'';
 let C=null,V=null,DAY={},EMAILED=false,LOC='en-US';
 /* where they are: the page, whether it was opened from the last page to fix something, and what they typed on it */
-let at='hello',ret='',review=false,fixing=false,D={},drawing=null,wide=null,problem='',shot=null;
+let at='hello',ret='',review=false,fixing=false,D={},drawing=null,wide=null,problem='',shot=null,took=false;
 
 /* ---- pictures ---- */
 const ic=(d,w)=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'+(w||1.7)+'" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>';
@@ -87,6 +87,18 @@ async function shrink(f){
   try{const i=new Image();i.src=url;await i.decode();const k=Math.min(1,1800/Math.max(i.naturalWidth,i.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(i.naturalWidth*k);c.height=Math.round(i.naturalHeight*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.85);}
   catch(e){return read(f);}finally{URL.revokeObjectURL(url);}}
 
+/* ---- signing by hand ---- */
+async function download(x){if(download.on)return;download.on=1;problem='';x.setAttribute('aria-busy','true');
+  try{const r=await fetch('/api/start?file=paper&lang='+code()+'&t='+TOKEN,{cache:'no-store'});if(!r.ok)throw new Error('forms '+r.status);
+    const u=URL.createObjectURL(new Blob([await paperForms(await r.arrayBuffer())],{type:'application/pdf'})),a=document.createElement('a');a.href=u;a.download='New Hire Forms.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);took=true;}
+  catch(e){console.error(e);problem='The forms couldn’t be downloaded. Please try again.';}download.on=0;if(at==='paper')show();}
+/* each file shows in the list at once and is saved behind it; one that can't be saved leaves the list */
+function pages(files){if(!files.length)return;problem='';V.signed={};delete V.sign;
+  for(const f of files){const mine={name:f.name};V.pages=[...(V.pages||[]),mine];
+    shrink(f).then(data=>save({action:'page',data,name:f.name})).then(()=>at==='paper'&&show(),()=>{V.pages=(V.pages||[]).filter(p=>p!==mine);problem=problem||'The file couldn’t be opened. Please try another one.';if(at==='paper')show();});}
+  show();}
+async function finish(){if(finish.on)return;finish.on=1;try{do await line;while(waiting);if((V.pages||[]).some(p=>!p.id))return;await save({action:'finish'});go('end');}catch(e){}finally{finish.on=0;}}
+
 /* ---- moving between pages ---- */
 const place=()=>({at,ret,review,fixing}),same=(a,b)=>['at','ret','review','fixing'].every(k=>(a[k]||'')===(b[k]||''));let returning=false;
 function track(){const z=place(),o=history.state;if(!o||!o.at||returning)history.replaceState(z,'');else if(!same(o,z))history.pushState(z,'');returning=false;}
@@ -95,7 +107,7 @@ addEventListener('popstate',e=>{if(!V)return;const o=$('.gov');if(o)return o.off
   if(same(z,place())||!qs().some(x=>x.id===z.at))return history.back();
   returning=true;ret=z.ret||'';review=!!z.review;go(z.at,{fix:z.fixing});});
 function go(id,{fix=false,keep=false}={}){flush();if(shot&&id!=='photo'){URL.revokeObjectURL(shot.url);shot=null;}at=id;fixing=fix;if(!keep){D={};problem='';}show();scrollTo(0,0);}
-const home=()=>{ret='';go(gaps().length||unsigned().length||!V.sign?'sign':'end');};
+const home=()=>{ret='';if(V.paper)return go(V.signed.paper?'end':'paper');go(gaps().length||unsigned().length||!V.sign?'sign':'end');};
 function onward(q){const l=qs(),i=l.findIndex(x=>x.id===q.id);
   if(ret==='one'){const t=/^tax/.test(q.id)&&l.slice(i+1).find(x=>x.part===q.part&&!okd(x));if(t)return go(t.id);
     const more=q.id==='us'&&l[i+1].id==='num'&&!okd(l[i+1]);return more?go('num'):home();}
@@ -115,7 +127,8 @@ function leave(q,skip){const values={};for(const k of R.FIELDS[q.id]||[])if(k in
 /* with everything but the last boxes known, the page shows it as it stands, and asks only for those */
 const REST=['ssn','size'],known=q=>!q.boxes.some(f=>!REST.includes(f[0])&&R.lacks(V,{boxes:[f]}).length),edits=q=>q.k==='facts'&&(fixing||!known(q));
 function body(q){const v=all();
-  if(q.k==='hello')return '<p class="plan">Before then, we will have you answer a few questions to fill out the <a href="#" role="button" class="inl" data-full="New Hire Paperwork">new hire paperwork</a>. It will take about 5 minutes, and you can sign electronically at the end.</p><div class="ghi one"><section><h3>Have These Nearby</h3><ul>'+[[IDC,'Driver’s License'],[BANK,'Bank Info'],...(C.clinical?[[HEART,'CPR Card']]:[])].map(li).join('')+'</ul></section></div><div class="gst"><button type="button" class="btn btn-primary" data-agree>I Agree</button></div>';
+  if(q.k==='hello')return '<p class="plan">Before then, we will have you answer a few questions to fill out the <a href="#" role="button" class="inl" data-full="New Hire Paperwork">new hire paperwork</a>. It will take about 5 minutes, and you can sign electronically at the end.</p><div class="ghi one"><section><h3>Have These Nearby</h3><ul>'+[[IDC,'Driver’s License'],[BANK,'Bank Info'],...(C.clinical?[[HEART,'CPR Card']]:[])].map(li).join('')+'</ul></section></div><div class="gst"><button type="button" class="btn btn-primary" data-agree>I Agree</button><button type="button" class="quiet" data-paper>Use Paper Forms</button></div>';
+  if(q.k==='paper'){const p=V.pages||[],big=(on,k,t)=>'<button type="button" class="btn '+(on?'btn-primary':'btn-ghost')+'" data-'+k+'>'+t+'</button>';return (p.length?'<ul class="gpf">'+p.map((x,i)=>'<li>'+TICK+'<span dir="auto" data-own>'+esc(x.name)+'</span><button type="button" class="ats-x" aria-label="Remove" data-drop="'+i+'">'+XX+'</button></li>').join('')+'</ul>':'')+'<div class="gpp">'+(p.length?big(0,'up','Add More')+big(1,'finish','Finish'):big(!took,'forms','Download Forms')+big(took,'up','Upload Signed Copy'))+'</div><input type="file" accept="image/*,.pdf" multiple hidden><button type="button" class="quiet" data-online>Fill Out Online</button>';}
   if(q.k==='facts')return edits(q)?'<div class="ats-fm tight">'+q.boxes.map(field).join('')+'</div>':'<button type="button" class="glink ged" data-fix>Edit</button>'+facts([['Name',R.fullName(V)],['Other Last Names',V.other||'None',!V.other],['Birthday',date(V.dob,{month:'long',day:'numeric',year:'numeric'})],['Address',V.street+(V.apt?', '+V.apt:'')+', '+V.city+', '+V.state+' '+V.zip],['Phone',V.cell],['Email',V.mail]])+'<div class="ats-fm">'+q.boxes.filter(f=>REST.includes(f[0])).map((f,i,l)=>field([f[0],f[1],6/l.length,...f.slice(3)])).join('')+'</div>';
   if(q.k==='photo')return shot?'<div class="gshot'+(shot.v?' ok':'')+'"><img alt="" src="'+shot.url+'"><u></u></div>':'<button type="button" class="gcam" data-snap>'+CARD+'<b>Take Photo</b><small>Back of the Card</small></button>';
   if(q.k==='group')return '<div class="gsc gdt">'+q.groups.map(w=>'<div>'+w.map(g=>'<div data-r="'+g[0]+'"><b>'+g[1]+'</b>'+(g[3]?'<small>'+g[3]+'</small>':'')+'<div class="gsz'+(g[2]===R.NUM?' num':'')+'">'+g[2].map(o=>'<button type="button" data-y="'+g[0]+'" data-w="'+o+'" aria-pressed="'+(v[g[0]]===o)+'">'+o+'</button>').join('')+'</div></div>').join('')+'</div>').join('')+'</div>';
@@ -133,16 +146,16 @@ function body(q){const v=all();
 
 function talk(){const g=LANGS.find(x=>x[1]===code())||LANGS[0];LOC=g[3];document.documentElement.lang=box.lang=lgb.lang=g[1];box.dir=g[2]?'rtl':'ltr';lgb.lastElementChild.textContent=g[0];document.getElementById('who').textContent=say('New Hire',g[1]);}
 function show(){if(at==='emer'&&V.married==='Yes'&&V.rel==null&&D.rel==null)D.rel='Spouse';talk();
-  if(at==='end'&&(gaps().length||unsigned().length)&&!review)at='sign';
+  if(at==='end'&&(gaps().length||unsigned().length)&&!review)at=V.paper?'paper':'sign';
   const l=qs(),q=l.find(x=>x.id===at)||l[0],i=l.indexOf(q);at=q.id;
   const end=q.k==='end',hi=q.k==='hello',fin=end&&!review,g=q.k==='sign'?gaps().length:0,u=unsigned(),asked=R.asked(V,C),left=asked.filter(x=>!okd(x)).length;
-  const times=Object.values(V.signed),took=Math.max(1,Math.round((Math.max(0,...times)-V.agreedAt)/60000));
+  const own=q.k==='paper',times=Object.values(V.signed),mins=Math.max(1,Math.round((Math.max(0,...times)-V.agreedAt)/60000));
   const t=end?(review?'Change Something':'All Done, '+C.first+'.'):g?g+(g===1?' Item Left':' Items Left'):q.t;
-  const p=end?(fin&&took<=5?'Finished in '+took+(took===1?' minute.':' minutes.'):''):hi?(DAY.start?'Your first day is '+date(DAY.start)+'.':''):edits(q)?'':q.p||'';
-  const next=end||hi||q.id==='bg'||q.k==='photo'&&!(shot&&shot.v)||q.k==='sign'&&(g||u.length||!V.sign)?'':q.k==='sign'?'Finish':'Next';
+  const p=end?(fin&&!V.paper&&mins<=5?'Finished in '+mins+(mins===1?' minute.':' minutes.'):''):own?(DAY.start?'The forms can be signed by hand, then scanned or photographed and uploaded here before '+date(DAY.start)+'.':''):hi?(DAY.start?'Your first day is '+date(DAY.start)+'.':''):edits(q)?'':q.p||'';
+  const next=end||hi||own||q.id==='bg'||q.k==='photo'&&!(shot&&shot.v)||q.k==='sign'&&(g||u.length||!V.sign)?'':q.k==='sign'?'Finish':'Next';
   /* the bar is where they are in the questions, and it is full at the end */
-  const bar=fin||!left?100:ret||g?Math.round((asked.length-left)/asked.length*1000)/10:Math.round(i/(l.length-1)*1000)/10,was=wide??bar;
-  box.innerHTML='<div class="card ats-box ats-one'+(hi||fin?' hi':'')+(fin?' fin':'')+'"><div class="ats-stripe"></div>'+(hi?'':'<div class="gbar"><span>Progress:</span><div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(bar)+'"><i style="width:'+was+'%"></i></div><span>'+(fin||!left?'Done':Math.round(bar)+'% Complete')+'</span></div>')
+  const bar=own?50:fin||!left?100:ret||g?Math.round((asked.length-left)/asked.length*1000)/10:Math.round(i/(l.length-1)*1000)/10,was=wide??bar;
+  box.innerHTML='<div class="card ats-box ats-one'+(hi||fin?' hi':'')+(fin?' fin':'')+(own?' own':'')+'"><div class="ats-stripe"></div>'+(hi?'':'<div class="gbar"><span>Progress:</span><div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(bar)+'"><i style="width:'+was+'%"></i></div><span>'+(bar===100?'Done':Math.round(bar)+'% Complete')+'</span></div>')
     +'<div class="inb gq"><div><h2 tabindex="-1">'+esc(t)+'</h2>'+(p?'<p>'+esc(p)+'</p>':'')+(q.k==='photo'?'<p class="sm">(We don’t save this picture.)</p>':'')+body(q)+'</div></div>'
     +(hi?'':'<div class="gft"><div>'+(fin?'<a class="quiet" href="/api/start?t='+TOKEN+'&file=forms" target="_blank" rel="noopener">Download</a>':q.k==='photo'&&shot&&shot.v?'<button type="button" class="btn btn-ghost" data-snap>Take It Again</button>':q.skip&&!V.ok[q.id]&&!fixing?'<button type="button" class="btn btn-ghost" data-skip>'+q.skip+'</button>':'')+'</div><p class="bad" role="alert">'+esc(problem)+'</p><div>'+(fin?'<button type="button" class="btn btn-ghost" data-review>Change Something</button>':end?'<button type="button" class="btn btn-primary" data-done>Done</button>':next?'<button type="button" class="btn btn-primary" data-next>'+next+'</button>':'')+'</div></div>')+'</div>';
   if(hi&&problem)$('.gst').insertAdjacentHTML('beforeend','<p class="bad" role="alert">'+esc(problem)+'</p>');
@@ -181,14 +194,20 @@ function typed(e){const t=e.target,k=t.dataset.k;if(t.dataset.w4||t.dataset.nj||
   D[t.name]=t.value;if(t.name==='rout')routing(t.closest('.gq'));}
 
 function press(e,q,b){const h=s=>e.target.closest(s),x=h('button,.inl');if(h('.inl'))e.preventDefault();if(!x)return;
-  if(h('[data-agree]')){V.agreedAt||=Date.now();save({action:'agree',lang:code()}).catch(()=>go('hello',{keep:1}));return onward(q);}
+  if(h('[data-paper]')){if(!V.paper){V.paper=1;V.signed={};delete V.sign;save({action:'paper'}).catch(()=>{delete V.paper;go('hello',{keep:1});});}return home();}
+  if(h('[data-online]')){delete V.paper;delete V.pages;V.signed={};delete V.sign;took=false;save({action:'paper',on:false}).catch(()=>{});return go('hello');}
+  if(h('[data-forms]'))return download(x);
+  if(h('[data-up]')){const f=b.querySelector('input[type=file]');f.onchange=()=>pages([...f.files]);return f.click();}
+  if(h('[data-drop]')){const mine=V.pages[+x.dataset.drop];V.pages=V.pages.filter(p=>p!==mine);problem='';V.signed={};delete V.sign;show();return void line.then(()=>{const id=mine.id||(V.pages||[]).find(p=>p.name===mine.name)?.id;if(id)save({action:'unpage',id}).then(()=>at==='paper'&&show()).catch(()=>{});});}
+  if(h('[data-finish]'))return finish();
+  if(h('[data-agree]')){if(V.paper){delete V.paper;delete V.pages;V.signed={};delete V.sign;took=false;}V.agreedAt||=Date.now();save({action:'agree',lang:code()}).catch(()=>go('hello',{keep:1}));return onward(q);}
   if(h('[data-full]'))return paper(x.dataset.full);
   if(h('[data-big]'))return paper('W-4');
   if(h('[data-snap]')){const f=document.createElement('input');f.type='file';f.accept='image/*';if(matchMedia('(any-pointer:coarse)').matches)f.capture='environment';f.onchange=()=>f.files[0]&&snap(f.files[0]);return f.click();}
   if(h('[data-y]')){D[x.dataset.y]=x.dataset.w;const g=x.closest('[data-r]');g.classList.remove('nd');return g.querySelectorAll('[data-y]').forEach(o=>o.setAttribute('aria-pressed',o===x));}
   if(h('[data-done]')){review=false;return show();}
   if(h('[data-fix]')){fixing=true;return show();}
-  if(h('[data-review]')){review=true;return show();}
+  if(h('[data-review]')){if(V.paper)return go('paper');review=true;return show();}
   if(h('[data-part]')){review=false;ret='part';return go(qs().find(z=>z.part===x.dataset.part).id);}
   if(h('[data-one]')){ret='one';return go(x.dataset.one);}
   if(h('[data-skip]')){leave(q,1);return onward(q);}
@@ -234,7 +253,7 @@ lgw.onclick=e=>{if(!V)return;const g=e.target.closest('[data-l]'),m=lgw.querySel
   document.fonts.load('44px Signed',R.fullName(V)).then(()=>{if($('.sn'))show();});
   /* after a refresh, the page they were on; from the email, where they left off */
   const z=history.state,l=qs();
-  if(z&&l.some(x=>x.id===z.at)&&(V.agreedAt||z.at==='hello')){at=z.at;ret=z.ret||'';review=!!z.review;fixing=!!z.fixing;}
-  else if(V.agreedAt){const next=l.find(x=>x.part&&!okd(x)&&!V.skip[x.id]);at=!gaps().length&&!unsigned().length&&V.sign?'end':next?next.id:'sign';}
+  if(z&&l.some(x=>x.id===z.at)&&(V.agreedAt||V.paper||z.at==='hello')){at=z.at;ret=z.ret||'';review=!!z.review;fixing=!!z.fixing;}
+  else if(V.agreedAt||V.paper){const next=l.find(x=>x.part&&!okd(x)&&!V.skip[x.id]);at=V.paper?(V.signed.paper?'end':'paper'):!gaps().length&&!unsigned().length&&V.sign?'end':next?next.id:'sign';}
   show();
 })();
