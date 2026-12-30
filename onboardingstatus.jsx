@@ -309,6 +309,7 @@ function ObRun({ run, me, canCheck, focusStep, onChanged, flash }) {
   const autoOpens = (x) => {
     const note = (rows) => () => setPop({ kind: 'note', title: x.label, rows });
     if (x.key === 'trainings') return note(x.items.map(t => [t.title, '', t.line, t.state === 'done' ? 'ok' : t.state === 'overdue' ? 'bad' : '']));
+    if (x.excl) return OB().exclLatest(run.excl) ? () => setPop({ kind: 'excl', list: x.excl }) : null;
     if (x.key === 'npi') return () => setPop({ kind: 'npi' });
     if (x.key === 'email' && run.email && run.email.view) return () => setPop({ kind: 'view', what: 'email' });
     if (x.key === 'text' && run.text && run.text.body) return () => setPop({ kind: 'view', what: 'text' });
@@ -323,6 +324,8 @@ function ObRun({ run, me, canCheck, focusStep, onChanged, flash }) {
     if (!focusStep) return;
     if (focusStep === 'accounts') { const next = canCheck && (run.accounts || []).find(a => !a.doneAt && !a.auto); if (next) setPop({ kind: 'account', item: next }); return; }
     if (focusStep === 'npi' && run.provider) return setPop({ kind: 'npi' });
+    const found = auto.find(x => x.excl && x.key === focusStep);
+    if (found) return setPop({ kind: 'excl', list: found.excl });
     const s = steps.find(x => x.key === focusStep), opens = s && stepOpens(s);
     if (opens && opens[0]) opens[1]();
   }, [run.id, focusStep]);
@@ -357,6 +360,7 @@ function ObRun({ run, me, canCheck, focusStep, onChanged, flash }) {
       {pop && pop.kind === 'note' && <ObNote title={pop.title} name={run.name} rows={pop.rows} onClose={() => setPop(null)} footer={pop.retry && <AtsBtn main onClick={() => !retrying && retry()}>{retrying ? 'Trying…' : 'Try Again'}</AtsBtn>} />}
       {pop && pop.kind === 'account' && <ObCheckOff run={run} item={pop.item} onClose={() => setPop(null)} onSaved={(next) => saved(next, pop.item.label + ' marked done.')} flash={flash} />}
       {pop && pop.kind === 'view' && <ObView run={run} what={pop.what} onClose={() => setPop(null)} />}
+      {pop && pop.kind === 'excl' && <ExclusionList excl={run.excl} list={pop.list} a={{ name: run.name }} canReview={canCheck} onClose={() => setPop(null)} onReview={(note) => pdApi('/api/onboarding', { method: 'POST', body: { action: 'exclReviewed', id: run.id, list: pop.list, note } }).then(res => saved(res.run))} flash={flash} />}
       {pop && pop.kind === 'payroll' && <ObPayroll run={run} form={pop.form} openForms={() => openFile('forms')} onClose={() => setPop(null)} onSaved={(next) => saved(next)} flash={flash} />}
       {pop && pop.kind === 'npi' && <ObNpi run={run} canCheck={canCheck} onClose={() => setPop(null)} onSaved={(next, reviewed) => (reviewed ? saved(next, 'NPI marked reviewed.') : onChanged(next))} flash={flash} />}
     </div>

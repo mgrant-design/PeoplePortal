@@ -56,7 +56,7 @@ test('the account checklist follows the role', () => {
 test('a step in an error state never counts as done', () => {
   const steps = R.stepsFor({ provider: true, kind: 'dentist', email: { outcome: 'sent', to: 'x@y.com', at: '2026-12-16T14:02:00Z' }, text: { outcome: 'failed', reason: 'not configured' },
     npi: { status: 'match', number: '1234567893' }, accounts: [{ key: 'g', label: 'G', doneAt: 'x' }], chat: { outcome: 'posted', at: 'x' } });
-  assert.deepEqual(steps.map(s => s.key), ['offer', 'record', 'email', 'text', 'npi', 'license', 'dea', 'accounts', 'call', 'chat']);
+  assert.deepEqual(steps.map(s => s.key), ['offer', 'record', 'email', 'text', 'exfed', 'exst', 'npi', 'license', 'dea', 'accounts', 'call', 'chat']);
   assert.deepEqual(steps.filter(s => s.state === 'error').map(s => s.text), ['text · not configured']);
   assert.equal(steps.find(s => s.key === 'call').chip, 'Not Yet');
   for (const k of ['license', 'dea']) assert.equal(steps.find(s => s.key === k).chip, 'Not Checked');

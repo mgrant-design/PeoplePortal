@@ -12,6 +12,7 @@ const { atsAt, ATS_KINDS } = require('./hiring-rules');
 const { describeApproval, KIND_LABEL } = require('./approvals-text');
 const { currentStep } = require('./approval-flow');
 const { easternAt } = require('./retell');
+const { exclOpen } = require('./onboarding-rules');
 const { isActive } = require('./access-rules');
 const { accessFor } = require('./caller');
 
@@ -38,6 +39,7 @@ function hiringItems(applicants, person, { approver, now = Date.now() }) {
       createdAt: new Date(made || since || now).toISOString(), read: false, deepLink: { view: 'applicants', applicantId: a.id } });
     const already = out.length;
     if (at === 'approve' && approver) add('offer', 'Job offer', aboutLine(a), o.submittedAt || a.atSince || now, 'Job offer to approve');
+    if (approver && (exclOpen(a.exclusion, 'fed').length || exclOpen(a.exclusion, 'st').length)) add('excl', 'Exclusion List Match', aboutLine(a), a.exclusion.before.at, 'Exclusion list match to look at');
     if (at === 'sent' && o.status === 'declined' && approver) add('declined', 'Offer declined', [aboutLine(a), o.declineReason].filter(Boolean).join(' · '), o.declinedAt || a.atSince || now, 'Offer declined');
     if (at === 'call' && s.reply && mine) add('reply', 'Reply', aboutLine(a), s.reply.at, 'Reply to read');
     if (mine) interviews.ROUNDS.forEach(r => { const v = interviews.stands(a, r) && interviews.roundOf(a, r); if (v && v.reply && !v.reply.readAt) add('answer-' + r, 'Reply', aboutLine(a), v.reply.at, 'Reply to read'); });
@@ -60,8 +62,9 @@ const ONBOARDING = 'onboarding-run';
 function onboardingItems(runs, person) {
   const email = lower(person.email), out = [];
   for (const r of runs) {
-    const f = r.forms || {}, at = f.signedAt, add = (key, title, line) => out.push({ id: `${key}:${r.id}:${at}`, kind: 'todo', category: 'action', toEmail: email, title: `${title} · ${r.name}`, body: aboutLine(r), since: at, line: `${line}: ${chatLine(r)}`,
-      createdAt: new Date(at).toISOString(), read: false, deepLink: { view: 'onboarding', run: r.id, step: key === 'checkid' ? 'checkid' : 'form-tax' } });
+    const f = r.forms || {}, at = f.signedAt, add = (key, title, line, since = at, step) => out.push({ id: `${key}:${r.id}:${since}`, kind: 'todo', category: 'action', toEmail: email, title: `${title} · ${r.name}`, body: aboutLine(r), since, line: `${line}: ${chatLine(r)}`,
+      createdAt: new Date(since).toISOString(), read: false, deepLink: { view: 'onboarding', run: r.id, step: step || key === 'checkid' ? 'checkid' : 'form-tax' } });
+    if (person.hr) for (const k of ['fed', 'st']) if (exclOpen(r.excl, k).length) add('excl' + k, 'Exclusion List Match', 'Exclusion list match to look at', (r.excl.last || r.excl.during || r.excl.before).at, 'ex' + k);
     if (!at) continue;
     if (!r.check && lower(r.managerEmail) === email) add('checkid', 'Check ID', 'ID to check');
     if (f.paper && person.hr && !((f.entered || {}).tax && (f.entered || {}).dd)) add('paper', 'Paper Forms', 'Paper forms to look over');
@@ -109,7 +112,7 @@ function forPerson(docs, employee, c, hired = []) {
    What was read or dismissed is kept beside the notices, one small record per item (FLAG). */
 const FLAG = 'todo-flag';
 const flagId = (id) => 'todo-' + String(id).replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 200);
-const isItem = (id) => /^(offer|declined|reply|answer-(ip|vi|wi)|round|second|checkid|paper):/.test(String(id || ''));
+const isItem = (id) => /^(offer|declined|reply|answer-(ip|vi|wi)|round|second|checkid|paper|excl(?:fed|st)?):/.test(String(id || ''));
 /* offers and interviews used to be saved as notices of their own; the items stand in for them */
 const replaced = (n) => n.category === 'action' && !n.since && !!(n.deepLink && n.deepLink.applicantId) && /^(Job offer|Offer ready for approval|First Round|Second Round)\b/.test(n.title || '') && !/hours/i.test(n.title);
 function withItems(stored, items) {

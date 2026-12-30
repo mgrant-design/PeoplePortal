@@ -1317,7 +1317,7 @@ button.ob-au{cursor:pointer}button.ob-au:hover{background:var(--surface-2)}
 .ob-au b{flex:1;font-weight:500}.ob-au.y b{color:var(--ink)}
 .ob-au span{text-align:right}
 .ob-row{display:flex;align-items:center;gap:14px;padding:13px 0;border-top:1px solid var(--line);text-align:left;font-size:15px;line-height:1.3}
-.ob-row:first-child{border-top:0}.ob-row>div{flex:1;min-width:0;overflow-wrap:anywhere}.ob-row b{display:block;font-weight:600}.ob-row small{font-size:13px;color:var(--ink-2)}
+.ob-row:first-child{border-top:0}.ob-row>div{flex:1;min-width:0;overflow-wrap:anywhere}.ob-row b{display:block;font-weight:600}.ob-row small{display:block;font-size:13px;color:var(--ink-2)}
 .ob-row span{font-size:13.5px;font-weight:600;color:var(--ink-2)}.ob-row .ok{color:var(--ok)}.ob-row .bad{color:var(--danger)}
 .ats-pop .ats-fm.ob-id{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px 14px;min-height:290px;align-content:space-between}
 .ob-id .ats-fld:disabled{opacity:1;color:var(--ink);-webkit-text-fill-color:var(--ink)}

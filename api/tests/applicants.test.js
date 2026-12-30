@@ -627,3 +627,17 @@ test('checking people before adding them says only that they were rejected and w
   const r = await ask(mia.workEmail);
   assert.deepEqual(r.body.results, [{ match: 'rejected', by: 'email', at: AT }, { match: 'possible', by: 'name', at: AT }, { match: 'possible', by: 'phone', at: AT }, null, null]);
 });
+
+test('the exclusion lists are looked at before an offer goes out; only the approver, HR and admins mark a match reviewed', async () => {
+  const ep = as(hal.workEmail), X = require('../_shared/exclusions.js'), real = X.check; let asked = 0;
+  X.check = async () => { asked++; return { at: Date.now(), dob: false, fed: { status: 'match', hits: [{ id: 'h1', name: 'Cal Cand' }] }, st: { list: 'NYS', status: 'clear' } }; };
+  try {
+    const r = await submit(ep, { exclusion: { before: { at: 1 }, reviewed: { fed: { ids: ['h1'] } } } });
+    assert.equal(r.status, 200); assert.equal(asked, 1);
+    assert.equal(r.body.applicant.exclusion.before.fed.status, 'match'); assert.equal(r.body.applicant.exclusion.reviewed, undefined, 'a browser never sets it');
+    const flagged = [{ ...stored()[0], exclusion: r.body.applicant.exclusion }], look = (who, docs) => as(who.workEmail, docs).call({ method: 'POST', body: { action: 'exclReviewed', id: 'c1', list: 'fed', note: 'Someone else' } });
+    const looked = await look(hal, flagged);
+    assert.equal(looked.status, 200); assert.equal(looked.body.applicant.exclusion.reviewed.fed.note, 'Someone else');
+    assert.equal((await look(hal, [looked.body.applicant])).status, 409); assert.equal((await look(mia, flagged)).status, 403);
+  } finally { X.check = real; }
+});

@@ -188,6 +188,36 @@
     return r.forms && r.forms.miss ? { ...base, state: 'pending', chip: 'Scheduled', text: '' } : null;
   }
 
+  /* ---- the exclusion lists. excl: { before, during, last, reviewed: { fed, st } }. Each check is
+     { at, fed: { status, hits }, st: { list: 'NYS' | 'NJ', status, hits } } (api/_shared/exclusions.js), and
+     reviewed says who looked at which names on the list: { at, byName, note, ids } ---- */
+  const LISTS = ['fed', 'st'];
+  const exclLatest = (x) => (x && (x.last || x.during || x.before)) || null;
+  const exclName = (x, key) => (key === 'fed' ? 'Federal' : ((exclLatest(x) || {}).st || {}).list || 'NYS') + ' Exclusion List Check';
+  /* the names on the list that nobody has looked at yet */
+  function exclOpen(x, key) {
+    const last = exclLatest(x), seen = (((x && x.reviewed) || {})[key] || {}).ids || [];
+    return (((last && last[key]) || {}).hits || []).filter(h => !seen.includes(h.id));
+  }
+  /* a month after the last check: the day a list is looked at again */
+  function exclNext(x) {
+    const last = exclLatest(x); if (!last) return 0;
+    const d = new Date(last.at), want = d.getUTCDate(); d.setUTCMonth(d.getUTCMonth() + 1);
+    if (d.getUTCDate() !== want) d.setUTCDate(0);
+    return d.getTime();
+  }
+  /* the same, once someone has looked: null when there is nothing to look at */
+  function exclReviewed(x, key, { byName, note }) {
+    const open = exclOpen(x, key), was = ((x && x.reviewed) || {})[key] || {}, words = String(note || '').trim().slice(0, 600);
+    return open.length ? { ...x, reviewed: { ...(x.reviewed || {}), [key]: { at: Date.now(), byName, ...(words ? { note: words } : {}), ids: [...(was.ids || []), ...open.map(h => h.id)] } } } : null;
+  }
+  function exclStep(x, key) {
+    const last = (exclLatest(x) || {})[key] || {}, base = { key: 'ex' + key, label: exclName(x, key), excl: key, auto: true, hush: true, text: '', card: '' };
+    if (exclOpen(x, key).length) return { ...base, state: 'flag', chip: 'Match' };
+    if (last.status === 'match') return { ...base, state: 'done', chip: 'Reviewed' };
+    return last.status === 'clear' ? { ...base, state: 'done', chip: 'Clear' } : { ...base, state: 'pending', chip: 'Not Yet' };
+  }
+
   function stepsFor(run) {
     const r = run || {};
     const steps = [];
@@ -213,6 +243,7 @@
       const late = lateStep(r);
       if (late) add(late);
     }
+    LISTS.forEach(k => add(exclStep(r.excl, k)));
     if (r.provider) {
       add(npiStep(r.npi));
       add({ key: 'license', label: 'State License Check', state: 'pending', chip: 'Not Checked', text: '', card: 'Not checked' });
@@ -256,7 +287,7 @@
      Someone hired as Remote has no forms, so what is automatic is what gets counted */
   const NAMES = { record: 'Employee Record', chat: 'Google Chat Recap' };
   const LOGINS = { google: 'Google Account', denticon: 'Denticon Login', nexhealth: 'NexHealth Login', dosespot: 'DoseSpot Login' };
-  const ORDER = ['offer', 'record', 'google', 'email', 'text', 'chat', 'npi', 'bg', 'license', 'dea', 'denticon', 'nexhealth', 'dosespot', 'call', 'late', 'trainings'];
+  const ORDER = ['offer', 'record', 'google', 'email', 'text', 'chat', 'npi', 'exfed', 'exst', 'bg', 'license', 'dea', 'denticon', 'nexhealth', 'dosespot', 'call', 'late', 'trainings'];
   function pageFor(run) {
     const all = stepsFor(run), steps = all.filter(s => !s.auto);
     const account = (a) => ({ key: a.key, label: LOGINS[a.key] || a.label, account: a, state: a.doneAt ? 'done' : a.error ? 'error' : 'pending', chip: a.doneAt ? 'Created' : a.error ? 'Error' : a.test ? 'Not Created' : 'Not Yet', text: a.error || '', mono: !!a.error });
@@ -284,7 +315,7 @@
   /* the days payday can be, for the pay notice (Organization page, New Hire Forms) */
   const PAYDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-  const api = { PAYDAYS, ACCOUNTS, IDS, idBoxes, idLacks, idDocs, roleKind, accountsFor, stepsFor, currentStep, pageFor, npiDiffs, when, time, stamp };
+  const api = { PAYDAYS, ACCOUNTS, IDS, idBoxes, idLacks, idDocs, roleKind, accountsFor, stepsFor, currentStep, pageFor, exclLatest, exclName, exclOpen, exclNext, exclReviewed, npiDiffs, when, time, stamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_ONBOARDING = api;
 })();

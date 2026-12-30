@@ -741,6 +741,7 @@ function atsRows(a, approver) {
     () => at === 'offer' ? { text: by, pop: 'letter', button: ['Offer', 'letter'] }
       : { text: [offerApprover().name, o.submittedAt ? atsStamp(o.submittedAt) : ''].filter(Boolean).join(' · '), pop: 'letter', button: approver ? ['Approve', 'letter'] : a.test ? ['Offer', 'letter'] : ['Approval Pending'] },
     () => ({ chip: ['Sent', 'ok'], text: [o.approvedBy, atsStamp(o.sentAt || o.approvedAt), money].filter(v => v && v !== '—').join(' · '), pop: 'letter' }));
+  rows[rows.length - 1].match = ['fed', 'st'].filter(k => window.PD_ONBOARDING.exclOpen(a.exclusion, k).length);
   const signed = () => ({ chip: ['Signed', 'ok'], text: [a.name, atsStamp(o.signedAt)].join(' · '), pop: 'letter', green: true });
   add('Offer Signed', ['sent', 'signed'],
     () => at === 'signed' ? signed()
@@ -778,7 +779,7 @@ function AtsPerson({ a, needed, approver, onPop, onBack, onAdvance, onReject, on
         {rows.map(r => (
           <div key={r.key} className={'ats-sr ' + r.state + (r.pop ? ' op' : '') + (r.off ? ' off' : '')} onClick={r.pop ? () => onPop(r.pop) : undefined}>
             <div className="ats-sn"><span className="ats-nm">{r.name}{r.second && <button type="button" role="switch" aria-checked={!r.off} aria-label="Second Round" className={'ats-sw' + (r.off ? '' : ' on')} onClick={e => { e.stopPropagation(); if (!rejected && at !== 'signed') onSecond(); }}><i /></button>}</span>{r.chip && <span className={'ats-chip ' + (r.chip[1] || '')}>{r.chip[0]}</span>}</div>
-            <div className="ats-tx">{r.text || '\u00a0'}{r.reply && <> · <a href="#" className={'ats-ln' + (due === 'reply' ? ' ats-due' : '')} onClick={e => { e.preventDefault(); e.stopPropagation(); onOutbox(); }}>{r.reply}</a></>}{r.stars ? <AvgStars value={r.stars} /> : null}</div>
+            <div className="ats-tx">{r.text || '\u00a0'}{r.reply && <> · <a href="#" className={'ats-ln' + (due === 'reply' ? ' ats-due' : '')} onClick={e => { e.preventDefault(); e.stopPropagation(); onOutbox(); }}>{r.reply}</a></>}{r.stars ? <AvgStars value={r.stars} /> : null}{(r.match || []).map(k => <React.Fragment key={k}> · <a href="#" className="ats-ln" onClick={e => { e.preventDefault(); e.stopPropagation(); onPop('excl_' + k); }}>{window.PD_ONBOARDING.exclName(a.exclusion, k).replace('Check', 'Match')}</a></React.Fragment>)}</div>
             <div className="ats-nd">
               {r.button && !rejected
                 ? r.button[1]
@@ -1240,6 +1241,8 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onO
       }} />}
       {person && pop === 'hours' && <AtsHours a={person} canPay={canPay} onClose={close} onSave={(extra) => { close(); sendWIHours(person.id, extra); }} />}
       {person && /^fb_/.test(pop || '') && <AtsFeedback a={person} round={round} me={me} onClose={close} onPost={(rating, comment) => { close(); postFeedback(person, round, rating, comment); }} />}
+      {person && /^excl_/.test(pop || '') && <ExclusionList excl={person.exclusion} list={pop.slice(5)} a={person} canReview={isOfferApprover(me) || !!(access.flags && (access.flags.isAdmin || access.flags.isHR))} onClose={close} flash={flash}
+        onReview={(note) => post({ action: 'exclReviewed', id: person.id, list: pop.slice(5), note }).then(d => { put(d.applicant); close(); })} />}
       {person && pop === 'letter' && <OfferLetter a={person} me={me} canPay={canPay} isApprover={isOfferApprover(me)} onClose={close}
         onSave={(offer) => update(person.id, { offer })}
         onSubmit={(offer) => submitOffer(person, offer)}

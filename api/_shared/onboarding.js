@@ -17,6 +17,7 @@
 const db = require('./cosmos');
 const outbound = require('./outbound');
 const npi = require('./npi');
+const exclusions = require('./exclusions');
 const welcome = require('./welcome');
 const card = require('./onboardingcard');
 const workspace = require('./workspace');
@@ -168,6 +169,28 @@ async function checkNpi(run, number, officeState) {
   return { status: diffs.length ? 'mismatch' : 'match', number: n, at, diffs, ours, registry: found };
 }
 
+/* the exclusion lists, looked at with what is known about them by now. office: { state } */
+const checkExclusions = (run, office, known = {}, now) => exclusions.check({ first: known.first || run.first, last: known.last || run.last, others: [known.other || '', known.first ? run.last : ''].filter(Boolean), dob: known.dob || '', npi: (run.npi || {}).number || known.npi || '' }, (office || {}).state, { now });
+/* Each morning: the check during onboarding, made again once the forms have their birthday, and
+   everyone still working here again a month after the last one. → how many were looked at */
+async function dailyExclusions(context, { employees, support, now = Date.now() }) {
+  const offices = (support && support.offices) || []; let looked = 0;
+  for (const run of await listRuns()) {
+    const emp = employees.find(e => e.id === run.empId), x = run.excl || {};
+    if (!emp || emp.status === 'Terminated') continue;
+    const bad = (c) => !c || [c.fed, c.st].some(l => l.status === 'unreachable');
+    const unborn = !!x.during && !x.during.dob && !x.last && !!(run.forms || {}).agreedAt, first = !x.during || (!x.last && bad(x.during));
+    const monthly = !first && (rules.exclNext(x) <= now || (x.last && bad(x.last)));
+    if (!first && !unborn && !monthly) continue;
+    const { v } = (run.forms || {}).agreedAt ? await startdata.readAnswers(run) : {};
+    if (!first && !monthly && !(v && v.dob)) continue;
+    const got = await checkExclusions(run, offices.find(o => normLoc(o.name) === normLoc(run.office)), { ...(v || {}), npi: emp.npi || '' }, now);
+    await update(run.id, (r) => ({ ...r, excl: { ...(r.excl || {}), [monthly ? 'last' : 'during']: got } }));
+    looked++;
+  }
+  return looked;
+}
+
 /* the card's steps: the run's steps, less the card itself */
 function cardFor(run) {
   const steps = rules.stepsFor(run).filter(s => s.key !== 'chat' && !s.hush)
@@ -236,10 +259,11 @@ async function startRun(context, { applicant, employee, how, employees, support 
 
   const email = await sendWelcomeEmail(run, office);
   const text = await sendWelcomeText(run);
+  const during = await checkExclusions({ ...run, npi: { number: employee.npi || applicant.npi || offer.npi } }, office);
   const npiResult = provider ? await checkNpi(run, employee.npi || applicant.npi || offer.npi, office.state || 'NY') : undefined;
   const accounts = await setupAuto(run);
   const call = await placeWelcomeCall(run, office);
-  await update(id, (r) => ({ ...r, email, text, accounts, call, ...(npiResult ? { npi: npiResult } : {}) }));
+  await update(id, (r) => ({ ...r, email, text, accounts, call, excl: { ...(applicant.exclusion || {}), during }, ...(npiResult ? { npi: npiResult } : {}) }));
   return (await refreshCard(context, id)) || (await getRun(id) || {}).run;
 }
 
@@ -279,4 +303,4 @@ async function sendTest(channel, employee, { employees, support }) {
 /* a run as the portal's pages get it: the link opens the hire's own forms, so it stays here */
 const forPage = (run) => { if (!run) return run; const { formsLink, ...rest } = run; return { ...rest, ...(formsLink ? { hasForms: true } : {}) }; };
 
-module.exports = { forPage, HR_MAILBOX, TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, cardFor, setupAuto, callDetails, callResult, sendTest };
+module.exports = { forPage, HR_MAILBOX, TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, dailyExclusions, cardFor, setupAuto, callDetails, callResult, sendTest };

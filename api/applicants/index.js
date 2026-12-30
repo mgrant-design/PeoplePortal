@@ -28,6 +28,8 @@ const testPerson = require('../_shared/testperson');
 const screener = require('../_shared/screening-email');
 const interviews = require('../_shared/interviews');
 const bookingPage = require('../_shared/booking-page');
+const exclusions = require('../_shared/exclusions');
+const onboardingRules = require('../_shared/onboarding-rules');
 const { offerEmail } = require('../_shared/hiring-mail');
 const { offerNews, hoursNews } = require('../_shared/hiring-news');
 const { atsAt, atsReached, letterSaysPay, withoutAmounts } = require('../_shared/hiring-rules');
@@ -198,6 +200,15 @@ async function withFileLinks(rec) {
   if (!(rec.resumes || []).some(f => f.blobPath)) return rec;
   return { ...rec, resumes: await Promise.all(rec.resumes.map(async (f) => ({ ...f, url: (await blobs.readLink(blobs.RESUMES, rec.id, f.blobPath)) || f.url }))) };
 }
+/* the exclusion lists, looked at before the offer goes out: once a month at most, unless the name changed or
+   a list couldn't be read. → { before, reviewed } */
+async function exclusionBefore(rec, offices) {
+  const was = rec.exclusion || {}, b = was.before, words = String(rec.name || '').trim().split(/\s+/);
+  const first = rec.first || words[0] || '', last = rec.last || words.slice(1).join(' '), name = (first + ' ' + last).trim();
+  if (b && b.name === name && b.at > Date.now() - 30 * 864e5 && ![b.fed, b.st].some(l => l.status === 'unreachable')) return was;
+  const office = (offices || []).find(o => normLoc(o.name) === normLoc(rec.office)) || {};
+  return { ...was, before: { name, ...(await exclusions.check({ first, last, npi: rec.npi || (rec.offer || {}).npi || '' }, office.state)) } };
+}
 /* what the letter says. Two offers with the same print are the same offer. */
 function offerPrint(o) {
   if (!o) return '';
@@ -336,6 +347,16 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       const people = (Array.isArray(body.people) ? body.people : []).slice(0, 60).map(p => p || {});
       const everyone = await listAll(coll);
       return { status: 200, body: { results: people.map(p => rejectedBefore(p, everyone)) } };
+    }
+    if (body && body.action === 'exclReviewed') {
+      if (!(offerApprover(c, identity.email).listed || c.access.flags.isAdmin || c.access.flags.isHR)) return { status: 403, body: { error: 'Only the offer approver, administrators and HR can do that' } };
+      const rec = (await listAll(coll)).map(strip).find(d => d.id === body.id), key = body.list === 'st' ? 'st' : 'fed';
+      const exclusion = rec && onboardingRules.exclReviewed(rec.exclusion, key, { byName: nameOf(me) || identity.email, note: body.note });
+      if (!exclusion) return { status: rec ? 409 : 404, body: { error: rec ? 'There is no match to review' : 'Applicant not found' } };
+      const stored = await interviews.save({ ...rec, exclusion, updatedBy: identity.email, updatedAt: new Date().toISOString() });
+      broadcast(context, 'applicants-changed', { at: Date.now() });
+      await logAudit({ subjectType: 'applicant', subjectId: rec.id, action: 'exclusionReviewed', actorEmail: identity.email });
+      return { status: 200, body: { ok: true, applicant: await forBrowser(stored, seesPay) } };
     }
     const APPLICANT_ACTIONS = ['screeningCall', 'screeningSchedule', 'screeningDraft', 'screeningEmail', 'replyRead'];
     if (body && APPLICANT_ACTIONS.includes(body.action)) {
@@ -554,6 +575,10 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       askByEmail = !!rec.email && !!siteOrigin(req) && await outbound.textingOpen();
       rec.textAsk = askByEmail ? { key: crypto.randomBytes(24).toString('hex'), askedAt: new Date().toISOString() } : { pending: true };
     }
+    /* the exclusion lists are looked at before an offer goes out, and are the server's */
+    delete rec.exclusion;
+    if (prevRec && prevRec.exclusion) rec.exclusion = prevRec.exclusion;
+    if (isSubmitAction || isApproveAction) rec.exclusion = await exclusionBefore(rec, (c.support || {}).offices);
     /* which messages this save sets off, marked before it is stored */
     const wasStatus = storedOffer ? storedOffer.status : null;
     const nowStatus = rec.offer ? rec.offer.status : null;

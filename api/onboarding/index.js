@@ -18,6 +18,7 @@
      { action: 'check', id, item, username? }  marks one account made; saves who and when
      { action: 'npiCheck', id }                 looks the NPI up again (the one on the staff record now)
      { action: 'npiReviewed', id, note? }       a person looked at a mismatch; saves who, when and the note
+     { action: 'exclReviewed', id, list, note? } a person looked at the names found on an exclusion list ('fed' or 'st')
      { action: 'entered', id, form }            a tax form ('tax') or direct deposit ('dd') is in Paychex; the
                                                 account number is then erased except for its last digits
      { action: 'retryAccounts', id }            tries again to make the accounts the portal makes itself (Google)
@@ -173,6 +174,15 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     return done(run.id);
   }
 
+  if (input.action === 'exclReviewed') {
+    const run = await mustExist(input.id), key = input.list === 'st' ? 'st' : 'fed';
+    const next = stepRules.exclReviewed(run.excl, key, { byName, note: input.note });
+    if (!next) throw new HttpError(409, 'There is no match to review');
+    await ob.update(run.id, (r) => ({ ...r, excl: stepRules.exclReviewed(r.excl, key, { byName, note: input.note }) || r.excl }));
+    await logAudit({ subjectType: 'employee', subjectId: run.empId, action: 'exclusionReviewed', actorEmail: by });
+    return done(run.id);
+  }
+
   if (input.action === 'entered') {
     const run = await mustExist(input.id), form = String(input.form || '');
     if (!['tax', 'dd'].includes(form)) throw new HttpError(400, "form must be 'tax' or 'dd'");
@@ -203,5 +213,5 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     return { body: { run: forPage(c, run) } };
   }
 
-  throw new HttpError(400, "action must be 'check', 'checkId', 'npiCheck', 'npiReviewed', 'entered', 'retryAccounts' or 'start'");
+  throw new HttpError(400, "action must be 'check', 'checkId', 'npiCheck', 'npiReviewed', 'exclReviewed', 'entered', 'retryAccounts' or 'start'");
 });
