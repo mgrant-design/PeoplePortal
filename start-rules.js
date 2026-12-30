@@ -55,6 +55,18 @@
     return l;
   }
 
+  /* the short version of each policy */
+  const SHORT={'Handbook':[['Running Late','The manager needs to know ASAP and at least 1 hour before the shift starts.'],['Time Off','Planned time off is requested at least two weeks ahead.'],['Time Clock','Hours are recorded on a computer at work, not on a phone.'],['Cell Phones','Personal phones are for breaks and meals.']],
+  'Confidentiality':[['What Is Private','Sales reports, marketing plans, and customer lists are private.'],['Sharing','Company information is only shared with approval from management.'],['Reporting','If someone is sharing company information, the supervisor needs to know.']],
+  'Patient Privacy':[['What Is Private','Names, photos, X-rays, appointments, treatment, insurance, and payments are private.'],['Phones','Patient photos are not kept on personal phones or posted online without the patient’s written permission.'],['Reporting','A possible privacy problem is reported to Human Resources right away.']],
+  'Harassment Prevention':[['Who Is Protected','The policy protects employees, vendors, visitors, customers, and clients.'],['Reporting','Harassment can be reported to Human Resources or any manager.'],['After a Report','Every report is investigated, and nobody can be punished for making one.']]};
+  const POLS=[['Handbook','Schedules, time off, pay, and workplace rules at Pure Dental.'],['Confidentiality','Sales reports, customer lists, and other company information stay private.'],['Patient Privacy','Patient records are only opened when the work requires it.'],['Harassment Prevention','Harassment is not allowed, and nobody can be punished for reporting it.']];
+  /* New Jersey hires read these as well */
+  const NJN=[['Pay Notice','Pay rate, overtime rate, and payday.'],['Sick Leave','One hour is earned for every 30 hours worked, up to 40 hours a year.'],['Family Leave Insurance','New Jersey pays part of a paycheck during family leave.'],['Whistleblower Protection','Nobody can be punished for reporting something illegal or unsafe.']];
+  Object.assign(SHORT,{'Sick Leave':[['Earning Time','One hour of sick leave is earned for every 30 hours worked, up to 40 hours a year.'],['First Use','Sick leave can be used starting 120 days after the first day of work.'],['Covered Reasons','Illness, medical care, care for family, domestic or sexual violence, school meetings, and public health emergencies are covered.'],['Protection','Nobody can be punished for asking for sick leave or using it.']],
+  'Family Leave Insurance':[['Amount','New Jersey pays 85% of average weekly wages, up to a yearly limit.'],['Length','Payments last up to 12 weeks in a row, or 56 separate days, in a 12-month period.'],['Covered Reasons','A new child, care for a loved one, and domestic or sexual violence are covered.'],['Applying','Applications are made at myleavebenefits.nj.gov/fli.']],
+  'Whistleblower Protection':[['Protection','Nobody can be punished for reporting something they reasonably believe is illegal, fraudulent, or unsafe for patients.'],['Refusing','Nobody can be punished for refusing to take part in it.'],['Reporting to the Government','A supervisor gets a written notice first, unless a supervisor already knows or it is an emergency.']]});
+
   const LATIN = /^[ -~\u00a0-\u024f\u2018\u2019\u02bb]*$/;   // the government's forms are filled in with English letters
   const digits = (x) => String(x || '').replace(/\D/g, '');
   /* a bank's routing number carries its own check digit */
@@ -181,7 +193,7 @@
     });
   }
 
-  const api = { I9, NUM, STATUSES, ABOUT, goodRouting, cash, money, filing, cityOf, w4of, njOf, nyOf, setLine, unsign, PARTS, STATUS, STATES, BG, HEP, SIZES, LANGS, POLICIES, FIELDS, TOUCH, questions, lacks, forms, unsigned, asked, answered, missing, parts, receipts, fullName, digits };
+  const api = { SHORT, POLS, NJN, I9, NUM, STATUSES, ABOUT, goodRouting, cash, money, filing, cityOf, w4of, njOf, nyOf, setLine, unsign, PARTS, STATUS, STATES, BG, HEP, SIZES, LANGS, POLICIES, FIELDS, TOUCH, questions, lacks, forms, unsigned, asked, answered, missing, parts, receipts, fullName, digits };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_START_RULES = api;
 })();

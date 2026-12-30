@@ -15,6 +15,8 @@
      photo  { data, name }       the photo of their CPR card, or '' to remove it
      sign   { sign }             { t: their name } or { d: the drawn line, b: its box }: signs every form that is ready
      unsign                      takes the signature off
+     ask    { page, lang }       Ask a Question: → what the browser needs to talk with Riley (_shared/askriley.js)
+     words  { call, pass, seen } what was said so far, as soon as there is more than `seen`
 
    The answers are kept in private storage (_shared/startdata.js), never in the browser. */
 
@@ -29,6 +31,7 @@ const { broadcast } = require('../_shared/push');
 const { logAudit } = require('../_shared/audit');
 const { siteOrigin } = require('../_shared/texts');
 const { cleanSign } = require('../_shared/signature');
+const riley = require('../_shared/askriley');
 
 const GONE = 'This link is no longer open. Please reply to the email it came in.';
 const PHOTO_MAX = 6 * 1024 * 1024, FILE_MAX = 15 * 1024 * 1024, PAGES_MAX = 40, TEXT_MAX = 120;
@@ -65,12 +68,16 @@ module.exports = async function (context, req) {
   let input = (req.method === 'GET' ? req.query : req.body) || {};
   if (typeof input === 'string') { try { input = JSON.parse(input); } catch (e) { input = {}; } }
   try {
+    if (req.method === 'POST' && input.action === 'words') {
+      const w = await riley.words(input);
+      return w ? answer(200, w) : answer(404, { error: GONE });
+    }
     const token = String(input.t || '');
     let run = /^[a-f0-9]{40,}$/.test(token) ? (await ob.listRuns()).find(r => data.holds(r, token)) : null;
     if (!run || !data.open(run)) return answer(404, { error: GONE });
     const all = await data.load(run), c = all.c, first = data.startingAnswers(run, all.applicant, all.employee);
     const page = (v) => ({
-      c: { first: c.first, clinical: c.clinical, frontdesk: c.frontdesk, nj: c.nj, company: c.company, pay: c.pay, payday: c.payday, firstPay: c.firstPay, policies: c.policies },
+      c: { first: c.first, clinical: c.clinical, frontdesk: c.frontdesk, nj: c.nj, company: c.company, pay: c.pay, payday: c.payday, firstPay: c.firstPay, policies: c.policies, ask: riley.configured() },
       v: data.shown(v), emailed: !!((run.forms || {}).emailedAt),
       day: { start: run.start, arrival: run.arrival || '', manager: run.manager || '', managerTitle: run.managerTitle || '', address: c.office.address || '', city: c.office.city || '', state: c.office.state || '', zip: c.office.zip || '', phone: c.office.phone || '', parking: c.office.parking || '' },
     });
@@ -94,6 +101,11 @@ module.exports = async function (context, req) {
         return file({ data: await data.build({ v, c, start: run.start, check: v.check }, { hideSsn: true }) }, 'New Hire Forms.pdf');
       }
       return answer(200, page(v || first));
+    }
+
+    if (input.action === 'ask') {
+      const { v } = await data.readAnswers(run), call = riley.configured() && await riley.begin(run, { v: v || first, c, lang: String(input.lang || ''), page: String(input.page || '') });
+      return call ? answer(200, call) : answer(429, { error: 'Questions can’t be answered here right now.' });
     }
 
     const now = Date.now(), lang = rules.LANGS.includes(input.lang) ? input.lang : '';

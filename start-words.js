@@ -151,6 +151,7 @@ Redraw|Firmar otra vez|Підписати ще раз|توقيع من جديد|�
 Clear|Borrar|Очистити|مسح|پاک کردن|Burahin
 Save|Guardar|Зберегти|حفظ|ذخیره|I-save
 Signature|Firma|Підпис|التوقيع|امضا|Pirma
+Remove|Quitar|Прибрати|إزالة|حذف|Alisin
 Add|Agregar|Додати|إضافة|افزودن|Idagdag
 Change|Cambiar|Змінити|تغيير|تغییر|Palitan
 Change Something|Cambiar algo|Змінити щось|تغيير شي|عوض کردن یه چیزی|I-edit ang sagot
@@ -163,6 +164,9 @@ Bank Account for Pay|Cuenta para recibir el pago|Рахунок для зарп�
 Pay Rate and Payday|Salario y día de pago|Ставка і день виплати|الأجر ويوم القبض|دستمزد و روز پرداخت|Rate at araw ng sahod
 Tax and bank information is sent to Paychex for payroll. An electronic signature has the same legal effect as a signature on paper.|Los datos de impuestos y del banco se envían a Paychex para procesar la nómina. La firma electrónica tiene la misma validez legal que la firma en papel.|Податкові та банківські дані передаються до Paychex для нарахування зарплати. Електронний підпис має таку саму юридичну силу, як і підпис на папері.|تُرسَل البيانات الضريبية والبنكية إلى Paychex لصرف الرواتب. وللتوقيع الإلكتروني الأثر القانوني نفسه للتوقيع على الورق.|اطلاعات مالیاتی و بانکی برای پرداخت حقوق به Paychex ارسال می‌شود. امضای الکترونیکی همان اعتبار قانونی امضای روی کاغذ را دارد.|Ipinapadala sa Paychex ang tax at bank info para sa payroll. Ang electronic signature ay may parehong bisa sa batas gaya ng pirma sa papel.
 Pure Dental may obtain a background report about you from HireRight, a consumer reporting agency, for employment purposes.|Pure Dental puede solicitar a HireRight, una agencia de informes del consumidor, un informe sobre sus antecedentes con fines de empleo.|Pure Dental може отримати від HireRight, агентства, що готує звіти про споживачів, звіт про Ваші біографічні дані для цілей працевлаштування.|يجوز لـ Pure Dental الحصول على تقرير عن خلفيتك من HireRight، وهي وكالة لإعداد تقارير المستهلكين، لأغراض التوظيف.|Pure Dental می‌تواند برای مقاصد استخدامی، گزارشی از سوابق شما را از HireRight، که یک مؤسسه گزارش‌دهی مصرف‌کنندگان است، دریافت کند.|Puwedeng kumuha ang Pure Dental ng background report tungkol sa iyo mula sa HireRight, isang consumer reporting agency, para sa trabaho.
+Ask a Question|¿Alguna pregunta?|Є запитання?|عندك سؤال؟|سؤالی دارید؟|May tanong?
+Answering|Respondiendo|Відповідаю|عم بجاوب|جواب می‌دم|Sumasagot
+Listening|Te escucho|Слухаю|عم بسمعك|گوش می‌دم|Nakikinig
 New Hire|Nuevo ingreso|Новий працівник|موظف جديد|همکار جدید|Bagong empleyado
 Signed Copy Emailed|Copia firmada enviada|Копію вже надіслали|النسخة الموقّعة انبعتت|نسخه امضاشده ایمیل شد|Na-email na ang copy
 Married, Filing Separately|Casado/a, declaración por separado|У шлюбі, окрема декларація|متزوج/ة، إقرار منفصل|متأهل، اظهارنامه جداگانه|May asawa, hiwalay na tax return
@@ -238,6 +242,9 @@ The file couldn’t be opened. Please try another one.|No se pudo abrir el archi
 No more files can be added.|No se pueden agregar más archivos.|Більше файлів додати не можна.|ما فينا نضيف ملفات أكتر.|فایل بیشتری نمی‌شه اضافه کرد.|Hindi na puwedeng magdagdag ng file.
 The forms couldn’t be downloaded. Please try again.|No se pudieron descargar los formularios. Inténtalo otra vez.|Не вдалося завантажити форми. Спробуйте ще раз.|ما تنزّلت الأوراق. جرّب مرة تانية.|فرم‌ها دانلود نشدن. لطفاً دوباره امتحان کنید.|Hindi na-download ang mga form. Pakisubukan ulit.
 The I-9 is already finished, so this answer can’t be changed here.|El I-9 ya está terminado, así que esta respuesta ya no se puede cambiar aquí.|Форму I-9 вже завершено, тому цю відповідь тут змінити не можна.|ورقة I-9 خلصت، فما بيتغيّر هالجواب من هون.|فرم I-9 تکمیل شده، برای همین این جواب رو دیگه اینجا نمی‌شه عوض کرد.|Tapos na ang I-9, kaya hindi na puwedeng baguhin dito ang sagot na ito.
+Questions can’t be answered here right now.|Ahora mismo no se pueden responder preguntas aquí.|Зараз тут не можна отримати відповідь на запитання.|حالياً ما في إمكانية للإجابة عن الأسئلة هون.|الان این‌جا نمی‌شه به سؤال‌ها جواب داد.|Hindi masasagot ang mga tanong dito sa ngayon.
+The question didn’t go through. Please try again.|La pregunta no se envió. Inténtalo de nuevo.|Запитання не дійшло. Спробуйте ще раз.|السؤال ما وصل. جرّب مرة تانية.|سؤال ارسال نشد. لطفاً دوباره امتحان کنید.|Hindi natanggap ang tanong. Pakisubukan ulit.
+The microphone is turned off for this page.|El micrófono está desactivado para esta página.|Мікрофон вимкнено для цієї сторінки.|المايكروفون مطفي لهالصفحة.|میکروفون برای این صفحه خاموشه.|Naka-off ang mikropono para sa page na ito.
 `.trim().split('\n').map(l=>l.split('|'));
 /* each language counts in its own way: Ukrainian and Arabic change the word with the number, and Farsi has its own digits */
 const ln=n=>n+([4,6,9].includes(n%10)?' na':'');
@@ -267,3 +274,4 @@ function say(s,code){const k=LANGS.findIndex(l=>l[1]===code),t=s.trim();if(k<1||
 function sayAll(root,code){if(code==='en')return;if(root.nodeType===3){const r=say(root.data,code);if(r!==root.data)root.data=r;return;}if(root.nodeType!==1)return;
   const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);while(w.nextNode())if(!w.currentNode.parentElement.closest('.ink,.glm,.fk,.dtx,style')){const r=w.currentNode.parentElement.tagName==='OUTPUT'&&code==='fa'?fd(w.currentNode.data):say(w.currentNode.data,code);if(r!==w.currentNode.data)w.currentNode.data=r;}
   [root,...root.querySelectorAll('[aria-label]')].forEach(e=>{const a=e.getAttribute('aria-label');if(a)e.setAttribute('aria-label',say(a,code));});}
+if(typeof module!=='undefined'&&module.exports)module.exports={LANGS,say};

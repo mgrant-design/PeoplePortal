@@ -11,3 +11,4 @@ api/_shared/hiring-rules.js
 *.md
 docs/
 api/_shared/start-rules.js
+api/_shared/start-words.js

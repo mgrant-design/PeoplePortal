@@ -1,7 +1,8 @@
 /* start.js — the new hire forms, opened from the link in the welcome email (api/start). Plain JS, like
    offersign.js: a new hire has no account and no sign-in yet.
    start-rules.js has the questions, start-words.js the languages, start-forms.js and start-tax.js what
-   the Read buttons open, start-scan.js the license reader, start-paper.js the forms to print. Every page of answers is saved as they leave it, so the same link opens where
+   the Read buttons open, start-scan.js the license reader, start-paper.js the forms to print,
+   start-ask.js Ask a Question. Every page of answers is saved as they leave it, so the same link opens where
    they left off. What is typed on the open page is in D until then; nothing is kept in the browser. */
 const R=window.PD_START_RULES,TOKEN=new URLSearchParams(location.search).get('t')||'';
 let C=null,V=null,DAY={},EMAILED=false,LOC='en-US';
@@ -144,7 +145,7 @@ function body(q){const v=all();
   const day=[...(DAY.start?[[CAL,date(DAY.start,{weekday:'short',month:'short',day:'numeric'})+(time?(/^(ar|fa)/.test(LOC)?'، ':', ')+time:'')]]:[]),...(DAY.address?[[PIN,esc([DAY.address,DAY.city].filter(Boolean).join(', '))]]:[]),...(DAY.parking?[[CAR,esc(DAY.parking)]]:[]),...(DAY.manager?[[WHO,esc(DAY.manager)+', Manager']]:[]),[IDC,'Bring ID'],...(C.firstPay?[[BANK,'First Paycheck '+date(C.firstPay,{weekday:'short',month:'short',day:'numeric'})]]:[])];
   return '<div class="ghi"><section><h3>Completed</h3><ul class="y">'+R.forms(V,C).map(f=>li([TICK,f[1]])).join('')+(EMAILED?li([TICK,'Signed Copy Emailed']):'')+'</ul></section><section><h3>First Day</h3><ul>'+day.map(li).join('')+'</ul></section></div>';}
 
-function talk(){const g=LANGS.find(x=>x[1]===code())||LANGS[0];LOC=g[3];document.documentElement.lang=box.lang=lgb.lang=g[1];box.dir=g[2]?'rtl':'ltr';lgb.lastElementChild.textContent=g[0];document.getElementById('who').textContent=say('New Hire',g[1]);}
+function talk(){const g=LANGS.find(x=>x[1]===code())||LANGS[0];LOC=g[3];document.documentElement.lang=box.lang=lgb.lang=g[1];box.dir=g[2]?'rtl':'ltr';lgb.lastElementChild.textContent=g[0];document.getElementById('who').textContent=say('New Hire',g[1]);askTalk();}
 function show(){if(at==='emer'&&V.married==='Yes'&&V.rel==null&&D.rel==null)D.rel='Spouse';talk();
   if(at==='end'&&(gaps().length||unsigned().length)&&!review)at=V.paper?'paper':'sign';
   const l=qs(),q=l.find(x=>x.id===at)||l[0],i=l.indexOf(q);at=q.id;

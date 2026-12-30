@@ -27,6 +27,9 @@
         words join the thread. Its "cant_talk" function (no event, a function name) tells the
         first call that the person picked up and said not now.
 
+        A question asked on the new hire forms that the facts there don't answer arrives as the function
+        "send_question" and goes to HR by email (_shared/askriley.js).
+
    Public, like textsignup: Retell has no Google sign-in. Its signature is checked instead
    (_shared/retell.js), and emails leave through the checkpoint (_shared/outbound.js).
 
@@ -41,6 +44,7 @@ const retell = require('../_shared/retell');
 const onboarding = require('../_shared/onboarding');
 const interviewCalls = require('../_shared/interviewcalls');
 const interviews = require('../_shared/interviews');
+const riley = require('../_shared/askriley');
 const { broadcast } = require('../_shared/push');
 
 /* trying again when nobody was reached: how many calls in all, and how long to wait between */
@@ -114,8 +118,9 @@ module.exports = async function (context, req) {
     context.res = { status: 401, body: '' };
     return;
   }
-  const { event, call, name } = typeof req.body === 'object' && req.body ? req.body : JSON.parse(raw);
+  const { event, call, name, args } = typeof req.body === 'object' && req.body ? req.body : JSON.parse(raw);
   const vars = (call && call.retell_llm_dynamic_variables) || {};
+  if (name === 'send_question' && call) { context.res = { status: 200, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(await riley.passOn(call, args).catch(e => { context.log.error('a new hire’s question was not sent', e); return { sent: false }; })) }; return; }
   if (name === 'cant_talk' && call) { context.res = { status: 200, body: await cantTalk(vars) }; return; }
   if (call && vars.original_call_id) {
     await secondPerson(event, call, vars);
