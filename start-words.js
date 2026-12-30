@@ -39,6 +39,7 @@ Phone|Teléfono|Телефон|رقم التلفون|تلفن|Phone number
 Email|Correo|Імейл|الإيميل|ایمیل|Email
 Social Security Number|Número de Seguro Social|Номер Social Security (SSN)|رقم الضمان الاجتماعي (SSN)|شماره سوشال سکیوریتی (SSN)|Social Security number (SSN)
 Edit|Editar|Змінити|تعديل|ویرایش|I-edit
+Show|Mostrar|Показати|إظهار|نمایش|Ipakita
 Back|Atrás|Назад|رجوع|بازگشت|Bumalik
 Next|Siguiente|Далі|التالي|بعدی|Next
 Finish|Terminar|Завершити|إنهاء|پایان|Tapusin
@@ -69,6 +70,7 @@ The total is on last year’s tax return, and an estimate works too.|El total es
 Federal Total (Schedule A, Line 17)|Total federal (Schedule A, línea 17)|Федеральна сума (Schedule A, рядок 17)|المجموع الفيدرالي (Schedule A، سطر 17)|جمع فدرال (Schedule A، خط ۱۷)|Federal total (Schedule A, line 17)
 New York Total (Form IT-196, Line 49)|Total de New York (formulario IT-196, línea 49)|Сума штату Нью-Йорк (форма IT-196, рядок 49)|مجموع نيويورك (نموذج IT-196، سطر 49)|جمع نیویورک (فرم IT-196، خط ۴۹)|New York total (Form IT-196, line 49)
 New Jersey Allowances|Exenciones de New Jersey (allowances)|Пільги штату Нью-Джерсі (allowances)|إعفاءات نيوجرسي (allowances)|معافیت‌های نیوجرسی (allowances)|New Jersey allowances
+Full Size|Tamaño completo|Повний розмір|الحجم الكامل|اندازه کامل|Full size
 Dependents Under 17|Dependientes menores de 17 años|Утриманці віком до 17 років|معالين تحت 17 سنة|افراد تحت تکفل زیر ۱۷ سال|Mga dependent na wala pang 17
 Other Dependents|Otros dependientes|Інші утриманці|معالين تانيين|سایر افراد تحت تکفل|Iba pang dependent
 Pays Over Half of Home Costs|Pago más de la mitad de los gastos de la casa|Плачу більше половини витрат на дім|بدفع أكتر من نص مصاريف البيت|بیشتر از نصف خرج خونه با منه|Sagot ko ang higit kalahati ng gastos sa bahay
@@ -152,6 +154,7 @@ Clear|Borrar|Очистити|مسح|پاک کردن|Burahin
 Save|Guardar|Зберегти|حفظ|ذخیره|I-save
 Signature|Firma|Підпис|التوقيع|امضا|Pirma
 Remove|Quitar|Прибрати|إزالة|حذف|Alisin
+Remove Signature|Quitar la firma|Прибрати підпис|إزالة التوقيع|حذف امضا|Alisin ang pirma
 Add|Agregar|Додати|إضافة|افزودن|Idagdag
 Change|Cambiar|Змінити|تغيير|تغییر|Palitan
 Change Something|Cambiar algo|Змінити щось|تغيير شي|عوض کردن یه چیزی|I-edit ang sagot
@@ -168,6 +171,7 @@ Ask a Question|¿Alguna pregunta?|Є запитання?|عندك سؤال؟|س�
 Answering|Respondiendo|Відповідаю|عم بجاوب|جواب می‌دم|Sumasagot
 Listening|Te escucho|Слухаю|عم بسمعك|گوش می‌دم|Nakikinig
 New Hire|Nuevo ingreso|Новий працівник|موظف جديد|همکار جدید|Bagong empleyado
+Close|Cerrar|Закрити|إغلاق|بستن|Isara
 Signed Copy Emailed|Copia firmada enviada|Копію вже надіслали|النسخة الموقّعة انبعتت|نسخه امضاشده ایمیل شد|Na-email na ang copy
 Married, Filing Separately|Casado/a, declaración por separado|У шлюбі, окрема декларація|متزوج/ة، إقرار منفصل|متأهل، اظهارنامه جداگانه|May asawa, hiwalay na tax return
 Married, Filing Together|Casado/a, declaración conjunta|У шлюбі, спільна декларація|متزوج/ة، إقرار مشترك|متأهل، اظهارنامه مشترک|May asawa, joint na tax return
