@@ -8,6 +8,7 @@
      agree  { lang }             'I Agree' on the first page
      lang   { lang }             the language they read the page in
      answer { id, values, skip } one page of answers. skip saves what is there and moves on
+     line   { form, lines }      lines they changed on a tax form itself: form is 'w4', 'ny' or 'nj'
      photo  { data, name }       the photo of their CPR card, or '' to remove it
      sign   { sign }             { t: their name } or { d: the drawn line, b: its box }: signs every form that is ready
      unsign                      takes the signature off
@@ -69,7 +70,7 @@ module.exports = async function (context, req) {
     if (!run || !data.open(run)) return answer(404, { error: GONE });
     const all = await data.load(run), c = all.c, first = data.startingAnswers(run, all.applicant, all.employee);
     const page = (v) => ({
-      c: { first: c.first, clinical: c.clinical, frontdesk: c.frontdesk, nj: c.nj, company: c.company, pay: c.pay, payday: c.payday, policies: c.policies },
+      c: { first: c.first, clinical: c.clinical, frontdesk: c.frontdesk, nj: c.nj, company: c.company, pay: c.pay, payday: c.payday, firstPay: c.firstPay, policies: c.policies },
       v: data.shown(v), emailed: !!((run.forms || {}).emailedAt),
       day: { start: run.start, arrival: run.arrival || '', manager: run.manager || '', managerTitle: run.managerTitle || '', address: c.office.address || '', city: c.office.city || '', state: c.office.state || '', zip: c.office.zip || '', phone: c.office.phone || '', parking: c.office.parking || '' },
     });
@@ -91,7 +92,8 @@ module.exports = async function (context, req) {
     let changed = '';
     const next = await data.changeAnswers(run, first, async (was) => {
       let v = { ...was, ok: { ...was.ok }, skip: { ...was.skip }, signed: { ...was.signed } };
-      const unsign = (id) => { for (const f of rules.TOUCH[id] || []) delete v.signed[f]; if (!Object.keys(v.signed).length) delete v.sign; };
+      const unsign = (id) => { rules.unsign(v, id); if (!Object.keys(v.signed).length) delete v.sign; };
+      const held = (id) => JSON.stringify((rules.FIELDS[id] || []).map(k => v[k] || '').concat(id === 'right' ? v.ssn || '' : '', id === 'bank' ? v.acct || '' : ''));
       /* a page that has everything it needs is answered; one that lost an answer is not */
       const settle = (id) => {
         const q = rules.questions(v, c).find(x => x.id === id);
@@ -104,20 +106,32 @@ module.exports = async function (context, req) {
       if (!v.agreedAt) throw new Refused(409, 'Please open the first page and press I Agree.');
       if (input.action === 'answer') {
         const id = String(input.id || ''), q = rules.questions(v, c).find(x => x.id === id), given = input.values || {};
-        if (!q || !q.part || id === 'sign') throw new Refused(400, 'That page isn’t part of these forms.');
-        const before = JSON.stringify((rules.FIELDS[id] || []).map(k => v[k] || '').concat(id === 'right' ? v.ssn || '' : ''));
+        if (!q || !(q.part || id === 'photo') || id === 'sign') throw new Refused(400, 'That page isn’t part of these forms.');
+        const before = held(id);
         for (const k of rules.FIELDS[id] || []) {
           if (!(k in given) || (k === 'size' && !c.frontdesk)) continue;
           if (k === 'ssn') { const n = rules.digits(given.ssn); if (n.length === 9) v.ssn = `${n.slice(0, 3)}-${n.slice(3, 5)}-${n.slice(5)}`; continue; }
+          if (k === 'acct') { const n = rules.digits(given.acct); if (n.length >= 4 && n.length <= 17) { v.acct = n; v.acctEnd = n.slice(-4); } continue; }
           v[k] = text(given[k]); if (!v[k]) delete v[k];
         }
+        if (id === 'photo') { if (before !== held(id)) unsign(id); return v; }
         if (id === 'pol' || id === 'njn') v.ok[id] = 1; else settle(id);
         if (!v.ok[id] && !input.skip) throw new Refused(400, 'An answer on this page is missing.');
-        const after = JSON.stringify((rules.FIELDS[id] || []).map(k => v[k] || '').concat(id === 'right' ? v.ssn || '' : ''));
+        const after = held(id);
+        /* once the number is in Paychex only its end is kept, so a new bank needs the whole number again */
+        if (id === 'bank' && before !== after && !v.acct) throw new Refused(400, 'Please type the account number again.');
         if (before !== after) { unsign(id); if (id === 'bg') v.bgAt = now; }
+        /* married, dependents and itemized deductions decide what else is asked */
+        if (id === 'tax' && before !== after) for (const k of ['tax2', 'tax3']) { const x = rules.questions(v, c).find(y => y.id === k); if (!x || rules.lacks(v, x).length) { delete v.ok[k]; delete v.skip[k]; } }
         /* a different status can need a card, or no longer need one */
         if (id === 'us' && before !== after) { delete v.wu; delete v.cn; delete v.ok.num; delete v.skip.num; }
         changed = v.ok[id] ? id : '';
+        return v;
+      }
+      if (input.action === 'line') {
+        const form = String(input.form || ''), lines = Object.entries(input.lines || {}).slice(0, 20);
+        if (!lines.length || !lines.every(([k, x]) => rules.setLine(v, form, k, x))) throw new Refused(400, 'That line isn’t on the form.');
+        if (!Object.keys(v.signed).length) delete v.sign;
         return v;
       }
       if (input.action === 'photo') {

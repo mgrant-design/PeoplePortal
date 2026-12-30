@@ -112,10 +112,15 @@
 
   /* the new hire forms, from run.forms: { agreedAt, parts: [{ key, left, begun }], signedAt, bg, cpr }.
      Each part is done once every question in it is answered; Read and Sign once every form is signed */
-  const FORM_PARTS = ['Personal Information', 'Work Eligibility', 'Read and Sign'];
+  const FORM_PARTS = ['Personal Information', 'Work Eligibility', 'Tax Forms', 'Direct Deposit', 'Read and Sign'];
+  /* what HR types into Paychex, by the form it is on */
+  const PAYROLL = { 'Tax Forms': 'tax', 'Direct Deposit': 'dd' };
   function formSteps(f) {
     const parts = f && f.agreedAt ? f.parts || [] : FORM_PARTS.map(key => ({ key, left: 1 }));
     return parts.map(p => {
+      const pay = PAYROLL[p.key], sent = pay && ((f && f.entered) || {})[pay], signed = pay && !p.left && !!((f && f.signed) || {})[pay];
+      if (sent) return { key: 'form-' + pay, label: p.key, state: 'done', chip: 'In Paychex', text: [sent.byName, when(sent.at)].filter(Boolean).join(' · '), card: 'In Paychex', ...(pay === 'tax' ? { file: 'forms' } : {}) };
+      if (signed) return { key: 'form-' + pay, label: p.key, state: 'done', chip: 'Done', text: '', card: 'Done', payroll: pay };
       const sign = p.key === 'Read and Sign', done = sign ? !!f && !!f.signedAt : !p.left;
       return { key: 'form-' + p.key.toLowerCase().replace(/[^a-z]+/g, '-'), label: p.key, state: done ? 'done' : 'pending', chip: done ? (sign ? 'Signed' : 'Done') : p.begun ? 'Started' : 'Not Yet',
         text: sign && done ? when(f.signedAt) : '', card: done ? (sign ? 'Signed ' + when(f.signedAt) : 'Done') : p.begun ? 'Started' : 'Not yet',

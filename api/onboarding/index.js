@@ -7,10 +7,14 @@
           card. Administrators and HR only; each opening is written to the audit log.
           Each run carries `trainings`: what is assigned to the hire in Learning and where they
           stand today, for a caller who may see that hire's trainings.
+   GET  ?id=<run>&file=bank  → { bank: { name, type, routing, account } }: where the hire's pay goes, for
+          Paychex. Administrators and HR only, written to the audit log.
    POST (IT/HR: administrators and HR)
      { action: 'check', id, item, username? }  marks one account made; saves who and when
      { action: 'npiCheck', id }                 looks the NPI up again (the one on the staff record now)
      { action: 'npiReviewed', id, note? }       a person looked at a mismatch; saves who, when and the note
+     { action: 'entered', id, form }            a tax form ('tax') or direct deposit ('dd') is in Paychex; the
+                                                account number is then erased except for its last digits
      { action: 'retryAccounts', id }            tries again to make the accounts the portal makes itself (Google)
      { action: 'start', empId }                 starts a run for a hire signed before runs existed
    Every change posts the hire's Chat card again and broadcasts onboarding-changed. */
@@ -21,6 +25,7 @@ const { reportingTree, seesAllOn, appAllowed, normLoc } = require('../_shared/ac
 const ob = require('../_shared/onboarding');
 const learning = require('../_shared/learning');
 const startdata = require('../_shared/startdata');
+const rules = require('../_shared/start-rules');
 const { logAudit } = require('../_shared/audit');
 const { broadcast } = require('../_shared/push');
 
@@ -62,6 +67,11 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (file) {
       if (!canCheck(c)) throw new HttpError(403, 'Only administrators and HR can open new hire forms');
       const got = await ob.getRun(String(id || '')), { v } = got ? await startdata.readAnswers(got.run) : {};
+      if (file === 'bank') {
+        if (!v || !v.acct || !(v.signed || {}).dd) throw new HttpError(404, 'There is no account number to show');
+        await logAudit({ subjectType: 'employee', subjectId: got.run.empId, action: 'bankAccountOpened', actorEmail: c.identity.email });
+        return { body: { bank: { name: rules.fullName(v), type: v.btype, routing: v.rout, account: v.acct } } };
+      }
       const at = v && (file === 'cpr' ? v.cpr : file === 'forms' ? (v.files || []).slice(-1)[0] : '');
       const f = at && await startdata.readFile(at);
       if (!f) throw new HttpError(404, 'That file isn’t available');
@@ -123,6 +133,20 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     return done(run.id);
   }
 
+  if (input.action === 'entered') {
+    const run = await mustExist(input.id), form = String(input.form || '');
+    if (!['tax', 'dd'].includes(form)) throw new HttpError(400, "form must be 'tax' or 'dd'");
+    const { v } = await startdata.readAnswers(run), signed = ((v && v.signed) || {})[form];
+    if (!signed) throw new HttpError(409, 'That form isn’t signed');
+    if (form === 'dd') await startdata.changeAnswers(run, {}, (x) => {
+      if ((x.signed || {}).dd !== signed) throw new HttpError(409, 'The bank account just changed. Reload and try again.');
+      const { acct, ...rest } = x; return rest;
+    });
+    await ob.update(run.id, (r) => ({ ...r, forms: { ...r.forms, entered: { ...(r.forms || {}).entered, [form]: { at: new Date().toISOString(), by, byName, signed } } } }));
+    await logAudit({ subjectType: 'employee', subjectId: run.empId, action: form === 'dd' ? 'directDepositInPaychex' : 'taxFormsInPaychex', actorEmail: by });
+    return done(run.id);
+  }
+
   if (input.action === 'retryAccounts') {
     const run = await mustExist(input.id);
     const accounts = await ob.setupAuto(run);
@@ -139,5 +163,5 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     return { body: { run: ob.forPage(run) } };
   }
 
-  throw new HttpError(400, "action must be 'check', 'npiCheck', 'npiReviewed', 'retryAccounts' or 'start'");
+  throw new HttpError(400, "action must be 'check', 'npiCheck', 'npiReviewed', 'entered', 'retryAccounts' or 'start'");
 });

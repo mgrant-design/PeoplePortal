@@ -43,6 +43,8 @@ async function fill(s, { hep = 'Vaccine Declined', clinical = true } = {}) {
   await s.post({ action: 'answer', id: 'right', values: PERSON });
   await s.post({ action: 'answer', id: 'us', values: { us: 'U.S. Citizen' } });
   await s.post({ action: 'answer', id: 'emer', values: { ename: 'Dana Pratt', rel: 'Parent', ephone: '(631) 555-0190' } });
+  await s.post({ action: 'answer', id: 'tax', values: { married: 'No', two: 'No', dep: 'No', itm: 'No' } });
+  await s.post({ action: 'answer', id: 'bank', values: { rout: '021000021', acct: '000987654321', btype: 'Checking' } });
   if (clinical) { await s.post({ action: 'photo', data: 'data:image/jpeg;base64,' + Buffer.from('photo').toString('base64'), name: 'card.jpg' }); await s.post({ action: 'answer', id: 'cpr', values: { cx: '2028-06-30', hep } }); }
   return s.post({ action: 'answer', id: 'pol', values: {} });
 }
@@ -116,10 +118,10 @@ test('skipping leaves the page to come back to', async () => {
 });
 test('the pay notice needs a payday, and the policies need their files', () => {
   const pay = { hour: true, rate: '25.00', over: '37.50', line: '$25.00 an Hour' }, keys = c => R.forms({ us: 'U.S. Citizen' }, { first: 'Owen', pay, policies: {}, ...c }).map(f => f[0]);
-  assert.deepEqual(keys({}), ['i9']);
-  assert.deepEqual(keys({ payday: 'Friday' }), ['i9', 'pay']);
-  assert.deepEqual(keys({ payday: 'Friday', nj: true }), ['i9', 'gen']);
-  assert.deepEqual(keys({ policies: { handbook: true } }), ['i9', 'pol']);
+  assert.deepEqual(keys({}), ['tax', 'i9', 'ny', 'dd']);
+  assert.deepEqual(keys({ payday: 'Friday' }), ['tax', 'i9', 'ny', 'dd', 'pay']);
+  assert.deepEqual(keys({ payday: 'Friday', nj: true }), ['tax', 'i9', 'nj', 'dd', 'gen']);
+  assert.deepEqual(keys({ policies: { handbook: true } }), ['tax', 'i9', 'ny', 'dd', 'pol']);
 });
 test('only administrators and HR open the signed forms, and the page never gets the link', async () => {
   const s = setup({ identity: { email: 'hal@puredental.com', name: 'Hal HR' } }); await fill(s); await s.post({ action: 'sign', sign: { t: 'Owen James Pratt' } });
@@ -164,4 +166,72 @@ test('only HR and administrators change the new hire forms', async () => {
   const ep = require(path.join(API, 'orgconfig', 'index.js')); const ctx = makeContext();
   await ep(ctx, { method: 'POST', headers: { 'x-google-token': 'x' }, query: {}, body: { section: 'newHireForms', value: { payday: 'Friday' } } });
   assert.equal(ctx.res.status, 403);
+});
+
+/* ---- taxes, direct deposit and the license ---- */
+test('the tax forms are filled in from the answers', () => {
+  const c = { first: 'Owen', policies: {} }, one = { married: 'No', two: 'No', dep: 'No', itm: 'No', zip: '11763' };
+  assert.deepEqual([R.filing(one), R.w4of(one).c, R.nyOf(one).a, R.nyOf(one).b], ['Single', '0', '0', '']);
+  const wed = { married: 'Yes', two: 'No', dep: 'Yes', itm: 'No', joint: 'Yes', sw: 'Yes', kids: '2', deps: '1', zip: '07512' }, w = R.w4of(wed);
+  assert.deepEqual([w.c, w.two, w.a, w.b, w.t], ['1', '1', '4,600', '500', '5,100']);
+  assert.equal(R.njOf(wed).a, '3');
+  const hoh = { married: 'No', two: 'No', dep: 'Yes', itm: 'Yes', hoh: 'Yes', kids: '1', deps: '0', fitm: '31,000', sitm: '30,500', zip: '10001' };
+  assert.deepEqual([R.w4of(hoh).c, R.w4of(hoh).d, R.nyOf(hoh).a, R.nyOf(hoh).b], ['2', '6,075', '24', '22']);
+  assert.deepEqual(R.questions(wed, c).map(q => q.id).filter(x => /^tax/.test(x)), ['tax', 'tax2']);
+  assert.deepEqual(R.questions(hoh, c).map(q => q.id).filter(x => /^tax/.test(x)), ['tax', 'tax2', 'tax3']);
+  assert.deepEqual(R.questions(one, c).map(q => q.id).filter(x => /^tax/.test(x)), ['tax']);
+});
+test('a line changed on the W-4 is kept, takes the signature off that form, and goes when the tax answers change', async () => {
+  const s = setup(); await fill(s); await s.post({ action: 'sign', sign: { t: 'Owen James Pratt' } });
+  const r = await s.post({ action: 'line', form: 'w4', lines: { e: '25' } });
+  assert.equal(r.status, 200); assert.equal(s.saved().w4.e, '25'); assert.ok(!s.saved().signed.tax); assert.ok(s.saved().signed.i9);
+  assert.equal((await s.post({ action: 'line', form: 'w4', lines: { zzz: '1' } })).status, 400);
+  assert.equal((await s.post({ action: 'line', form: 'i9', lines: { c: '1' } })).status, 400);
+  await s.post({ action: 'answer', id: 'tax', values: { married: 'No', two: 'Yes', dep: 'No', itm: 'No' } });
+  assert.ok(!s.saved().w4); assert.ok(!s.saved().signed.ny);
+});
+test('a routing number is checked, and the account number never comes back', async () => {
+  assert.ok(R.goodRouting('021000021')); assert.ok(!R.goodRouting('021000022'));
+  const s = setup(); await s.post({ action: 'agree', lang: 'en' });
+  assert.equal((await s.post({ action: 'answer', id: 'bank', values: { rout: '021000022', acct: '000987654321', btype: 'Checking' } })).status, 400);
+  const r = await s.post({ action: 'answer', id: 'bank', values: { rout: '021000021', acct: '000987654321', btype: 'Checking' } });
+  assert.equal(r.status, 200); assert.equal(r.body.v.acctEnd, '4321'); assert.doesNotMatch(r.raw, /000987654321/); assert.doesNotMatch(JSON.stringify(s.docs), /987654321/);
+});
+test('once direct deposit is in Paychex the account number is erased, and a new bank needs it again', async () => {
+  const s = setup({ identity: { email: 'hal@puredental.com', name: 'Hal HR' } }); await fill(s);
+  const ep = require(path.join(API, 'onboarding', 'index.js'));
+  const call = async (req) => { const ctx = makeContext(); await ep(ctx, { headers: { 'x-google-token': 'x' }, query: {}, ...req }); return { status: ctx.res.status, body: typeof ctx.res.body === 'string' ? JSON.parse(ctx.res.body) : ctx.res.body }; };
+  const put = (form) => call({ method: 'POST', body: { action: 'entered', id: 'onb-n1', form } });
+  assert.equal((await put('dd')).status, 409);
+  await s.post({ action: 'sign', sign: { t: 'Owen James Pratt' } });
+  assert.deepEqual((await call({ method: 'GET', query: { id: 'onb-n1', file: 'bank' } })).body.bank, { name: 'Owen James Pratt', type: 'Checking', routing: '021000021', account: '000987654321' });
+  assert.equal((await put('dd')).status, 200);
+  assert.ok(!('acct' in s.saved())); assert.equal(s.saved().acctEnd, '4321');
+  assert.equal((await call({ method: 'GET', query: { id: 'onb-n1', file: 'bank' } })).status, 404);
+  assert.equal(s.docs.appState['onb-n1'].forms.entered.dd.byName, 'Hal HR');
+  assert.ok((await s.get()).body.v.signed.dd);
+  assert.equal((await s.post({ action: 'answer', id: 'bank', values: { rout: '011401533', btype: 'Savings' } })).status, 400);
+  assert.equal((await s.post({ action: 'answer', id: 'bank', values: { rout: '011401533', acct: '12345678', btype: 'Savings' } })).status, 200);
+  assert.ok(!s.docs.appState['onb-n1'].forms.entered.dd);
+});
+test('the first paycheck is the payday of the pay period the first day falls in', () => {
+  const { firstPay } = require('../_shared/startdata.js'), s = { payDate: '2027-01-01', periodEnd: '2026-12-26' };
+  assert.equal(firstPay('2027-01-05', s), '2027-01-15');
+  assert.equal(firstPay('2027-01-09', s), '2027-01-15');
+  assert.equal(firstPay('2027-01-10', s), '2027-01-29');
+  assert.equal(firstPay('2027-01-10', { payDate: '2027-01-01' }), '');
+});
+test('HR sets the pay dates and the tax number', async () => {
+  setup({ identity: { email: 'hal@puredental.com', name: 'Hal HR' } });
+  const ep = require(path.join(API, 'orgconfig', 'index.js'));
+  const put = async (value) => { const ctx = makeContext(); await ep(ctx, { method: 'POST', headers: { 'x-google-token': 'x' }, query: {}, body: { section: 'newHireForms', value } }); return { status: ctx.res.status, body: typeof ctx.res.body === 'string' ? JSON.parse(ctx.res.body) : ctx.res.body }; };
+  assert.deepEqual((await put({ payDate: '2027-01-01', periodEnd: '2026-12-26', ein: '000000000' })).body.newHireForms, { payDate: '2027-01-01', periodEnd: '2026-12-26', payday: 'Friday', ein: '00-0000000' });
+  assert.equal((await put({ payDate: '2027-01-01', periodEnd: '2027-01-09' })).status, 400);
+  assert.equal((await put({ ein: '123' })).status, 400);
+});
+test('the barcode on the back of a license fills in who they are and where they live', () => {
+  const { licenseOf } = require('../../start-scan.js');
+  assert.deepEqual(licenseOf('@\n\x1e\rANSI 636001080002DL00410278ZN03190008DLDAQ000000000\nDCSPRATT\nDDEN\nDACOWEN\nDADJAMES\nDBB04021999\nDAG12 MIDDLE ROAD APT 2B\nDAIMEDFORD\nDAJNY\nDAK117630000'),
+    { first: 'Owen', middle: 'James', last: 'Pratt', dob: '1999-04-02', street: '12 Middle Road', apt: '2B', city: 'Medford', state: 'NY', zip: '11763' });
+  assert.equal(licenseOf('not a license'), null);
 });

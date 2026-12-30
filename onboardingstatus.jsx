@@ -214,6 +214,34 @@ function ObCardPreview({ run }) {
   );
 }
 
+/* what goes into Paychex: the signed tax forms, or where the pay goes. Marking it done erases the
+   account number here, except for its last digits */
+function ObPayroll({ run, form, openForms, onClose, onSaved, flash }) {
+  const [bank, setBank] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const failed = (e, what) => { setBusy(false); flash && flash(what + ' (' + ((e && e.message) || 'error') + ')'); };
+  useEffect(() => { if (form === 'dd') pdApi('/api/onboarding?id=' + encodeURIComponent(run.id) + '&file=bank').then(r => setBank(r.bank)).catch(e => failed(e, 'Couldn’t open it')); }, []);
+  const save = () => {
+    setBusy(true);
+    pdApi('/api/onboarding', { method: 'POST', body: { action: 'entered', id: run.id, form } }).then(res => onSaved(res.run)).catch(e => failed(e, 'Couldn’t save'));
+  };
+  const rows = bank ? [['Name', bank.name], ['Account Type', bank.type], ['Routing Number', bank.routing], ['Account Number', bank.account]] : [['Name', ''], ['Account Type', ''], ['Routing Number', ''], ['Account Number', '']];
+  return (
+    <ObPopup icon="list" onClose={onClose} labelledBy="ob-pay-t">
+      <div style={{ padding: '18px 30px 0' }}><h2 id="ob-pay-t" style={{ fontSize: 25, lineHeight: 1.15, margin: '10px 0 0', textWrap: 'balance' }}>{form === 'dd' ? 'Direct Deposit' : 'Tax Forms'}: {run.name}</h2></div>
+      {form === 'dd' && (
+        <div style={{ margin: '18px 30px 0', border: '1px solid var(--line)', borderRadius: 14, textAlign: 'left', fontSize: 15 }}>
+          {rows.map(([k, x], i) => <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 14, padding: '10px 14px', borderTop: i ? '1px solid var(--line)' : 'none' }}><span style={{ color: 'var(--ink-2)' }}>{k}</span><b style={{ fontWeight: 600 }}>{x || '\u00a0'}</b></div>)}
+        </div>
+      )}
+      <div style={{ padding: '24px 22px 26px', display: 'grid', gridTemplateColumns: form === 'tax' ? '1fr 1fr' : '1fr', gap: 10 }}>
+        {form === 'tax' && <button onClick={openForms} style={obBig(false)}>View Forms</button>}
+        <button onClick={() => !busy && (form === 'tax' || bank) && save()} style={obBig(true)}>{busy ? 'Saving…' : 'Entered in Paychex'}</button>
+      </div>
+    </ObPopup>
+  );
+}
+
 /* the NPI registry's answer next to the staff record */
 function ObNpi({ run, canCheck, onClose, onSaved, flash }) {
   const n = run.npi || {};
@@ -272,6 +300,7 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
   const done = steps.filter(s => s.state === 'done').length;
   const [checking, setChecking] = useState(null);   // the account item in the pop-up
   const [npiOpen, setNpiOpen] = useState(false);
+  const [payroll, setPayroll] = useState('');       // 'tax' or 'dd'
   const focusRef = useRef(null);
   useEffect(() => {
     if (!focusStep) return;
@@ -279,7 +308,7 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
     if (canCheck && focusStep === 'accounts') { const next = (run.accounts || []).find(a => !a.doneAt && !a.auto && !a.test); if (next) setChecking(next); }
     if (focusStep === 'npi' && run.provider) setNpiOpen(true);
   }, [run.id, focusStep]);
-  const saved = (next, msg) => { setChecking(null); setNpiOpen(false); onChanged(next); if (msg) flash && flash(msg); };
+  const saved = (next, msg) => { setChecking(null); setNpiOpen(false); setPayroll(''); onChanged(next); if (msg) flash && flash(msg); };
   const [retrying, setRetrying] = useState(false);
   const retry = () => {
     setRetrying(true);
@@ -298,6 +327,7 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
       .catch(e => { if (w) w.close(); flash && flash('Couldn’t open it (' + ((e && e.message) || 'error') + ')'); });
   };
   const action = (s) => {
+    if (s.payroll && canCheck) return <a href="#" onClick={e => { e.preventDefault(); setPayroll(s.payroll); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>Enter in Paychex</a>;
     if (s.file && canCheck) return <>{s.text && ' · '}<a href="#" onClick={e => { e.preventDefault(); openFile(s.file); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>View</a></>;
     if (canView(s.key)) return <> · <a href="#" onClick={e => { e.preventDefault(); setViewing(s.key); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>View</a></>;
     if (s.key === 'npi' && (s.state !== 'done' || canCheck)) return <> · <a href="#" onClick={e => { e.preventDefault(); setNpiOpen(true); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>{s.state === 'flag' ? 'Review' : canCheck ? 'Check Again' : 'View'}</a></>;
@@ -373,6 +403,7 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
       </div>
       {checking && <ObCheckOff run={run} item={checking} onClose={() => setChecking(null)} onSaved={(next) => saved(next, checking.label + ' marked done.')} flash={flash} />}
       {viewing && <ObView run={run} what={viewing} onClose={() => setViewing('')} />}
+      {payroll && <ObPayroll run={run} form={payroll} openForms={() => openFile('forms')} onClose={() => setPayroll('')} onSaved={(next) => saved(next)} flash={flash} />}
       {npiOpen && <ObNpi run={run} canCheck={canCheck} onClose={() => setNpiOpen(false)} onSaved={(next, reviewed) => (reviewed ? saved(next, 'NPI marked reviewed.') : onChanged(next))} flash={flash} />}
     </div>
   );

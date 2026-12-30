@@ -188,14 +188,24 @@ function cleanAppAccess(v, employees, stored, actor) {
   }
   return { apps, seeEverything: people(v.seeEverything) };
 }
-/* newHireForms: the weekday people are paid, and the policies a new hire gets, each a PDF */
+/* newHireForms: payDate (a payday), periodEnd (the last day it pays for), payday (its weekday), ein (the
+   company's tax number), and the policies a new hire gets, each a PDF */
 const POLICY_FILES = ['handbook', 'privacy'], POLICY_MAX = 10 * 1024 * 1024;
 function cleanNewHireForms(v, stored) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'newHireForms must be an object');
   const was = stored || {}, out = {}, uploads = [];
-  if (v.payday) {
+  const day = (x) => (/^20\d{2}-\d{2}-\d{2}$/.test(x || '') && !isNaN(Date.parse(x + 'T12:00:00Z')) ? x : '');
+  for (const k of ['payDate', 'periodEnd']) if (v[k]) { out[k] = day(v[k]); if (!out[k]) throw new HttpError(400, 'That isn’t a date'); }
+  if (out.payDate && out.periodEnd && out.periodEnd > out.payDate) throw new HttpError(400, 'The pay period ends before its payday');
+  if (out.payDate) out.payday = new Date(out.payDate + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+  else if (v.payday) {
     if (!PAYDAYS.includes(v.payday)) throw new HttpError(400, 'Payday must be a day of the week');
     out.payday = v.payday;
+  }
+  if (v.ein) {
+    const n = String(v.ein).replace(/\D/g, '');
+    if (n.length !== 9) throw new HttpError(400, 'An EIN has nine digits');
+    out.ein = n.slice(0, 2) + '-' + n.slice(2);
   }
   for (const k of POLICY_FILES) {
     const f = v[k];
@@ -310,7 +320,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       : isApprovers ? { ...NO_APPROVERS, ...(v && typeof v === 'object' ? v : {}) }
       : isAppAccess ? plainAppAccess(v)
       : isUniforms ? cleanUniforms(v)
-      : isNewHire ? { payday: (v && v.payday) || '', files: POLICY_FILES.map(k => ((v && v[k]) || {}).path || '') }
+      : isNewHire ? { days: ['payday', 'payDate', 'periodEnd', 'ein'].map(k => (v && v[k]) || ''), files: POLICY_FILES.map(k => ((v && v[k]) || {}).path || '') }
       : isPrices ? cleanPrices(v)
       : isSkills ? (Array.isArray(v) ? v : DEFAULT_SKILLS)   // never saved yet reads as the standing list
       : input.section === 'timeoffTypes' ? (Array.isArray(v) ? v : DEFAULT_TIMEOFF_TYPES)

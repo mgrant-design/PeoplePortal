@@ -3,13 +3,15 @@
    server (copied into api/_shared by npm run sync and the deploy), so both always agree.
 
    v: the answers. { first, last, …, ok: { question: 1 }, skip: { question: 1 }, signed: { form: time } }
-   c: what the portal knows about the hire. { first, clinical, frontdesk, nj, pay, payday, policies }
+   c: what the portal knows about the hire. { first, clinical, frontdesk, nj, pay, payday, firstPay, policies }
      pay       { hour, rate, over } or null when the pay on the offer is not a plain amount
      payday    'Friday', or '' until an administrator picks it
+     firstPay  '2027-01-15', the day of the first paycheck, or '' until the pay dates are set
      policies  { handbook, privacy }: the policies that have a full copy to send */
 (function () {
-  const PI = 'Personal Information', WE = 'Work Eligibility', LC = 'CPR and Hepatitis B', RS = 'Read and Sign';
-  const PARTS = [PI, WE, LC, RS];
+  const PI = 'Personal Information', WE = 'Work Eligibility', TX = 'Tax Forms', LC = 'CPR and Hepatitis B', DD = 'Direct Deposit', RS = 'Read and Sign';
+  const PARTS = [PI, WE, TX, LC, DD, RS];
+  const YN = ['Yes', 'No'], NUM = ['0', '1', '2', '3', '4', '5', '6', '7', '8'];
   const STATUS = ['U.S. Citizen', 'Permanent Resident', 'Authorized to Work Until a Date', 'Noncitizen National of the U.S.'];
   const STATES = 'AL AK AZ AR CA CO CT DE DC FL GA GU HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA PR RI SC SD TN TX UT VT VI VA WA WV WI WY'.split(' ');
   const BG = ['Decline', 'Give Permission'], HEP = ['Vaccinated', 'Vaccine Requested', 'Vaccine Declined'];
@@ -31,11 +33,19 @@
     const l = [], q = (id, part, t, k, o) => l.push({ id, part, t, k, ...o }), skip = 'Skip for Now';
     q('hello', '', 'Welcome, ' + c.first + '.', 'hello');
     q('bg', RS, 'Background Check', 'pick', { p: 'Pure Dental may obtain a background report about you from HireRight, a consumer reporting agency, for employment purposes.', opts: BG });
+    q('photo', '', 'Driver’s License', 'photo', { p: 'Personal information will be filled in automatically from the photo.', skip: 'Type It Instead' });
     q('right', PI, PI, 'facts', { boxes: about(c), skip });
     q('us', WE, WE, 'pick', { opts: STATUS });
     if (/Perm|Until/.test(v.us || '')) q('num', WE, /Perm/.test(v.us) ? 'Permanent Resident Card' : 'Work Authorization', 'boxes', { boxes: /Perm/.test(v.us) ? [['cn', 'USCIS or A-Number', 6, 'text', 1]] : [['wu', 'Expires', 3, 'date', 1], ['cn', 'A-Number, I-94 or Passport', 3, 'text', 1]], skip });
+    const wed = v.married === 'Yes', kin = v.dep === 'Yes', later = !!(v.skip || {}).tax;
+    q('tax', TX, 'Taxes', 'group', { groups: [[['married', 'Married', YN], ['two', 'Second Job', YN]], [['dep', 'Dependents', YN, 'Children or relatives listed on your tax return.'], ['itm', 'Itemized Deductions', YN, 'Used on your tax return instead of the standard deduction.']]], skip });
+    /* only what the first page leaves open */
+    if (!later && (wed || kin)) q('tax2', TX, 'Tax Details', 'group', { groups: [...(wed ? [[['joint', 'Taxes Filed Together', YN], ...(v.two === 'Yes' ? [] : [['sw', 'Working Spouse', YN]])]] : []), ...(kin ? [[['kids', 'Dependents Under 17', NUM]], [['deps', 'Other Dependents', NUM]], ...(wed ? [] : [[['hoh', 'Pays Over Half of Home Costs', YN]]])] : [])], skip });
+    /* the totals are on last year's return; the forms get what is over the standard deduction */
+    if (!later && v.itm === 'Yes') q('tax3', TX, 'Itemized Deductions', 'boxes', { p: 'The total is on last year’s tax return, and an estimate works too.', boxes: [['fitm', 'Federal Total (Schedule A, Line 17)', 6, 'usd', 1], c.nj ? ['nja', 'New Jersey Allowances', 6, 'num'] : ['sitm', 'New York Total (Form IT-196, Line 49)', 6, 'usd', 1]], skip });
     q('emer', PI, 'Emergency Contact', 'boxes', { boxes: [['ename', 'Name', 6, 'text', 1], ['rel', 'Relationship', 3, 'text', 1], ['ephone', 'Phone', 3, 'tel', 1]], skip });
     if (c.clinical) q('cpr', LC, LC, 'boxes', { boxes: [['cp', 'CPR Card Photo', 3, 'file', 1], ['cx', 'CPR Card Expires', 3, 'date', 1], ['hep', 'Hepatitis B Vaccine', 6, 'sel', 1, ['', ...HEP]]], skip });
+    q('bank', DD, 'Pay', 'boxes', { pay: true, boxes: [['rout', 'Routing Number', 3, 'dig', 1], ['acct', 'Account Number', 3, 'dig', 1], ['btype', 'Account Type', 6, 'sel', 1, ['', 'Checking', 'Savings']]], skip });
     q('pol', RS, 'Policies', 'pol', { p: receipts(c).length === POLICIES.length ? 'A full copy of each policy will be sent by email.' : '' });
     if (c.nj) q('njn', RS, 'New Jersey Notices', 'pol', { p: 'A full copy of each notice will be sent by email.', nj: true });
     q('sign', RS, 'Review Your Answers and Sign', 'sign');
@@ -45,11 +55,16 @@
 
   const LATIN = /^[ -~\u00a0-\u024f\u2018\u2019\u02bb]*$/;   // the government's forms are filled in with English letters
   const digits = (x) => String(x || '').replace(/\D/g, '');
+  /* a bank's routing number carries its own check digit */
+  const goodRouting = (r) => /^\d{9}$/.test(r) && [...r].reduce((t, d, i) => t + d * [3, 7, 1][i % 3], 0) % 10 === 0;
   /* what is wrong with one box: true when it still needs an answer */
   function boxLacks(f, v) {
     const x = String(v[f[0]] == null ? '' : v[f[0]]).trim();
     if (f[0] === 'ssn') return digits(x).length !== 9 && !(v.ssnEnd && !x);
+    if (f[0] === 'acct') return !/^\d{4,17}$/.test(x) && !(v.acctEnd && !x);
     if (!x) return !!f[4];
+    if (f[0] === 'rout') return !goodRouting(x);
+    if (f[3] === 'usd' || f[3] === 'num') return !/^[\d,]+$/.test(x);
     if (f[3] === 'sel') return !f[5].includes(x);
     if (f[3] === 'date') return !/^(19|20)\d{2}-\d{2}-\d{2}$/.test(x);
     if (f[3] === 'tel') return digits(x).length < 10;
@@ -61,15 +76,77 @@
   /* the boxes and choices a question still needs */
   function lacks(v, q) {
     if (q.k === 'pick') return q.opts.includes(v[q.id]) ? [] : [q.id];
+    if (q.groups) return q.groups.flat().filter(g => !g[2].includes(v[g[0]])).map(g => g[0]);
     if (q.boxes) return q.boxes.filter(f => boxLacks(f, v)).map(f => f[0]);
     return [];
+  }
+
+  /* ---- taxes: what the official forms get from the answers. Anything the person changes on a form
+     itself is in v.w4, v.ny or v.nj, and wins. ---- */
+  const cash = (x) => +digits(x) || 0, money = (x) => { const d = digits(x).slice(0, 7); return d ? (+d).toLocaleString('en-US') : ''; };
+  const STATUSES = ['Single', 'Married, Filing Together', 'Married, Filing Separately', 'Head of Household'];
+  const fromAnswers = (v) => (v.married === 'Yes' ? (v.joint === 'No' ? STATUSES[2] : STATUSES[1]) : v.hoh === 'Yes' && v.dep === 'Yes' ? STATUSES[3] : STATUSES[0]);
+  /* how they file: their answers, unless they marked another box on the W-4 */
+  function filing(v) {
+    const had = fromAnswers(v), c = (v.w4 || {}).c;
+    if (c == null || c === (v.married ? { [STATUSES[1]]: '1', [STATUSES[3]]: '2' }[had] || '0' : '')) return had;
+    return c === '1' ? STATUSES[1] : c === '2' ? STATUSES[3] : v.married === 'Yes' ? STATUSES[2] : STATUSES[0];
+  }
+  /* New York City and Yonkers have their own tax, and the ZIP code says who lives there */
+  const cityOf = (v) => (/^(10[0-4]|11[12346]|1100[45])/.test(v.zip || '') ? 'New York City' : /^107(0[1-5]|10)/.test(v.zip || '') ? 'Yonkers' : '');
+  /* the 2027 W-4: the box in step 1(c), then each amount by its line */
+  const W4_STANDARD = { 0: 16600, 1: 33200, 2: 24925 };
+  function w4of(v) {
+    const f = fromAnswers(v), jobs = v.two === 'Yes' || (f === STATUSES[1] && v.sw === 'Yes'), kin = v.dep === 'Yes', own = v.w4 || {};
+    const o = { c: v.married ? { [STATUSES[1]]: '1', [STATUSES[3]]: '2' }[f] || '0' : '', two: jobs ? '1' : '', a: kin ? money(+v.kids * 2300) : '', b: kin ? money(+v.deps * 500) : '', i: '', d: '', e: '', ex: '', nra: '', ...own };
+    if (own.d == null && v.itm === 'Yes') o.d = money(Math.max(0, cash(v.fitm) - (W4_STANDARD[o.c] || W4_STANDARD[0])));
+    if (o.t == null) o.t = money(cash(o.a) + cash(o.b));
+    return o;
+  }
+  const njOf = (v) => ({ c: '', a: v.nja || String((v.dep === 'Yes' && (+v.kids || 0) + (+v.deps || 0)) || 0), x: '', e: '', ...v.nj });
+  /* New York's worksheet: dependents, two for a head of household with one job, two for a New York City
+     resident, and one for every $1,000 of itemized deductions over the state's standard deduction */
+  const NY_STANDARD = [8000, 16050, 8000, 11200];
+  function nyOf(v) {
+    const f = STATUSES.indexOf(filing(v)), city = cityOf(v) === 'New York City', jobs = v.two === 'Yes' || v.sw === 'Yes', kin = v.dep === 'Yes' ? (+v.kids || 0) + (+v.deps || 0) : 0;
+    const itm = v.itm === 'Yes' ? Math.floor(Math.max(0, cash(v.sitm) - NY_STANDARD[f]) / 1000) : 0, hoh = f === 3 && !jobs ? 2 : 0, none = f === 0 && !jobs && !kin && !itm;
+    return { m: f === 0 || f === 3 ? 0 : f === 2 || v.sw === 'Yes' ? 2 : 1, a: String(none ? 0 : kin + itm + hoh + (city ? 2 : 0)), b: city ? String(none ? 0 : kin + itm + hoh) : '', x: '', y: '', z: '', ...v.ny };
+  }
+  /* what a line on one of these forms may hold: → the clean value, or null when there is no such line */
+  function cleanLine(form, line, x) {
+    x = String(x == null ? '' : x);
+    const two = (y) => digits(y).slice(0, 2), one = (...l) => (l.includes(x) ? x : null);
+    if (form === 'w4') return line === 'c' ? one('0', '1', '2') : ['two', 'ex', 'nra'].includes(line) ? one('', '1') : /^[abtide]$/.test(line) ? money(x) : null;
+    if (form === 'nj') return line === 'c' ? x.replace(/[^a-e]/gi, '').slice(0, 1).toUpperCase() : line === 'a' ? two(x) : line === 'x' ? money(x) : line === 'e' ? one('', 'EXEMPT') : null;
+    if (form === 'ny') return line === 'm' ? (['0', '1', '2'].includes(x) ? +x : null) : /^[ab]$/.test(line) ? two(x) : /^[xyz]$/.test(line) ? money(x) : null;
+    return null;
+  }
+  /* one line changed on a form: the signature comes off that form, and off the state's when how they file changed */
+  function setLine(v, form, line, x) {
+    const y = cleanLine(form, line, x);
+    if (y === null) return false;
+    v[form] = { ...v[form], [line]: y };
+    if (form === 'w4' && (line === 'a' || line === 'b')) delete v.w4.t;
+    for (const f of form !== 'w4' ? [form] : line === 'c' ? ['tax', 'ny', 'nj'] : ['tax']) delete (v.signed || {})[f];
+    return true;
+  }
+  /* answers that no longer apply are forgotten */
+  function tidy(v) {
+    if (v.married !== 'Yes') { delete v.joint; delete v.sw; } else delete v.hoh;
+    if (v.two === 'Yes') delete v.sw;
+    if (v.dep !== 'Yes') { delete v.kids; delete v.deps; delete v.hoh; }
+    if (v.itm !== 'Yes') { delete v.fitm; delete v.sitm; delete v.nja; }
   }
 
   /* the forms the signature goes on: [key, name, ready, one line]. A form still missing an answer is not ready */
   function forms(v, c) {
     const l = questions(v, c), done = (...a) => a.every(id => !l.some(q => q.id === id) || (v.ok || {})[id]), got = receipts(c);
+    const taxed = done('right', 'tax', 'tax2', 'tax3'), files = filing(v), end = v.acctEnd || digits(v.acct).slice(-4);
     return [
+      ['tax', 'Tax Forms', taxed, [files, cityOf(v)].filter(Boolean).join(', ')],
       ['i9', 'I-9', done('right', 'us', 'num'), v.us || ''],
+      c.nj ? ['nj', 'NJ-W4', taxed, files] : ['ny', 'IT-2104', taxed, files],
+      ['dd', 'Direct Deposit', done('right', 'bank'), (v.btype || '') + (end ? ' ending in ' + end : '')],
       ...(c.nj ? [['gen', 'Gender Equity Notice', done('right'), '']] : c.pay && c.payday ? [['pay', 'Pay Notice', done('right'), c.pay.line]] : []),
       ...(got.length ? [['pol', 'Policies Received', done('pol'), got.length === POLICIES.length ? 'Handbook, Confidentiality, Patient Privacy, and Harassment Prevention' : got.join(', ')]] : []),
       ...(/Decl/.test(v.hep || '') ? [['hep', 'Hepatitis B Vaccine', done('cpr'), 'Declined']] : []),
@@ -81,9 +158,14 @@
   const missing = (v, c) => asked(v, c).filter(q => q.id !== 'sign' && !answered(v, c, q));
 
   /* changing an answer takes the signature off the forms it is on, and only those */
-  const TOUCH = { right: ['i9', 'pay', 'gen'], us: ['i9'], num: ['i9'], cpr: ['hep'] };
-  const FIELDS = { bg: ['bg'], right: [...ABOUT.map(f => f[0]), 'size'], us: ['us'], num: ['wu', 'cn'], emer: ['ename', 'rel', 'ephone'], cpr: ['cx', 'hep'] };
-  const questionOf = (field) => Object.keys(FIELDS).find(id => FIELDS[id].includes(field)) || '';
+  const ALL = ['tax', 'i9', 'nj', 'ny', 'dd', 'pay', 'gen'], TAXES = ['tax', 'nj', 'ny'];
+  const TOUCH = { photo: ALL, right: ALL, us: ['i9'], num: ['i9'], tax: TAXES, tax2: TAXES, tax3: TAXES, bank: ['dd'], cpr: ['hep'] };
+  /* a changed page: its signatures come off, and the tax forms are filled in again from the answers */
+  function unsign(v, id) {
+    for (const f of TOUCH[id] || []) delete (v.signed || {})[f];
+    if (/^tax/.test(id)) { tidy(v); delete v.w4; delete v.ny; delete v.nj; }
+  }
+  const FIELDS = { bg: ['bg'], photo: ['first', 'middle', 'last', 'dob', 'street', 'apt', 'city', 'state', 'zip'], tax: ['married', 'two', 'dep', 'itm'], tax2: ['joint', 'sw', 'kids', 'deps', 'hoh'], tax3: ['fitm', 'sitm', 'nja'], bank: ['rout', 'acct', 'btype'], right: [...ABOUT.map(f => f[0]), 'size'], us: ['us'], num: ['wu', 'cn'], emer: ['ename', 'rel', 'ephone'], cpr: ['cx', 'hep'] };
 
   /* where each part stands, for the Onboarding page: [{ key, left, begun }] */
   function parts(v, c) {
@@ -94,7 +176,7 @@
     });
   }
 
-  const api = { PARTS, STATUS, STATES, BG, HEP, SIZES, LANGS, POLICIES, FIELDS, TOUCH, questions, lacks, forms, unsigned, asked, answered, missing, questionOf, parts, receipts, fullName, digits };
+  const api = { NUM, STATUSES, ABOUT, goodRouting, cash, money, filing, cityOf, w4of, njOf, nyOf, setLine, unsign, PARTS, STATUS, STATES, BG, HEP, SIZES, LANGS, POLICIES, FIELDS, TOUCH, questions, lacks, forms, unsigned, asked, answered, missing, parts, receipts, fullName, digits };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_START_RULES = api;
 })();

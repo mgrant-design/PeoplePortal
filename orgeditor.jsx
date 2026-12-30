@@ -354,6 +354,16 @@ function NewHireFormsEditor({ canEdit }) {
       .then(f => { const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(f.data), c => c.charCodeAt(0))], { type: f.type })); if (w) w.location = url; else window.location = url; })
       .catch(e => { if (w) w.close(); setStatus('error'); setErr('Couldn’t open it (' + e.message + ')'); });
   };
+  /* the weekday people are paid comes from the payday */
+  const payday = value.payday || '';
+  const typed = (key, title, type, beside) => (
+    <ApRow first={key === 'payDate'} title={title}>
+      {beside && <span style={{ fontSize: 13.5, color: 'var(--ink-2)' }}>{beside}</span>}
+      {canEdit
+        ? <input key={value[key] || ''} type={type} inputMode={type === 'text' ? 'numeric' : undefined} defaultValue={value[key] || ''} aria-label={title} onBlur={e => { if (e.target.value !== (value[key] || '')) save({ ...value, [key]: e.target.value }); }} style={{ ..._oeFld, width: 170, maxWidth: '100%', padding: '8px 10px', fontSize: 13 }} />
+        : <span style={{ fontSize: 13.5 }}>{value[key] || 'None'}</span>}
+    </ApRow>
+  );
   const file = (key, title) => (
     <ApRow title={title}>
       {value[key] && (canEdit
@@ -366,14 +376,9 @@ function NewHireFormsEditor({ canEdit }) {
   return (
     <div>
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <ApRow first title="Payday">
-          {canEdit
-            ? <select value={value.payday || ''} aria-label="Payday" onChange={e => save({ ...value, payday: e.target.value })} style={{ ..._oeFld, width: 250, maxWidth: '100%', padding: '8px 10px', fontSize: 13 }}>
-                <option value=""></option>
-                {window.PD_ONBOARDING.PAYDAYS.map(d => <option key={d}>{d}</option>)}
-              </select>
-            : <span style={{ fontSize: 13.5 }}>{value.payday || 'None'}</span>}
-        </ApRow>
+        {typed('payDate', 'Last Payday', 'date', payday)}
+        {typed('periodEnd', 'Last Day of That Pay Period', 'date')}
+        {typed('ein', 'Employer Identification Number (EIN)', 'text')}
         {file('handbook', 'Employee Handbook')}
         {file('privacy', 'Patient Privacy Policy')}
       </div>

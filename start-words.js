@@ -8,11 +8,19 @@ const LANGS=[['English','en',0,'en-US'],['Español','es',0,'es-US'],['Украї
 const WORDS=`
 Before then, we will have you answer a few questions to fill out the|Antes de eso, te vamos a hacer unas preguntas para llenar los|До цього ми поставимо вам кілька запитань, щоб заповнити|قبلها، رح نسألك كم سؤال عشان نعبّي|قبلش چند تا سؤال ازتون می‌پرسیم تا|Bago ’yon, may ilang tanong lang kami para ma‑fill out ang
 new hire paperwork|documentos de contratación|документи для роботи|أوراق التوظيف|فرم‌های استخدام|mga new hire form
+Have These Nearby|Ten esto a la mano|Тримайте під рукою|خلّي هالأشياء جنبك|اینا رو دم دست داشته باشید|Ihanda na ang mga ’to
+Bank Info|Datos del banco|Дані банку|معلومات البنك|اطلاعات بانکی|Bank info
 CPR Card|Tarjeta de RCP|Картка CPR|بطاقة الإنعاش (CPR)|کارت احیا (CPR)|CPR card
 I Agree|Acepto|Погоджуюся|أوافق|موافقم|Payag ako
 Background Check|Revisión de antecedentes|Перевірка біографічних даних|فحص الخلفية|بررسی سوابق|Background check
 Give Permission|Autorizo|Даю дозвіл|أوافق|اجازه می‌دهم|Payag ako
 Decline|No autorizo|Не даю дозволу|لا أوافق|اجازه نمی‌دهم|Hindi ako payag
+Driver’s License|Licencia de conducir|Посвідчення водія|رخصة القيادة|گواهینامه رانندگی|Driver’s license
+(We don’t save this picture.)|(No guardamos esta foto.)|(Ми не зберігаємо це фото.)|(ما رح نحفظ هالصورة.)|(این عکسو نگه نمی‌داریم.)|(Hindi namin sine-save ang picture na ’to.)
+Personal information will be filled in automatically from the photo.|Tus datos personales se van a llenar solos con la foto.|Особисті дані заповняться самі з фото.|المعلومات الشخصية رح تتعبّى لحالها من الصورة.|مشخصات فردی خودش از روی عکس پر می‌شه.|Automatic na mafi-fill out ang personal info galing sa picture.
+Take Photo|Tomar foto|Зробити фото|أخد صورة|عکس بگیرید|Mag-picture
+Take It Again|Tomar otra foto|Інше фото|صورة تانية|یه عکس دیگه|Ulitin ang picture
+Type It Instead|Escribir los datos|Ввести вручну|كتابة بدون صورة|نوشتن بدون عکس|I-type na lang
 Personal Information|Datos personales|Особисті дані|المعلومات الشخصية|مشخصات فردی|Personal info
 Name|Nombre completo|Ім’я та прізвище|الاسم الكامل|نام و نام خانوادگی|Buong pangalan
 First Name|Nombre|Ім’я|الاسم الأول|نام|First name
@@ -46,7 +54,27 @@ Work Authorization|Permiso de trabajo|Дозвіл на роботу|تصريح 
 USCIS or A-Number|Número de USCIS o número A|Номер USCIS або A-Number|رقم USCIS أو الرقم A|شماره USCIS یا A-Number|USCIS number o A-Number
 A-Number, I-94 or Passport|Número A, I-94 o pasaporte|A-Number, I-94 або паспорт|الرقم A أو I-94 أو جواز السفر|A-Number، I-94 یا گذرنامه|A-Number, I-94 o passport
 Expires|Vence|Дійсний до|تاريخ الانتهاء|تاریخ انقضا|Expiration
+Taxes|Impuestos|Податки|الضرائب|مالیات|Tax
+Married|Casado/a|У шлюбі|متزوج/ة|متأهل|May asawa
+Form W-4|Formulario W-4|Форма W-4|نموذج W-4|فرم W-4|Form W-4
 Download|Descargar|Завантажити|تنزيل|دانلود|I-download
+Tax Details|Detalles de impuestos|Податкові деталі|تفاصيل الضرائب|جزئیات مالیات|Tax details
+Working Spouse|Esposo/a que trabaja|Чоловік/дружина працює|شغل الزوج/ة|همسر سر کار می‌ره|May trabaho ang asawa
+Taxes Filed Together|Declaración conjunta|Спільна декларація|إقرار ضريبي مشترك|اظهارنامه مشترک با همسر|Joint na tax return
+Dependents|Dependientes|Утриманці|المعالين|افراد تحت تکفل|Mga dependent
+Children or relatives listed on your tax return.|Hijos o familiares que aparecen en tu declaración de impuestos.|Діти або родичі у вашій податковій декларації.|أولاد أو قرايب مكتوبين بإقرارك الضريبي.|بچه‌ها یا فامیل‌هایی که توی اظهارنامه مالیاتی‌تون هستن.|Mga anak o kamag-anak na nakalista sa tax return mo.
+Itemized Deductions|Deducciones detalladas|Детальні вирахування|خصومات مفصّلة|کسورات جزئی|Itemized deductions
+Used on your tax return instead of the standard deduction.|Las usas en tu declaración en lugar de la deducción estándar.|У вашій декларації замість стандартного вирахування.|بتستخدمها بإقرارك الضريبي بدل الخصم الثابت.|توی اظهارنامه به جای کسر استاندارد استفاده می‌شه.|Ginagamit sa tax return mo kapalit ng standard deduction.
+The total is on last year’s tax return, and an estimate works too.|El total está en tu declaración del año pasado, y también sirve un estimado.|Сума є в торішній податковій декларації, але підійде й приблизна.|المجموع مكتوب بإقرار السنة الماضية، والتقدير كمان بيمشي.|جمعش توی اظهارنامه پارساله، و یه عدد تقریبی هم کافیه.|Nasa tax return mo noong nakaraang taon ang total, at puwede rin ang estimate.
+Federal Total (Schedule A, Line 17)|Total federal (Schedule A, línea 17)|Федеральна сума (Schedule A, рядок 17)|المجموع الفيدرالي (Schedule A، سطر 17)|جمع فدرال (Schedule A، خط ۱۷)|Federal total (Schedule A, line 17)
+New York Total (Form IT-196, Line 49)|Total de New York (formulario IT-196, línea 49)|Сума штату Нью-Йорк (форма IT-196, рядок 49)|مجموع نيويورك (نموذج IT-196، سطر 49)|جمع نیویورک (فرم IT-196، خط ۴۹)|New York total (Form IT-196, line 49)
+New Jersey Allowances|Exenciones de New Jersey (allowances)|Пільги штату Нью-Джерсі (allowances)|إعفاءات نيوجرسي (allowances)|معافیت‌های نیوجرسی (allowances)|New Jersey allowances
+Dependents Under 17|Dependientes menores de 17 años|Утриманці віком до 17 років|معالين تحت 17 سنة|افراد تحت تکفل زیر ۱۷ سال|Mga dependent na wala pang 17
+Other Dependents|Otros dependientes|Інші утриманці|معالين تانيين|سایر افراد تحت تکفل|Iba pang dependent
+Pays Over Half of Home Costs|Pago más de la mitad de los gastos de la casa|Плачу більше половини витрат на дім|بدفع أكتر من نص مصاريف البيت|بیشتر از نصف خرج خونه با منه|Sagot ko ang higit kalahati ng gastos sa bahay
+Second Job|Segundo trabajo|Друга робота|شغل تاني|شغل دوم|May isa pang trabaho
+Yes|Sí|Так|نعم|بله|Oo
+No|No|Ні|لا|نه|Hindi
 Emergency Contact|Contacto de emergencia|Контакт на всяк випадок|شخص للطوارئ|تماس اضطراری|Emergency contact
 Relationship|Parentesco o relación|Ким вам доводиться|صلة القرابة|نسبت|Kaano-ano mo
 Add File|Agregar archivo|Додати файл|إضافة ملف|افزودن فایل|Mag-add ng file
@@ -61,8 +89,19 @@ Declined|No quiero la vacuna|Не хочу щеплення|لا أريد الل
 Uniform Size|Talla de uniforme|Розмір уніформи|مقاس اليونيفورم|سایز یونیفرم|Size ng uniform
 Women|Mujer|Жіночий|نسائي|زنانه|Pambabae
 Men|Hombre|Чоловічий|رجالي|مردانه|Panlalaki
+Pay|Pago|Зарплата|الراتب|حقوق|Sahod
 Pay Rate|Salario|Ставка|الأجر|دستمزد|Rate
+First Paycheck|Primer pago|Перша зарплата|أول راتب|اولین حقوق|Unang sahod
+Routing Number|Número de ruta (routing)|Номер банку (routing number)|رقم التوجيه (Routing Number)|شماره روتینگ (Routing Number)|Routing number
+Account Number|Número de cuenta|Номер рахунку|رقم الحساب|شماره حساب|Account number
+Account Type|Tipo de cuenta|Тип рахунку|نوع الحساب|نوع حساب|Account type
+Checking|Cuenta corriente (checking)|Поточний (checking)|حساب جاري (Checking)|حساب جاری (Checking)|Checking
+Savings|Cuenta de ahorros (savings)|Ощадний (savings)|حساب توفير (Savings)|حساب پس‌انداز (Savings)|Savings
+Valid Format|Formato correcto|Формат правильний|شكل الرقم صح|قالب شماره درسته|Tama ang format
+Not a Valid Routing Number|Número de ruta incorrecto|Неправильний номер банку|رقم التوجيه غلط|شماره روتینگ درست نیست|Mali ang routing number
 Review Your Answers and Sign|Revisa tus respuestas y firma|Перевірка відповідей та підпис|مراجعة الإجابات والتوقيع|مرور جواب‌ها و امضا|I-check ang mga sagot at pirmahan
+Tax Forms|Formularios de impuestos|Податкові форми|أوراق الضرائب|فرم‌های مالیاتی|Mga tax form
+Direct Deposit|Depósito directo|Виплата на рахунок|الإيداع المباشر|واریز مستقیم|Direct deposit
 Pay Notice|Aviso de pago|Умови оплати|إشعار الأجر|اطلاعیه دستمزد|Notice sa sahod
 Policies|Políticas de la empresa|Правила компанії|سياسات الشركة|مقررات شرکت|Mga policy ng kumpanya
 A full copy of each policy will be sent by email.|Te vamos a mandar por correo una copia completa de cada política.|Повний текст усіх правил ми надішлемо вам на імейл.|رح نبعت نسخة كاملة من كل سياسة على الإيميل.|یه نسخه کامل از هر کدوم براتون ایمیل می‌شه.|Ie-email namin sa ’yo ang buong copy ng bawat policy.
@@ -102,7 +141,11 @@ Every report is investigated, and nobody can be punished for making one.|Cada de
 Harassment is not allowed, and nobody can be punished for reporting it.|El acoso no está permitido, y nadie puede ser castigado por denunciarlo.|Домагання заборонені, і нікого не можна покарати за повідомлення про них.|التحرش ممنوع، ولا يجوز معاقبة أحد على الإبلاغ عنه.|آزار ممنوع است و هیچ‌کس را نمی‌توان به خاطر گزارش آن تنبیه کرد.|Bawal ang harassment, at walang puwedeng parusahan dahil sa pagre-report nito.
 Read|Leer|Читати|قراءة|خواندن|Basahin
 Progress:|Progreso:|Прогрес:|التقدم:|پیشرفت:|Progress:
+Single|Soltero/a|Не в шлюбі|أعزب/عزباء|مجرد|Single
+Head of Household|Cabeza de familia|Голова домогосподарства|رب/ربة الأسرة|سرپرست خانوار|Head of household
+New York City|Ciudad de Nueva York|місто Нью-Йорк|مدينة نيويورك|شهر نیویورک|New York City
 I agree to sign the forms above, and my answers are true to the best of my knowledge.|Acepto firmar los documentos de arriba, y mis respuestas son verdaderas a mi leal saber y entender.|Погоджуюся підписати документи вище. Наскільки мені відомо, мої відповіді правдиві.|أوافق على توقيع النماذج أعلاه، وإجاباتي صحيحة على حد علمي.|با امضای فرم‌های بالا موافقم و تا جایی که می‌دانم، پاسخ‌هایم درست است.|Payag akong pirmahan ang mga form sa itaas, at sa pagkakaalam ko, totoo ang mga sagot ko.
+Under penalties of perjury, I declare that this certificate, to the best of my knowledge and belief, is true, correct, and complete.|Bajo pena de perjurio, declaro haber examinado este certificado, y que, a mi leal saber y entender, es verídico, correcto y completo.|Під страхом покарання за неправдиві свідчення заявляю, що цей документ, наскільки мені відомо, є правдивим, правильним і повним.|أُقر، تحت طائلة عقوبة شهادة الزور، بأن هذا المستند، على حد علمي واعتقادي، صحيح ودقيق وكامل.|با آگاهی از مجازات شهادت دروغ، اعلام می‌کنم که این سند تا آنجا که می‌دانم و باور دارم، درست، صحیح و کامل است.|Under penalties of perjury, ipinapahayag ko na ang certificate na ito, sa abot ng aking kaalaman at paniniwala, ay totoo, tama, at kumpleto.
 Sign|Firmar|Підписати|توقيع|امضا|Pumirma
 Redraw|Firmar otra vez|Підписати ще раз|توقيع من جديد|امضای دوباره|Pumirma ulit
 Clear|Borrar|Очистити|مسح|پاک کردن|Burahin
@@ -114,12 +157,22 @@ Completed|Completado|Вже готово|اللي خلص|تموم‌شده‌ه�
 First Day|Primer día|Перший день|أول يوم|روز اول|First day
 Bring ID|Trae tu identificación|Візьміть посвідчення|الهوية معك|کارت شناسایی همراهتون باشه|Magdala ng ID
 New Hire Paperwork|Documentos de contratación|Документи для роботи|أوراق التوظيف|فرم‌های استخدام|Mga new hire form
+Federal and State|Federales y estatales|Федеральні й штату Нью-Йорк|الفيدرالية وعلى مستوى الولاية|فدرال و ایالتی|Federal at state
+Bank Account for Pay|Cuenta para recibir el pago|Рахунок для зарплати|الحساب اللي بينزل عليه الراتب|حساب واریز حقوق|Account na papasukan ng sahod
 Pay Rate and Payday|Salario y día de pago|Ставка і день виплати|الأجر ويوم القبض|دستمزد و روز پرداخت|Rate at araw ng sahod
+Tax and bank information is sent to Paychex for payroll. An electronic signature has the same legal effect as a signature on paper.|Los datos de impuestos y del banco se envían a Paychex para procesar la nómina. La firma electrónica tiene la misma validez legal que la firma en papel.|Податкові та банківські дані передаються до Paychex для нарахування зарплати. Електронний підпис має таку саму юридичну силу, як і підпис на папері.|تُرسَل البيانات الضريبية والبنكية إلى Paychex لصرف الرواتب. وللتوقيع الإلكتروني الأثر القانوني نفسه للتوقيع على الورق.|اطلاعات مالیاتی و بانکی برای پرداخت حقوق به Paychex ارسال می‌شود. امضای الکترونیکی همان اعتبار قانونی امضای روی کاغذ را دارد.|Ipinapadala sa Paychex ang tax at bank info para sa payroll. Ang electronic signature ay may parehong bisa sa batas gaya ng pirma sa papel.
 Pure Dental may obtain a background report about you from HireRight, a consumer reporting agency, for employment purposes.|Pure Dental puede solicitar a HireRight, una agencia de informes del consumidor, un informe sobre sus antecedentes con fines de empleo.|Pure Dental може отримати від HireRight, агентства, що готує звіти про споживачів, звіт про Ваші біографічні дані для цілей працевлаштування.|يجوز لـ Pure Dental الحصول على تقرير عن خلفيتك من HireRight، وهي وكالة لإعداد تقارير المستهلكين، لأغراض التوظيف.|Pure Dental می‌تواند برای مقاصد استخدامی، گزارشی از سوابق شما را از HireRight، که یک مؤسسه گزارش‌دهی مصرف‌کنندگان است، دریافت کند.|Puwedeng kumuha ang Pure Dental ng background report tungkol sa iyo mula sa HireRight, isang consumer reporting agency, para sa trabaho.
 New Hire|Nuevo ingreso|Новий працівник|موظف جديد|همکار جدید|Bagong empleyado
 Signed Copy Emailed|Copia firmada enviada|Копію вже надіслали|النسخة الموقّعة انبعتت|نسخه امضاشده ایمیل شد|Na-email na ang copy
+Married, Filing Separately|Casado/a, declaración por separado|У шлюбі, окрема декларація|متزوج/ة، إقرار منفصل|متأهل، اظهارنامه جداگانه|May asawa, hiwalay na tax return
+Married, Filing Together|Casado/a, declaración conjunta|У шлюбі, спільна декларація|متزوج/ة، إقرار مشترك|متأهل، اظهارنامه مشترک|May asawa, joint na tax return
 I understand that due to my occupational exposure to blood or other potentially infectious materials I may be at risk of acquiring hepatitis B virus (HBV) infection. I have been given the opportunity to be vaccinated with hepatitis B vaccine, at no charge to myself. However, I decline hepatitis B vaccination at this time. I understand that by declining this vaccine, I continue to be at risk of acquiring hepatitis B, a serious disease. If in the future I continue to have occupational exposure to blood or other potentially infectious materials and I want to be vaccinated with hepatitis B vaccine, I can receive the vaccination series at no charge to me.|Entiendo que, debido a mi exposición laboral a sangre u otros materiales potencialmente infecciosos, puedo correr el riesgo de contraer la infección por el virus de la hepatitis B (VHB). Se me ha dado la oportunidad de recibir la vacuna contra la hepatitis B sin costo para mí. Sin embargo, rechazo la vacuna contra la hepatitis B en este momento. Entiendo que, al rechazar esta vacuna, sigo corriendo el riesgo de contraer hepatitis B, una enfermedad grave. Si en el futuro sigo teniendo exposición laboral a sangre u otros materiales potencialmente infecciosos y quiero vacunarme contra la hepatitis B, puedo recibir la serie de vacunas sin costo para mí.|Я розумію, що через контакт на роботі з кров’ю чи іншими потенційно інфекційними матеріалами я можу мати ризик зараження вірусом гепатиту B (HBV). Мені надали можливість безкоштовно зробити щеплення від гепатиту B. Однак наразі я відмовляюся від щеплення від гепатиту B. Я розумію, що через цю відмову ризик захворіти на гепатит B, серйозну хворобу, залишається. Якщо в майбутньому я й далі матиму на роботі контакт із кров’ю чи іншими потенційно інфекційними матеріалами й захочу зробити щеплення від гепатиту B, я зможу безкоштовно отримати повний курс.|أفهم أن تعرّضي أثناء العمل للدم أو لمواد أخرى قد تكون معدية قد يجعلني عرضة لخطر الإصابة بفيروس التهاب الكبد B (HBV). وقد أُتيحت لي فرصة أخذ لقاح التهاب الكبد B مجانًا. ومع ذلك، أرفض أخذ لقاح التهاب الكبد B في الوقت الحالي. وأفهم أن رفضي لهذا اللقاح يعني أنني سأبقى عرضة لخطر الإصابة بالتهاب الكبد B، وهو مرض خطير. وإذا استمر في المستقبل تعرّضي أثناء العمل للدم أو لمواد أخرى قد تكون معدية وأردت أخذ لقاح التهاب الكبد B، يمكنني الحصول على سلسلة اللقاح كاملة مجانًا.|می‌دانم که به دلیل تماس شغلی با خون یا سایر مواد بالقوه عفونی، ممکن است در معرض خطر ابتلا به ویروس هپاتیت B (HBV) باشم. به من فرصت داده شده است که واکسن هپاتیت B را رایگان دریافت کنم. با این حال، در حال حاضر واکسن هپاتیت B را رد می‌کنم. می‌دانم که با رد این واکسن، همچنان در معرض خطر ابتلا به هپاتیت B هستم که بیماری خطرناکی است. اگر در آینده تماس شغلی من با خون یا سایر مواد بالقوه عفونی ادامه داشته باشد و بخواهم واکسن هپاتیت B بزنم، می‌توانم دوره کامل واکسن را رایگان دریافت کنم.|Nauunawaan ko na dahil sa pagkakalantad ko sa trabaho sa dugo o iba pang posibleng nakakahawang materyal, maaaring nanganganib akong magkaroon ng hepatitis B virus (HBV) infection. Binigyan ako ng pagkakataong mabakunahan laban sa hepatitis B nang walang bayad. Gayunman, tinatanggihan ko ang bakuna laban sa hepatitis B sa ngayon. Nauunawaan ko na sa pagtanggi sa bakunang ito, patuloy akong nanganganib na magkaroon ng hepatitis B, na isang malubhang sakit. Kung sa hinaharap ay patuloy akong malantad sa trabaho sa dugo o iba pang posibleng nakakahawang materyal at gusto kong mabakunahan laban sa hepatitis B, maaari kong matanggap ang buong serye ng bakuna nang walang bayad.
 Amount|Cantidad|Сума|المبلغ|مبلغ|Halaga
+Full Paycheck|Sueldo completo|Уся зарплата|الراتب كامل|کل حقوق|Buong sahod
+I authorize Pure Dental to deposit my pay into this account.|Autorizo a Pure Dental a depositar mi sueldo en esta cuenta.|Я дозволяю Pure Dental перераховувати мою зарплату на цей рахунок.|أفوّض Pure Dental بإيداع راتبي في هذا الحساب.|به Pure Dental اجازه می‌دهم حقوق مرا به این حساب واریز کند.|Pinapahintulutan ko ang Pure Dental na ideposito ang sahod ko sa account na ito.
+I own this account, or I have permission to use it.|Esta cuenta es mía o tengo permiso para usarla.|Цей рахунок належить мені, або я маю дозвіл ним користуватися.|هذا الحساب ملكي أو لديّ إذن باستخدامه.|این حساب متعلق به من است یا اجازه استفاده از آن را دارم.|Akin ang account na ito, o may pahintulot akong gamitin ito.
+If a deposit is wrong, Pure Dental may take back the incorrect amount.|Si un depósito es incorrecto, Pure Dental puede retirar la cantidad equivocada.|Якщо переказ помилковий, Pure Dental може повернути собі неправильну суму.|إذا كان الإيداع خاطئًا، يجوز لـ Pure Dental استرداد المبلغ غير الصحيح.|اگر واریزی اشتباه باشد، Pure Dental می‌تواند مبلغ نادرست را پس بگیرد.|Kung mali ang deposito, puwedeng bawiin ng Pure Dental ang maling halaga.
+This permission ends after my final paycheck, or sooner if I end it in writing.|Este permiso termina después de mi último pago, o antes si lo cancelo por escrito.|Цей дозвіл припиняється після моєї останньої зарплати або раніше, якщо я скасую його письмово.|ينتهي هذا التفويض بعد آخر راتب لي، أو قبل ذلك إذا ألغيته كتابيًا.|این اجازه پس از آخرین حقوق من پایان می‌یابد، یا زودتر، اگر آن را کتباً لغو کنم.|Magtatapos ang pahintulot na ito pagkatapos ng huling sahod ko, o mas maaga kung tatapusin ko ito nang nakasulat.
 New Jersey Notices|Avisos de New Jersey|Повідомлення штату Нью-Джерсі|إشعارات ولاية نيوجرسي|اطلاعیه‌های ایالت نیوجرسی|Mga notice ng New Jersey
 A full copy of each notice will be sent by email.|La copia completa de cada aviso llegará por correo.|Повний текст кожного повідомлення надійде на пошту.|النسخة الكاملة من كل إشعار رح توصل بالإيميل.|نسخه کامل هر اطلاعیه با ایمیل فرستاده می‌شه.|Ipapadala sa email ang buong kopya ng bawat notice.
 Pay rate, overtime rate, and payday.|Sueldo, pago de horas extra y día de pago.|Ставка, оплата понаднормових і день виплати.|الأجر، وأجر الساعات الإضافية، ويوم الدفع.|دستمزد، نرخ اضافه‌کاری و روز پرداخت.|Sahod, overtime rate, at araw ng sahod.
@@ -159,6 +212,9 @@ Have This Nearby|Ten esto a la mano|Тримайте під рукою|خلّي 
 An electronic signature has the same legal effect as a signature on paper.|La firma electrónica tiene la misma validez legal que la firma en papel.|Електронний підпис має таку саму юридичну силу, як і підпис на папері.|للتوقيع الإلكتروني الأثر القانوني نفسه للتوقيع على الورق.|امضای الکترونیکی همان اعتبار قانونی امضای روی کاغذ را دارد.|Ang electronic signature ay may parehong bisa sa batas gaya ng pirma sa papel.
 That didn’t save. Please try again.|No se guardó. Inténtalo de nuevo.|Не вдалося зберегти. Спробуйте ще раз.|ما انحفظ. جرّب مرة تانية.|ذخیره نشد. لطفاً دوباره امتحان کنید.|Hindi na-save. Pakisubukan ulit.
 The photo couldn’t be saved. Please try another one.|No se pudo guardar la foto. Prueba con otra.|Не вдалося зберегти фото. Спробуйте інше.|ما انحفظت الصورة. جرّب صورة تانية.|عکس ذخیره نشد. لطفاً یه عکس دیگه امتحان کنید.|Hindi na-save ang picture. Pakisubukan ang iba.
+Back of the Card|La parte de atrás|Зворотний бік|الوجه الخلفي|پشت کارت|Likod ng card
+The barcode couldn’t be read. Please try another photo.|No se pudo leer el código de barras. Prueba con otra foto.|Не вдалося зчитати штрихкод. Спробуйте інше фото.|ما انقرأ الباركود. جرّب صورة تانية.|بارکد خونده نشد. لطفاً یه عکس دیگه امتحان کنید.|Hindi nabasa ang barcode. Pakisubukan ang ibang picture.
+Please type the account number again.|Escribe otra vez el número de cuenta.|Введіть номер рахунку ще раз.|اكتب رقم الحساب مرة تانية.|لطفاً شماره حساب رو دوباره بنویسید.|Pakilagay ulit ang account number.
 `.trim().split('\n').map(l=>l.split('|'));
 /* each language counts in its own way: Ukrainian and Arabic change the word with the number, and Farsi has its own digits */
 const ln=n=>n+([4,6,9].includes(n%10)?' na':'');
@@ -175,8 +231,11 @@ const LINES=[
  [/^\. It will take about 5 minutes, and you can sign electronically at the end\.$/,()=>'. Son unos 5 minutos, y puedes firmar en línea al final.',()=>'. Це хвилин на 5, а наприкінці все можна підписати онлайн.',()=>'. كلها حوالي 5 دقايق، والتوقيع أونلاين بالآخر.',()=>' پر بشه. حدود ۵ دقیقه طول می‌کشه و آخرش می‌تونید آنلاین امضا کنید.',()=>'. Mga 5 minuto lang ’to, at puwede kang mag-sign online sa dulo.'],
  [/^Finished in (\d+) minutes?\.$/,n=>`Terminaste en ${em(+n)}.`,n=>`Це зайняло ${ua(+n)}.`,n=>`كلها أخدت ${AM(+n)}.`,n=>`توی ${fd(n)} دقیقه تموم شد.`,n=>`Natapos mo sa loob ng ${ln(+n)} minuto.`],
  [/^(\d+) Items? Left$/,n=>+n===1?'Falta 1 respuesta':`Faltan ${n} respuestas`,n=>+n===1?'Залишилася 1 відповідь':`Залишилося ${n} ${um(+n,'відповідь','відповіді','відповідей')}`,n=>+n===1?'باقي جواب واحد':+n===2?'باقي جوابين':`باقي ${n} ${+n<11?'أجوبة':'جواب'}`,n=>`${fd(n)} تا جواب مونده`,n=>`${ln(+n)} sagot na lang ang kulang`],
+ [/^Checking ending in (\d+)$/,n=>`Corriente, termina en ${n}`,n=>`Поточний …${n}`,n=>`حساب جاري آخره ${n}`,n=>`حساب جاری، پایان با ${n}`,n=>`Checking, ${n} sa dulo`],
+ [/^Savings ending in (\d+)$/,n=>`Ahorros, termina en ${n}`,n=>`Ощадний …${n}`,n=>`حساب توفير آخره ${n}`,n=>`حساب پس‌انداز، پایان با ${n}`,n=>`Savings, ${n} sa dulo`],
  [/^(\$[\d,.]+) an Hour$/,a=>a+' por hora',a=>a+' за годину',a=>`\u2066${a}\u2069 للساعة`,a=>`ساعتی \u2066${a}\u2069`,a=>a+' kada oras'],
  [/^(.+), Manager$/,a=>a+', gerente',a=>a+', керівник',a=>a+'، الإدارة',a=>'مدیر: '+a,a=>a+', manager'],
+ [/^First Paycheck (.+)$/,a=>'Primer pago: '+a,a=>'Перша зарплата: '+a,a=>'أول راتب: '+a,a=>'اولین حقوق: '+a,a=>'Unang sahod: '+a],
  [/^(\$[\d,.]+) a Year$/,a=>a+' al año',a=>a+' на рік',a=>`\u2066${a}\u2069 بالسنة`,a=>`سالی \u2066${a}\u2069`,a=>a+' kada taon']];
 function say(s,code){const k=LANGS.findIndex(l=>l[1]===code),t=s.trim();if(k<1||!t)return s;const one=x=>WORDS.find(w=>w[0]===x)?.[k]||(()=>{for(const l of LINES){const m=l[0].exec(x);if(m)return l[k](...m.slice(1).map(y=>WORDS.find(w=>w[0]===y)?.[k]||y));}})();
   let r=one(t);if(!r&&t.includes(', ')){const p=t.split(', ').map(x=>one(x)||x);if(p.join(', ')!==t)r=p.join(', ');}return r?s.replace(t,()=>r):s;}

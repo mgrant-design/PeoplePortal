@@ -6,7 +6,8 @@
      v      the answers (start-rules.js), with v.sign { t: name } or { d: path, b: box } and v.signedAt
      c      what the portal knows about the hire (start.js context)
      check  the ID check, once the office has done it (Section 2 of the I-9)
-     hideSsn  the hire's own copy shows only the last four digits */
+     hideSsn  the hire's own copy shows only the last four digits
+   A bank account shows only its last four digits on every copy. */
 
 const fs = require('fs');
 const path = require('path');
@@ -14,8 +15,9 @@ const rules = require('./start-rules');
 
 const FILES = path.join(__dirname, 'forms');
 /* pages of forms/blank.pdf */
-const I9 = 0, NY = { hour: 1, exempt: 2, hour_es: 3, exempt_es: 4 }, GEN = { en: [5, 6], es: [7, 8] };
+const I9 = 0, NY = { hour: 1, exempt: 2, hour_es: 3, exempt_es: 4 }, GEN = { en: [5, 6], es: [7, 8] }, W4 = 9, NJ_W4 = 10, IT2104 = 11;
 const TONGUE = { uk: 'Ukrainian', ar: 'Arabic', fa: 'Farsi', fil: 'Filipino' };
+const TERMS = ['I authorize Pure Dental to deposit my pay into this account.', 'I own this account, or I have permission to use it.', 'If a deposit is wrong, Pure Dental may take back the incorrect amount.', 'This permission ends after my final paycheck, or sooner if I end it in writing.'];
 const HEPB = 'I understand that due to my occupational exposure to blood or other potentially infectious materials I may be at risk of acquiring hepatitis B virus (HBV) infection. I have been given the opportunity to be vaccinated with hepatitis B vaccine, at no charge to myself. However, I decline hepatitis B vaccination at this time. I understand that by declining this vaccine, I continue to be at risk of acquiring hepatitis B, a serious disease. If in the future I continue to have occupational exposure to blood or other potentially infectious materials and I want to be vaccinated with hepatitis B vaccine, I can receive the vaccination series at no charge to me.';
 
 /* '2027-01-05' → '01/05/2027' */
@@ -61,6 +63,41 @@ async function build({ v, c, start, check }, { hideSsn = false } = {}) {
   const name = rules.fullName(v), o = c.office || {}, where = [o.address, o.city, [o.state, o.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const NA = (x) => (String(x || '').trim() ? x : 'N/A');
   const mine = rules.forms(v, c).map(f => f[0]);
+
+  const ssn = hideSsn ? 'XXX-XX-' + rules.digits(v.ssn).slice(-4) : v.ssn, first = [v.first, (v.middle || '')[0]].filter(Boolean).join(' ');
+
+  /* ---- taxes: the W-4, then the state's own form ---- */
+  {
+    const q = await take(W4), o4 = rules.w4of(v), w = (x, y, t, size, max) => put(q, x, y, t, size, font, max);
+    const num = (y, k, right) => { const t = plain(o4[k]); if (t) put(q, right - 4 - font.widthOfTextAtSize(t, 10), y, t); };
+    w(97, 687, first, 10, 175); w(277, 687, v.last, 10, 190); w(478, 687, ssn);
+    w(97, 663, v.street + (v.apt ? ', ' + v.apt : ''), 10, 370); w(97, 639, `${v.city}, ${v.state} ${v.zip}`, 10, 370);
+    if (o4.c) cross(q, 115, [626, 614, 602][o4.c]);
+    if (o4.two) cross(q, 564, 386);
+    num(309, 'a', 482); num(297, 'b', 482); num(267, 't', 576); num(231, 'i', 576); num(195, 'd', 576); num(177, 'e', 576);
+    if (o4.ex) cross(q, 564, 129);
+    if (o4.nra) w(505, 112, 'Nonresident Alien', 8);
+    sign(q, mark('tax'), 98, 91, 15, 330); w(464, 93, when('tax'));
+    w(97, 50, c.company, 9, 285); w(97, 39, where, 9, 285); w(392, 39, us(start), 9); w(471, 39, c.ein, 9);
+  }
+  if (c.nj) {
+    const q = await take(NJ_W4), n = rules.njOf(v), w = (x, y, t, size, max) => put(q, x, y, t, size, font, max);
+    w(60, 738, ssn); w(62, 718, name, 10, 300); w(70, 698, v.street + (v.apt ? ', ' + v.apt : ''), 10, 290); w(52, 678, v.city, 10, 160); w(246, 678, v.state); w(296, 678, v.zip);
+    const f = rules.STATUSES.indexOf(rules.filing(v)); cross(q, 394.6, [724.4, 712.6, 700.9, 689.2][f]);
+    w(500, 655, n.c); w(500, 637, n.a); w(510, 619, n.x); w(500, 599, n.e);
+    w(23, 541, [c.company, where].filter(Boolean).join(', '), 9, 340); w(420, 541, c.ein, 9);
+    sign(q, mark('nj'), 26, 565, 14, 330); w(378, 566, when('nj'));
+  } else {
+    const q = await take(IT2104), n = rules.nyOf(v), w = (x, y, t, size, max) => put(q, x, y, t, size, font, max), city = rules.cityOf(v), side = [523.3, 563.3];
+    w(42, 687, first, 10, 210); w(260, 687, v.last, 10, 170); w(436, 687, ssn);
+    w(42, 663, v.street, 10, 280); w(332, 663, v.apt); w(42, 640, v.city, 10, 225); w(275, 640, v.state); w(362, 640, v.zip);
+    cross(q, ...[[516.5, 673.5], [564.5, 673.5], [564.5, 660.5]][n.m]);
+    cross(q, side[city === 'New York City' ? 0 : 1], 624.3); cross(q, side[city === 'Yonkers' ? 0 : 1], 613.3);
+    ['a', 'b', 'x', 'y', 'z'].forEach((k, i) => w(516, [591, 579, 543, 531, 519][i], n[k]));
+    sign(q, mark('ny'), 40, 444, 14, 360); w(420, 447, when('ny'));
+    cross(q, 184.5, 307.5); if (+n.a > 14) cross(q, 395.5, 326.5);
+    w(497, 308, us(start).replace(/\D/g, '')); w(38, 187, c.company); w(38, 173, where, 9, 380); w(456, 173, c.ein);
+  }
 
   /* ---- Form I-9 ---- */
   const p = await take(I9), at = (x, y, t, size, max) => put(p, x, y, t, size, font, max);
@@ -127,10 +164,13 @@ async function build({ v, c, start, check }, { hideSsn = false } = {}) {
     put(q, ...(es ? [321, 227] : [326, 197]), name); sign(q, mark('gen'), ...(es ? [110, 226] : [105, 196]), 15, 160); put(q, ...(es ? [262, 184] : [265, 153]), when('gen'));
     if (c.pay && c.payday) {
       head('Pay Notice', 400);
-      [['Name', name], ['Employer', c.company + ', doing business as Pure Dental'], ['Address', where], ['Phone', o.phone], ['Pay Rate', c.pay.line], ['Overtime Rate', c.pay.hour ? '$' + c.pay.over + ' an Hour' : ''], ['Pay Schedule', 'Every Two Weeks'], ['Payday', c.payday]].filter(x => x[1]).forEach(x => row(...x));
+      [['Name', name], ['Employer', c.company + ', doing business as Pure Dental'], ['Address', where], ['Phone', o.phone], ['Pay Rate', c.pay.line], ['Overtime Rate', c.pay.hour ? '$' + c.pay.over + ' an Hour' : ''], ['Pay Schedule', 'Every Two Weeks'], ['Payday', c.payday], ['First Paycheck', us(c.firstPay)]].filter(x => x[1]).forEach(x => row(...x));
       y -= 26;
     }
   }
+  head('Direct Deposit', 330);
+  [['Name', name], ['Account Type', v.btype], ['Routing Number', v.rout], ['Account Number', v.acctEnd || v.acct ? 'Ends in ' + (v.acctEnd || rules.digits(v.acct).slice(-4)) : ''], ['Amount', 'Full Paycheck']].forEach(x => row(...x));
+  y -= 6; TERMS.forEach(t => { put(own, 56, y, t, 10.5); y -= 16; }); line('dd');
   if (mine.includes('pol')) { head('Policies Received', 260); rules.receipts(c).forEach(t => { put(own, 56, y, t, 11); y -= 18; }); line('pol'); }
   if (mine.includes('hep')) { head('Hepatitis B Vaccine', 260); para(HEPB); line('hep'); }
   head('Background Check', 200); para('Pure Dental may obtain a background report about you from HireRight, a consumer reporting agency, for employment purposes.', 10.5); y -= 6; row('Answer', v.bg);
@@ -138,4 +178,4 @@ async function build({ v, c, start, check }, { hideSsn = false } = {}) {
   return Buffer.from(await pdf.save());
 }
 
-module.exports = { build, HEPB };
+module.exports = { build, HEPB, TERMS };

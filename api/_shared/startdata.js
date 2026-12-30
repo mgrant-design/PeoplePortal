@@ -1,7 +1,7 @@
 /* api/_shared/startdata.js — the new hire forms a hire fills out from the link in their welcome
    email (start.html, api/start). The questions are in start-rules.js.
 
-   What they answer, with their Social Security number, is kept only in a private storage
+   What they answer, with their Social Security number and bank account, is kept only in a private storage
    container (FILES), one folder per onboarding run:
      <run id>/answers.json   the answers and the signature
      <run id>/signed-….pdf   the forms as signed
@@ -93,6 +93,14 @@ function payOf(applicant) {
   return { hour: true, rate: money(n), over: money(Math.ceil(n * 150) / 100), line: `$${money(n)} an Hour` };
 }
 
+/* the first paycheck: the payday of the first two-week pay period that ends on or after the first day.
+   s.payDate is a real payday, and s.periodEnd the last day of the pay period it paid for */
+function firstPay(start, s) {
+  const day = (t) => Date.parse(t + 'T12:00:00Z'), a = day(start), b = day(s.periodEnd), p = day(s.payDate);
+  if ([a, b, p].some(isNaN)) return '';
+  return new Date(p + Math.ceil((a - b) / (14 * DAY)) * 14 * DAY).toISOString().slice(0, 10);
+}
+
 /* what the questions and the forms need to know about the hire (start-rules.js, startforms.js) */
 function context(run, applicant, employee, support) {
   const s = support || {}, office = (s.offices || []).find(o => normLoc(o.name) === normLoc(run.office)) || { name: run.office };
@@ -101,7 +109,7 @@ function context(run, applicant, employee, support) {
     first: run.first, clinical: ['dentist', 'hygienist', 'assistant'].includes(run.kind),
     frontdesk: uniformRole({ jobTitle: run.role, department: (employee && employee.department) || (applicant && applicant.dept) || '' }, s.uniforms) === 'frontdesk',
     nj: /^(nj|new jersey)$/i.test(String(office.state || '').trim()), company: EMPLOYER, office,
-    pay: payOf(applicant), payday: files.payday || '', policies: { handbook: !!files.handbook, privacy: !!files.privacy },
+    pay: payOf(applicant), payday: files.payday || '', firstPay: firstPay(run.start, files), ein: files.ein || '', policies: { handbook: !!files.handbook, privacy: !!files.privacy },
     preparer: run.manager || '', preparerTitle: run.managerTitle || '',
   };
 }
@@ -117,14 +125,16 @@ async function load(run) {
 function progress(v, c, had) {
   const left = rules.missing(v, c).length, signed = Object.values(v.signed || {});
   const all = !left && signed.length > 0 && !rules.unsigned(v, c).length;
-  return { ...(had || {}), agreedAt: v.agreedAt || '', lang: v.lang || 'en', bg: v.bg || '', parts: rules.parts(v, c), left, signedAt: all ? Math.max(...signed) : 0,
-    ...(v.cpr ? { cpr: true } : {}), ...(v.size ? { size: v.size } : {}), at: Date.now() };
+  /* what HR already typed into Paychex counts only for the signature it was read from */
+  const entered = Object.fromEntries(Object.entries((had || {}).entered || {}).filter(([f, e]) => e.signed === (v.signed || {})[f]));
+  return { ...(had || {}), entered, agreedAt: v.agreedAt || '', lang: v.lang || 'en', bg: v.bg || '', parts: rules.parts(v, c), left, signedAt: all ? Math.max(...signed) : 0,
+    signed: v.signed || {}, ...(v.cpr ? { cpr: true } : {}), ...(v.size ? { size: v.size } : {}), at: Date.now() };
 }
 
-/* what the page gets back: everything they typed, except the number itself */
+/* what the page gets back: everything they typed, except their Social Security and account numbers */
 function shown(v) {
-  const { ssn, cpr, cprName, files, check, ...rest } = v;
-  return { ...rest, ssnEnd: rules.digits(ssn).slice(-4), cp: cpr ? cprName : '' };
+  const { ssn, acct, cpr, cprName, files, check, ...rest } = v;
+  return { ...rest, ssnEnd: rules.digits(ssn).slice(-4), acctEnd: acct ? rules.digits(acct).slice(-4) : v.acctEnd || '', cp: cpr ? cprName : '' };
 }
 
-module.exports = { FILES, newToken, linkOf, open, holds, remote, readFile, writeFile, readAnswers, changeAnswers, splitAddress, startingAnswers, payOf, context, load, progress, shown, build: forms.build };
+module.exports = { FILES, newToken, linkOf, open, holds, remote, readFile, writeFile, readAnswers, changeAnswers, splitAddress, startingAnswers, payOf, firstPay, context, load, progress, shown, build: forms.build };
