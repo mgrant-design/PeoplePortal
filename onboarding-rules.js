@@ -203,7 +203,10 @@
     return out;
   }
 
-  const api = { ACCOUNTS, roleKind, accountsFor, stepsFor, currentStep, progressLine, npiDiffs, when, time, stamp };
+  /* the days payday can be, for the pay notice (Organization page, New Hire Forms) */
+  const PAYDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+  const api = { PAYDAYS, ACCOUNTS, roleKind, accountsFor, stepsFor, currentStep, progressLine, npiDiffs, when, time, stamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_ONBOARDING = api;
 })();

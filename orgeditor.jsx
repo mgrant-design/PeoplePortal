@@ -130,8 +130,8 @@ function ApChip({ email, emp, canEdit, onRemove, disabled }) {
 }
 function ApRow({ title, note, children, first }) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 300px) 1fr', gap: 'var(--gap)', padding: '16px var(--pad)', borderTop: first ? 'none' : '1px solid var(--line-soft)', alignItems: 'start' }}>
-      <div><div style={{ fontWeight: 700, fontSize: 14 }}>{title}</div><div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 3 }}>{note}</div></div>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 300px) 1fr', gap: 'var(--gap)', padding: '16px var(--pad)', borderTop: first ? 'none' : '1px solid var(--line-soft)', alignItems: note ? 'start' : 'center' }}>
+      <div><div style={{ fontWeight: 700, fontSize: 14 }}>{title}</div>{note && <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 3 }}>{note}</div>}</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>{children}</div>
     </div>
   );
@@ -322,10 +322,72 @@ function UniformsEditor({ canEdit }) {
   );
 }
 
+/* what the new hire forms need from the company: the weekday people are paid, for the pay notice, and the
+   policies each new hire is emailed. Admins and HR edit. */
+function NewHireFormsEditor({ canEdit }) {
+  const [value, setValue] = useState(() => ({ ...((window.HR && window.HR.newHireForms) || {}) }));
+  const [status, setStatus] = useState('idle');
+  const [err, setErr] = useState('');
+  const saving = status === 'saving';
+  const save = async (next) => {
+    if (saving) return;
+    const before = value;
+    setValue(next); setStatus('saving'); setErr('');
+    try {
+      const { newHireForms } = await saveOrgSection('newHireForms', next);
+      if (window.HR) window.HR.newHireForms = newHireForms;
+      setValue(newHireForms); setStatus('saved');
+      setTimeout(() => setStatus(s => (s === 'saved' ? 'idle' : s)), 1600);
+    } catch (e) { setValue(before); setStatus(e.message === 'conflict' ? 'conflict' : 'error'); setErr('Not saved (' + e.message + ')'); }
+  };
+  const pick = (key, f) => {
+    if (!f) return;
+    if (f.size > 10 * 1024 * 1024) { setStatus('error'); setErr('That file is larger than 10 MB'); return; }
+    const r = new FileReader();
+    r.onload = () => save({ ...value, [key]: { name: f.name, contentBase64: String(r.result).split(',')[1] } });
+    r.onerror = () => { setStatus('error'); setErr('That file could not be read'); };
+    r.readAsDataURL(f);
+  };
+  const view = (key) => {
+    const w = window.open('', '_blank');
+    pdApi('/api/orgconfig', { query: { file: key } })
+      .then(f => { const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(f.data), c => c.charCodeAt(0))], { type: f.type })); if (w) w.location = url; else window.location = url; })
+      .catch(e => { if (w) w.close(); setStatus('error'); setErr('Couldn’t open it (' + e.message + ')'); });
+  };
+  const file = (key, title) => (
+    <ApRow title={title}>
+      {value[key] && (canEdit
+        ? <a href="#" onClick={e => { e.preventDefault(); view(key); }} style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--accent-strong)', overflowWrap: 'anywhere' }}>{value[key].name}</a>
+        : <span style={{ fontSize: 13.5 }}>{value[key].name}</span>)}
+      {canEdit && <label className="btn btn-ghost" style={{ padding: '6px 14px', fontSize: 13, cursor: 'pointer' }}>{value[key] ? 'Replace' : 'Add File'}<input type="file" accept=".pdf" aria-label={title} onChange={e => { pick(key, e.target.files[0]); e.target.value = ''; }} style={{ display: 'none' }} /></label>}
+      {!canEdit && !value[key] && <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>None</span>}
+    </ApRow>
+  );
+  return (
+    <div>
+      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        <ApRow first title="Payday">
+          {canEdit
+            ? <select value={value.payday || ''} aria-label="Payday" onChange={e => save({ ...value, payday: e.target.value })} style={{ ..._oeFld, width: 250, maxWidth: '100%', padding: '8px 10px', fontSize: 13 }}>
+                <option value=""></option>
+                {window.PD_ONBOARDING.PAYDAYS.map(d => <option key={d}>{d}</option>)}
+              </select>
+            : <span style={{ fontSize: 13.5 }}>{value.payday || 'None'}</span>}
+        </ApRow>
+        {file('handbook', 'Employee Handbook')}
+        {file('privacy', 'Patient Privacy Policy')}
+      </div>
+      <div style={{ marginTop: 10, minHeight: 18, display: 'flex', justifyContent: 'flex-end' }}>
+        {status === 'error' ? <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--danger)' }}>{err}</span> : <OeSaveStatus status={status} />}
+      </div>
+    </div>
+  );
+}
+
 function OrgEditor({ access }) {
   const canEdit = access.caps.manageUsers || access.caps.viewAll;
   const [tab, setTab] = useState('Departments');
-  const TABS = ['Departments', 'Titles', 'Managers', 'Time Off Types', 'Uniforms', 'Approvers', 'Skills', 'Reporting lines'];
+  const TABS = ['Departments', 'Titles', 'Managers', 'Time Off Types', 'New Hire Forms', 'Uniforms', 'Approvers', 'Skills', 'Reporting lines'];
 
   return (
     <div className="fade-in">
@@ -342,6 +404,7 @@ function OrgEditor({ access }) {
       {tab === 'Managers' && <ManagersEditor canEdit={canEdit} />}
       {tab === 'Approvers' && <ApproversEditor canEdit={!!access.flags.isAdmin} />}
       {tab === 'Uniforms' && <UniformsEditor canEdit={!!access.flags.isAdmin} />}
+      {tab === 'New Hire Forms' && <NewHireFormsEditor canEdit={!!(access.flags.isAdmin || access.flags.isHR)} />}
       {tab === 'Reporting lines' && <ReportingLinesEditor canEdit={canEdit} />}
       {tab === 'Time Off Types' && (
         <div>

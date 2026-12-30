@@ -140,3 +140,28 @@ test('the page has a web address, its files exist, and every language has every 
   assert.ok(rows.length > 100);
   assert.deepEqual(rows.filter(r => r.length !== 6 || r.some(x => !x.trim())).map(r => r[0]), []);
 });
+test('HR sets the payday and the policy files, and new hires then get the pay notice and the policies', async () => {
+  const s = setup({ identity: { email: 'hal@puredental.com', name: 'Hal HR' } });
+  const ep = require(path.join(API, 'orgconfig', 'index.js'));
+  const call = async (req) => { const ctx = makeContext(); await ep(ctx, { headers: { 'x-google-token': 'x' }, query: {}, ...req }); return { status: ctx.res.status, body: typeof ctx.res.body === 'string' ? JSON.parse(ctx.res.body) : ctx.res.body }; };
+  const put = (value) => call({ method: 'POST', body: { section: 'newHireForms', value } });
+  const b64 = (t) => Buffer.from(t).toString('base64');
+  assert.equal((await put({ payday: 'Someday' })).status, 400);
+  assert.equal((await put({ handbook: { name: 'h.pdf', contentBase64: b64('not one') } })).status, 400);
+  const r = await put({ payday: 'Friday', handbook: { name: 'Handbook 2026.pdf', contentBase64: b64('%PDF-1.7 handbook') } });
+  assert.equal(r.status, 200); assert.equal(r.body.newHireForms.handbook.name, 'Handbook 2026.pdf');
+  assert.doesNotMatch(JSON.stringify(s.docs.appState['roster-support']), /contentBase64/);
+  assert.equal(Buffer.from((await call({ method: 'GET', query: { file: 'handbook' } })).body.data, 'base64').toString(), '%PDF-1.7 handbook');
+  assert.equal((await call({ method: 'GET', query: { file: 'privacy' } })).status, 404);
+  const got = r.body.newHireForms;
+  const page = setup({ settings: got }); page.files[got.handbook.path] = s.files[got.handbook.path];
+  const v = (await page.get()).body;
+  assert.equal(v.c.payday, 'Friday'); assert.deepEqual(v.c.policies, { handbook: true, privacy: false });
+  assert.equal((await page.get({ file: 'handbook' })).status, 200);
+});
+test('only HR and administrators change the new hire forms', async () => {
+  setup({ identity: { email: 'mia@puredental.com', name: 'Mia' } });
+  const ep = require(path.join(API, 'orgconfig', 'index.js')); const ctx = makeContext();
+  await ep(ctx, { method: 'POST', headers: { 'x-google-token': 'x' }, query: {}, body: { section: 'newHireForms', value: { payday: 'Friday' } } });
+  assert.equal(ctx.res.status, 403);
+});

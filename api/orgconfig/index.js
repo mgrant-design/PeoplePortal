@@ -1,10 +1,13 @@
 /* api/orgconfig/index.js — the shared organization settings (appState doc "roster-support").
    GET  → offices, departments, titles, managers, weekStart, refLinks, flags, approvers, uniforms;
           permission grants and offboarding records only for those who may see them.
+   GET  ?file=handbook | privacy  → { type, data }: the policy a new hire gets (section newHireForms)
    POST { section, value } → replaces one section. Admins, HR and leadership may save;
         flags (feature switches), approvers and uniforms (each title's group) are admin only (permission grants are saved through
         api/accesscontrol). uniformPrices replaces the prices inside uniforms, for uniform admins and admins. Saves carry the doc's _etag,
-        so a stale save answers 409 instead of overwriting someone else's change. */
+        so a stale save answers 409 instead of overwriting someone else's change.
+        newHireForms is { payday, handbook, privacy }: a new file arrives as { name, contentBase64 } and is
+        kept with the new hire forms (_shared/startdata.js); admins and HR only. */
 
 const { handler, resolveCaller, HttpError } = require('../_shared/caller');
 const { cosmos, queryAll, strip, collPath, loadSupportForWrite } = require('../_shared/cosmos');
@@ -13,6 +16,8 @@ const { writeNotice } = require('../_shared/notices');
 const { broadcast } = require('../_shared/push');
 const { describeApproval, KIND_LABEL } = require('../_shared/approvals-text');
 const announcementFiles = require('../_shared/announcement-files');
+const startdata = require('../_shared/startdata');
+const { PAYDAYS } = require('../_shared/onboarding-rules');
 const { cleanSetting: cleanUniforms, cleanPrices, approversOf } = require('../_shared/uniform-rules');
 const { FEATURE_DEFAULTS, isActive, offboardingInTree, seesAllOn, skillCatalog, DEFAULT_SKILLS, timeoffTypeList, DEFAULT_TIMEOFF_TYPES, APP_IDS, APP_REGISTRY, ROLE_IDS } = require('../_shared/access-rules');
 
@@ -183,6 +188,28 @@ function cleanAppAccess(v, employees, stored, actor) {
   }
   return { apps, seeEverything: people(v.seeEverything) };
 }
+/* newHireForms: the weekday people are paid, and the policies a new hire gets, each a PDF */
+const POLICY_FILES = ['handbook', 'privacy'], POLICY_MAX = 10 * 1024 * 1024;
+function cleanNewHireForms(v, stored) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'newHireForms must be an object');
+  const was = stored || {}, out = {}, uploads = [];
+  if (v.payday) {
+    if (!PAYDAYS.includes(v.payday)) throw new HttpError(400, 'Payday must be a day of the week');
+    out.payday = v.payday;
+  }
+  for (const k of POLICY_FILES) {
+    const f = v[k];
+    if (!f) continue;
+    if (!f.contentBase64) { if (!was[k] || was[k].path !== f.path) throw new HttpError(409, 'Someone else just saved. Reload and try again.'); out[k] = was[k]; continue; }
+    const data = Buffer.from(String(f.contentBase64), 'base64');
+    if (data.length > POLICY_MAX) throw new HttpError(413, 'That file is larger than 10 MB');
+    if (!data.subarray(0, 1024).includes('%PDF-')) throw new HttpError(400, 'Add a PDF');
+    const path = `company/${k}-${Date.now()}.pdf`;
+    uploads.push([path, data]);
+    out[k] = { name: String(f.name || '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(-160) || k + '.pdf', path };
+  }
+  return { value: out, uploads };
+}
 /* the same settings as plain emails, so what a screen last saw compares with what is stored */
 function plainAppAccess(v) {
   const em = (l) => (Array.isArray(l) ? l : []).map(x => String((x && x.email) || x || '').toLowerCase()).filter(Boolean).sort();
@@ -197,6 +224,13 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
 
   if (req.method === 'GET') {
     const s = c.support || {};
+    const file = (req.query || {}).file;
+    if (file) {
+      if (!flags.isAdmin && !flags.isHR) throw new HttpError(403, 'Only HR or an administrator can open this');
+      const at = POLICY_FILES.includes(file) && ((s.newHireForms || {})[file] || {}).path, f = at && await startdata.readFile(at);
+      if (!f) throw new HttpError(404, 'That file isn’t available');
+      return { status: 200, body: { type: f.type, data: f.data.toString('base64') } };
+    }
     const users = s.users || [];
     return { status: 200, body: {
       offices: s.offices || [], departments: s.departments || [], titles: s.titles || [], managers: s.managers || [],
@@ -211,6 +245,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       flags: s.flags || {},
       uniforms: s.uniforms || {},
       approvers: { ...NO_APPROVERS, ...(s.approvers || {}) },
+      newHireForms: s.newHireForms || {},
     } };
   }
 
@@ -225,6 +260,12 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   const isSkills = input.section === 'skills';
   const isAppAccess = input.section === 'appAccess';
   const isUniforms = input.section === 'uniforms';
+  const isNewHire = input.section === 'newHireForms';
+  let uploads = [];
+  if (isNewHire) {
+    if (!flags.isAdmin && !flags.isHR) throw new HttpError(403, 'Only HR or an administrator can change the new hire forms');
+    ({ value: input.value, uploads } = cleanNewHireForms(input.value, c.support && c.support.newHireForms));
+  }
   if (isAppAccess) {
     if (!flags.isAdmin) throw new HttpError(403, 'Only an administrator can change who may open apps and reports');
     input.value = cleanAppAccess(input.value, c.employees, c.support && c.support.appAccess, c.identity.email);
@@ -256,8 +297,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (bad.length) throw new HttpError(400, 'Unknown module or not true/false: ' + bad.join(', '));
   }
   if (isWeekStart && !WEEK_STARTS.includes(Number(input.value))) throw new HttpError(400, 'weekStart must be 0 (Sunday), 1 (Monday) or 2 (Tuesday)');
-  if (!isWeekStart && !isFlags && !isApprovers && !isAppAccess && !isUniforms && !isPrices && (!SECTIONS.includes(input.section) || !Array.isArray(input.value))) {
-    throw new HttpError(400, 'Body must be { section: one of ' + SECTIONS.join('|') + '|flags|approvers|uniforms|uniformPrices|weekStart, value }');
+  if (!isWeekStart && !isFlags && !isApprovers && !isAppAccess && !isUniforms && !isNewHire && !isPrices && (!SECTIONS.includes(input.section) || !Array.isArray(input.value))) {
+    throw new HttpError(400, 'Body must be { section: one of ' + SECTIONS.join('|') + '|flags|approvers|uniforms|newHireForms|uniformPrices|weekStart, value }');
   }
 
   // appState is partitioned by /type
@@ -269,6 +310,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       : isApprovers ? { ...NO_APPROVERS, ...(v && typeof v === 'object' ? v : {}) }
       : isAppAccess ? plainAppAccess(v)
       : isUniforms ? cleanUniforms(v)
+      : isNewHire ? { payday: (v && v.payday) || '', files: POLICY_FILES.map(k => ((v && v[k]) || {}).path || '') }
       : isPrices ? cleanPrices(v)
       : isSkills ? (Array.isArray(v) ? v : DEFAULT_SKILLS)   // never saved yet reads as the standing list
       : input.section === 'timeoffTypes' ? (Array.isArray(v) ? v : DEFAULT_TIMEOFF_TYPES)
@@ -278,6 +320,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   }
   const isAnnouncements = input.section === 'announcements';
   if (isAnnouncements) input.value = await announcementFiles.settle(input.value, raw && raw.announcements);
+  for (const [path, data] of uploads) await startdata.writeFile(path, data, 'application/pdf');
   const base = raw ? strip(raw) : { id: 'roster-support', type: 'roster-support' };
   const change = isPrices ? { uniforms: { ...cleanUniforms(base.uniforms), prices: input.value } } : { [input.section]: isWeekStart ? Number(input.value) : input.value };
   const next = { ...base, type: base.type || 'roster-support', ...change, updatedBy: c.identity.email, updatedAt: new Date().toISOString() };
