@@ -7,8 +7,13 @@
           card. Administrators and HR only; each opening is written to the audit log.
           Each run carries `trainings`: what is assigned to the hire in Learning and where they
           stand today, for a caller who may see that hire's trainings.
+   GET  ?id=<run>&file=check → { hire, hireAt, paper, check }: the ID check, and the hire's signature once every
+          form is signed. For the hire's manager, administrators and HR.
    GET  ?id=<run>&file=bank  → { bank: { name, type, routing, account } }: where the hire's pay goes, for
           Paychex. Administrators and HR only, written to the audit log.
+   POST { action: 'checkId', id, values, sign }   the ID the hire showed on the first day: the office's half of the
+                                                I-9. sign: null takes it off again. The hire's manager,
+                                                administrators and HR
    POST (IT/HR: administrators and HR)
      { action: 'check', id, item, username? }  marks one account made; saves who and when
      { action: 'npiCheck', id }                 looks the NPI up again (the one on the staff record now)
@@ -31,6 +36,12 @@ const { broadcast } = require('../_shared/push');
 
 const nameOf = (e) => e.name || `${e.first || ''} ${e.last || ''}`.trim();
 const canCheck = (c) => !!(c.access.flags.isAdmin || c.access.flags.isHR);
+const canId = (c, run) => canCheck(c) || (!!run.managerEmail && run.managerEmail === String(c.identity.email || '').toLowerCase());
+const stepRules = require('../_shared/onboarding-rules');
+const { easternDay } = require('../_shared/todo');
+const { cleanSign } = require('../_shared/signature');
+
+const forPage = (c, run) => ({ ...ob.forPage(run), ...(canId(c, run) ? { canId: true } : {}) });
 
 function visible(c, runs) {
   if (seesAllOn(c.access, 'onboardingstatus')) return runs;
@@ -64,6 +75,14 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
 
   if (String(req.method).toUpperCase() === 'GET') {
     const { id, file } = req.query || {};
+    if (file === 'check') {
+      const got = await ob.getRun(String(id || ''));
+      if (!got || !canId(c, got.run)) throw new HttpError(403, 'Only the hire’s manager, administrators and HR can check the ID');
+      const { v } = await startdata.readAnswers(got.run), all = !!((got.run.forms || {}).signedAt && v && v.sign), k = v && v.check;
+      if (k) await logAudit({ subjectType: 'employee', subjectId: got.run.empId, action: 'idCheckOpened', actorEmail: c.identity.email });
+      return { body: { hire: all && !v.paper ? (v.i9 ? v.i9.sign : v.sign) : null, hireAt: all ? (v.i9 ? v.i9.at : v.signed.i9) : 0, paper: all && !!v.paper,
+        check: k ? { values: { ...k.values, ...(k.values.js ? { js: '•••-••-' + k.values.js.slice(-4) } : {}) }, sign: k.sign, at: k.at, byName: [k.first, k.last].filter(Boolean).join(' ') } : null } };
+    }
     if (file) {
       if (!canCheck(c)) throw new HttpError(403, 'Only administrators and HR can open new hire forms');
       const got = await ob.getRun(String(id || '')), { v } = got ? await startdata.readAnswers(got.run) : {};
@@ -78,7 +97,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       await logAudit({ subjectType: 'employee', subjectId: got.run.empId, action: file === 'cpr' ? 'cprCardOpened' : 'newHireFormsOpened', actorEmail: c.identity.email });
       return { body: { type: f.type, data: f.data.toString('base64') } };
     }
-    const runs = visible(c, await ob.listRuns()).map(ob.forPage);
+    const runs = visible(c, await ob.listRuns()).map(r => forPage(c, r));
     const have = new Set(runs.map(r => r.empId));
     const notStarted = canCheck(c)
       ? c.employees.filter(e => e.hiredFromApplicantId && e.status !== 'Terminated' && !have.has(e.id)).map(e => ({ empId: e.id, name: nameOf(e) }))
@@ -87,13 +106,13 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   }
 
   const input = body || {};
-  if (!canCheck(c)) throw new HttpError(403, 'Only IT/HR can change onboarding steps');
+  if (!canCheck(c) && input.action !== 'checkId') throw new HttpError(403, 'Only IT/HR can change onboarding steps');
   const by = c.identity.email;
   const byName = nameOf(c.me);
   const done = async (id) => {
     const run = await ob.refreshCard(context, id);
     broadcast(context, 'onboarding-changed', { id });
-    const [next] = await withTrainings(context, c, [run || (await ob.getRun(id) || {}).run].filter(Boolean).map(ob.forPage));
+    const [next] = await withTrainings(context, c, [run || (await ob.getRun(id) || {}).run].filter(Boolean).map(r => forPage(c, r)));
     return { body: { run: next } };
   };
   const mustExist = async (id) => {
@@ -111,6 +130,27 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const username = String(input.username || '').trim().slice(0, 120);
     const at = new Date().toISOString();
     await ob.update(run.id, (r) => ({ ...r, accounts: (r.accounts || []).map(a => (a.key === item.key && !a.doneAt ? { ...a, doneAt: at, doneBy: by, doneByName: byName, ...(username ? { username } : {}) } : a)) }));
+    return done(run.id);
+  }
+
+  if (input.action === 'checkId') {
+    const run = await mustExist(input.id);
+    if (!canId(c, run)) throw new HttpError(403, 'Only the hire’s manager, administrators and HR can check the ID');
+    const now = Date.now(), given = input.values || {}, t = (x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, 60);
+    let check = null;
+    if (input.sign) {
+      const values = Object.fromEntries(['idd', ...stepRules.idBoxes(given.idd).map(b => b[0])].map(k => [k, t(given[k])]));
+      if (values.js) values.js = values.js.replace(/\D/g, '').replace(/^(\d{3})(\d{2})(\d{4})$/, '$1-$2-$3');
+      if (stepRules.idLacks(values, easternDay(now)).length) throw new HttpError(400, 'An answer about the ID is missing');
+      const sign = cleanSign(input.sign);
+      if (!sign) throw new HttpError(400, 'The signature couldn’t be read. Please sign again.');
+      check = { values, docs: stepRules.idDocs(values), firstDay: values.fd, first: c.me.first || '', last: c.me.last || '', title: c.me.jobTitle || '', sign, at: now, by };
+    }
+    const all = await startdata.load(run);
+    try { await startdata.idCheck(run, all.c, startdata.startingAnswers(run, all.applicant, all.employee), check); }
+    catch (e) { if (e && e.code === 'unsigned') throw new HttpError(409, 'The new hire hasn’t signed everything yet'); throw e; }
+    await ob.update(run.id, ({ check: was, ...r }) => ({ ...r, ...(check ? { check: { at: new Date(now).toISOString(), by, byName } } : {}) }));
+    await logAudit({ subjectType: 'employee', subjectId: run.empId, action: check ? 'idChecked' : 'idCheckRemoved', actorEmail: by });
     return done(run.id);
   }
 
@@ -160,8 +200,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const applicant = (await db.listAll(db.collPath('applicants'))).map(db.strip).find(a => a.id === emp.hiredFromApplicantId) || { id: emp.hiredFromApplicantId };
     const run = await ob.startRun(context, { applicant, employee: emp, how: emp.rehiredAt ? 'rehired' : 'created', employees: c.employees, support: c.support });
     broadcast(context, 'onboarding-changed', { id: run.id });
-    return { body: { run: ob.forPage(run) } };
+    return { body: { run: forPage(c, run) } };
   }
 
-  throw new HttpError(400, "action must be 'check', 'npiCheck', 'npiReviewed', 'entered', 'retryAccounts' or 'start'");
+  throw new HttpError(400, "action must be 'check', 'checkId', 'npiCheck', 'npiReviewed', 'entered', 'retryAccounts' or 'start'");
 });

@@ -7,6 +7,7 @@
      <run id>/signed-….pdf   the forms as signed
      <run id>/cpr-….jpg      the photo of a CPR card
      <run id>/page-….jpg     each page uploaded by someone who signed by hand
+   The answers also hold the ID check (check) and, once it is done, what they signed on the I-9 (i9).
    The run itself carries only where they stand (run.forms), so nothing else in the portal
    ever reads the answers by accident. */
 
@@ -129,14 +130,42 @@ function progress(v, c, had) {
   const all = !left && signed.length > 0 && !rules.unsigned(v, c).length;
   /* what HR already typed into Paychex counts only for the signature it was read from */
   const entered = Object.fromEntries(Object.entries((had || {}).entered || {}).filter(([f, e]) => e.signed === (v.signed || {})[f]));
-  return { ...(had || {}), entered, agreedAt: v.agreedAt || '', lang: v.lang || 'en', bg: v.bg || '', parts: rules.parts(v, c), left, signedAt: all ? Math.max(...signed) : 0,
+  /* the first question they skipped, for the text about it (_shared/latetext.js) */
+  const { miss, ...was } = had || {}, late = v.agreedAt && !v.paper && rules.missing(v, c).find(q => (v.skip || {})[q.id]);
+  return { ...was, ...(late ? { miss: late.id === 'right' && rules.digits(v.ssn).length !== 9 ? 'ssn' : late.id } : {}), entered, agreedAt: v.agreedAt || '', lang: v.lang || 'en', bg: v.bg || '', parts: rules.parts(v, c), left, signedAt: all ? Math.max(...signed) : 0,
     signed: v.signed || {}, paper: !!v.paper, ...(v.cpr ? { cpr: true } : {}), ...(v.size ? { size: v.size } : {}), at: Date.now() };
 }
 
 /* what the page gets back: everything they typed, except their Social Security and account numbers */
 function shown(v) {
-  const { ssn, acct, cpr, cprName, files, check, pages, ...rest } = v;
-  return { ...rest, ssnEnd: rules.digits(ssn).slice(-4), acctEnd: acct ? rules.digits(acct).slice(-4) : v.acctEnd || '', cp: cpr ? cprName : '', pages: (pages || []).map(p => ({ id: p.id, name: p.name })) };
+  const { ssn, acct, cpr, cprName, files, check, pages, i9, ...rest } = v;
+  return { ...rest, ...(i9 ? { i9: 1 } : {}), ssnEnd: rules.digits(ssn).slice(-4), acctEnd: acct ? rules.digits(acct).slice(-4) : v.acctEnd || '', cp: cpr ? cprName : '', pages: (pages || []).map(p => ({ id: p.id, name: p.name })) };
 }
 
-module.exports = { FILES, newToken, linkOf, open, holds, remote, readFile, writeFile, removeFile, join: forms.join, readAnswers, changeAnswers, splitAddress, startingAnswers, payOf, firstPay, context, load, progress, shown, build: forms.build };
+/* ---- Check ID ----
+   The manager's half of the I-9. What the hire signed on it is kept beside it, so changing an address or
+   a bank later never changes a finished I-9. sign false takes the check off again. → the next answers, with
+   the signed copy made again */
+const signedPath = (run, at) => `${run.id}/signed-${at}.pdf`;
+/* the signed copy of someone who signed by hand: their pages, then the I-9 page with the office's half */
+const withCheck = async (pages, v, c, run, check) => forms.join([...pages, { type: 'application/pdf', data: await forms.build({ v: { ...v, signed: {} }, c, start: run.start, check }, { paper: true, only: 'i9' }) }]);
+async function idCheck(run, c, first, check) {
+  return changeAnswers(run, first, async (was) => {
+    const v = { ...was, signed: { ...was.signed } }, now = check ? check.at : Date.now(), before = v.check;
+    if (!v.sign || rules.missing(v, c).length || rules.unsigned(v, c).length) throw Object.assign(new Error('not signed'), { code: 'unsigned' });
+    delete v.check; delete v.i9;
+    if (check) { v.check = check; if (!v.paper) v.i9 = { ...Object.fromEntries(rules.I9.filter(k => v[k]).map(k => [k, v[k]])), sign: v.sign, at: v.signed.i9 }; }
+    let made;
+    if (v.paper) {
+      const by = (before && before.over) || v.files[v.files.length - 1], f = await readFile(by);
+      if (!f) throw new Error('the signed pages are missing');
+      if (check) v.check = { ...check, over: by };
+      made = check ? await withCheck([{ type: 'application/pdf', data: f.data }], v, c, run, check) : f.data;
+    } else made = await forms.build({ v, c, start: run.start, check: v.check });
+    await writeFile(signedPath(run, now), made, 'application/pdf');
+    v.files = [...(v.files || []), signedPath(run, now)];
+    return v;
+  });
+}
+
+module.exports = { signedPath, withCheck, idCheck, FILES, newToken, linkOf, open, holds, remote, readFile, writeFile, removeFile, join: forms.join, readAnswers, changeAnswers, splitAddress, startingAnswers, payOf, firstPay, context, load, progress, shown, build: forms.build };

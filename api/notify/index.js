@@ -43,7 +43,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   }
   if (req.method === 'GET') {
     let items = [];
-    try { items = todo.forPerson(await todo.applicants({ after: Number(req.query && req.query.after) || 0, log: context.log.warn }), c.me, c); }
+    const after = Number(req.query && req.query.after) || 0;
+    try { items = todo.forPerson(...await Promise.all([todo.applicants({ after, log: context.log.warn }), c.me, c, todo.runs({ after })])); }
     catch (e) { context.log.warn('to do not read', e); }
     const notices = todo.withItems((await listAll(NOTICES, { partitionKey: email })).map(strip), items).filter(n => !n.removedAt)
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));

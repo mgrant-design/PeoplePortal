@@ -9,7 +9,8 @@
      hideSsn  the hire's own copy shows only the last four digits
    A bank account shows only its last four digits on every copy.
      paper  only the official pages, with what is already known on them and the rest left empty, for
-            someone who signs by hand (start-paper.js marks them up) */
+            someone who signs by hand (start-paper.js marks them up)
+     only   'i9': just that page, for the ID check of someone who signed by hand */
 
 const fs = require('fs');
 const path = require('path');
@@ -28,7 +29,7 @@ const easternDay = (t) => new Date(t).toLocaleDateString('en-US', { timeZone: 'A
 /* the standard PDF letters: curly quotes made straight, and an accent they lack taken off its letter */
 const plain = (t) => String(t == null ? '' : t).replace(/[‘’ʻ]/g, "'").replace(/[“”]/g, '"').replace(/–/g, '-').replace(/[^\x20-\x7e\xa1-\xff]/g, ch => ch.normalize('NFD').replace(/[^\x20-\x7e]/g, ''));
 
-async function build({ v, c, start, check }, { hideSsn = false, paper = false } = {}) {
+async function build({ v, c, start, check }, { hideSsn = false, paper = false, only = '' } = {}) {
   const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
   const blank = await PDFDocument.load(fs.readFileSync(path.join(FILES, 'blank.pdf')));
   const pdf = await PDFDocument.create();
@@ -107,27 +108,29 @@ async function build({ v, c, start, check }, { hideSsn = false, paper = false } 
   }
 
   /* ---- Form I-9 ---- */
+  const i = v.i9 ? { ...v, ...v.i9 } : v;
   const p = await take(I9), at = (x, y, t, size, max) => put(p, x, y, t, size, font, max);
-  at(45, 608, v.last, 10, 150); at(206, 608, v.first, 10, 132); at(350, 608, NA((v.middle || '')[0])); at(422, 608, NA(v.other), 10, 150);
-  at(45, 583, v.street, 9, 180); at(236, 583, NA(v.apt), 9, 60); at(308, 583, v.city, 9, 144); at(463, 583, v.state, 9); at(512, 583, v.zip, 9);
-  at(45, 557, us(v.dob)); at(266, 557, v.mail, 9, 180); at(458, 557, v.cell);
-  [...rules.digits(v.ssn).slice(0, 9)].forEach((d, i) => { if (!hideSsn || i > 4) at(153 + i * 11.7, 557, d); else put(p, 153 + i * 11.7, 557, 'X', 9); });
-  const st = ['U.S. Citizen', 'Noncitizen National of the U.S.', 'Permanent Resident', 'Authorized to Work Until a Date'].indexOf(v.us), cn = String(v.cn || '');
+  at(45, 608, i.last, 10, 150); at(206, 608, i.first, 10, 132); at(350, 608, NA((i.middle || '')[0])); at(422, 608, NA(i.other), 10, 150);
+  at(45, 583, i.street, 9, 180); at(236, 583, NA(i.apt), 9, 60); at(308, 583, i.city, 9, 144); at(463, 583, i.state, 9); at(512, 583, i.zip, 9);
+  at(45, 557, us(i.dob)); at(266, 557, i.mail, 9, 180); at(458, 557, i.cell);
+  [...rules.digits(i.ssn).slice(0, 9)].forEach((d, n) => { if (!hideSsn || n > 4) at(153 + n * 11.7, 557, d); else put(p, 153 + n * 11.7, 557, 'X', 9); });
+  const st = ['U.S. Citizen', 'Noncitizen National of the U.S.', 'Permanent Resident', 'Authorized to Work Until a Date'].indexOf(i.us), cn = String(i.cn || '');
   if (st >= 0) cross(p, 183, [524, 512, 500, 488][st]);
   if (st === 2) at(393, 501, cn, 9);
-  if (st === 3) { at(392, 488, us(v.wu), 9); at(/^A/i.test(cn) ? 183 : rules.digits(cn).length === 11 && cn.length === 11 ? 279 : 399, 447, cn, 9, 95); }
-  sign(p, mark('i9'), 46, 424, 15, 300); at(374, 424, when('i9'));
+  if (st === 3) { at(392, 488, us(i.wu), 9); at(/^A/i.test(cn) ? 183 : rules.digits(cn).length === 11 && cn.length === 11 ? 279 : 399, 447, cn, 9, 95); }
+  sign(p, v.i9 ? v.i9.sign : mark('i9'), 46, 424, 15, 300); at(374, 424, v.i9 ? easternDay(v.i9.at) : when('i9'));
   if (check) {
     const docs = check.docs || [], col = { A: 130, B: 280, C: 424 }, wide = { A: 132, B: 138, C: 150 };
     let a = 0;
     for (const d of docs) {
       const top = d.list === 'A' ? 347 - 73 * a++ : 347, x = col[d.list], w = wide[d.list];
-      at(x, top, d.title, 9, w); at(x, top - 18, d.issuer, 9, w); at(x, top - 36, d.number, 9, w); at(x, top - 54, d.expires ? us(d.expires) : 'N/A', 9, w);
+      at(x, top, d.title, 9, w); at(x, top - 18, d.issuer, 9, w); at(x, top - 36, hideSsn && d.ssn ? 'XXX-XX-' + String(d.number).slice(-4) : d.number, 9, w); at(x, top - 54, d.expires ? us(d.expires) : 'N/A', 9, w);
     }
     at(464, 114, us(check.firstDay)); at(40, 84, [check.last + ', ' + check.first, check.title].filter(Boolean).join(', '), 9, 244);
     sign(p, check.sign, 294, 83, 13, 180); at(490, 84, easternDay(check.at), 9);
     at(40, 57, c.company, 9, 195); at(246, 57, where, 9, 320);
   }
+  if (only === 'i9') { for (let n = pdf.getPageCount() - 2; n >= 0; n--) pdf.removePage(n); return Buffer.from(await pdf.save()); }
 
   /* ---- New York's pay notice, and the Spanish one too for someone who reads Spanish ---- */
   const pay = async (es) => {

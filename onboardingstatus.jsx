@@ -45,33 +45,7 @@ function obDay(iso) {
 
 /* ---------- the onboarding run: a hire's steps, from api/onboarding ---------- */
 const OB = () => window.PD_ONBOARDING;
-const OB_STEP_ICON = { offer: 'pen', record: 'users', email: 'mail', text: 'chat', npi: 'shield', license: 'shield', dea: 'shield', accounts: 'list', call: 'phone', chat: 'comment', trainings: 'book', 'form-personal-information': 'users', 'form-work-eligibility': 'shield', 'form-cpr-and-hepatitis-b': 'shield', 'form-read-and-sign': 'pen' };
-const obTone = (s) => (s.state === 'error' ? 'error' : s.state === 'done' ? 'ok' : 'neutral');
-const OB_CHIP = {
-  ok: { background: 'var(--ok-soft)', color: 'var(--ok)' },
-  error: { background: 'var(--danger-soft)', color: 'var(--danger)' },
-  neutral: { background: 'var(--surface-2)', color: 'var(--ink-2)', border: '1px solid var(--line)' },
-};
-const obChip = (text, tone) => <span style={{ display: 'inline-flex', alignItems: 'center', padding: '4px 11px', borderRadius: 'var(--r-pill)', fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap', ...OB_CHIP[tone] }}>{text}</span>;
 const OB_STRIPE = { background: 'repeating-linear-gradient(135deg,transparent,transparent 18px,rgba(255,255,255,.07) 18px,rgba(255,255,255,.07) 36px),linear-gradient(150deg,var(--accent),var(--accent-strong))' };
-
-function ObDot({ step, line }) {
-  const tone = obTone(step);
-  const look = tone === 'error' ? { background: 'var(--danger-soft)', color: 'var(--danger)', border: '1.5px solid var(--danger)' }
-    : step.state === 'done' ? { background: 'var(--ok)', color: '#fff' }
-    : { background: 'var(--surface)', color: 'var(--ink-2)', border: '1.5px solid var(--line-strong, var(--line))' };
-  const icon = step.state === 'done' ? 'check' : OB_STEP_ICON[step.key] || 'dots';
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none' }}>
-      <div style={{ width: 32, height: 32, borderRadius: '50%', display: 'grid', placeItems: 'center', boxSizing: 'border-box', ...look }}>
-        {tone === 'error'
-          ? <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" style={{ width: 15, height: 15 }} aria-hidden="true"><circle cx="10" cy="10" r="6.5" /><path d="M5.5 14.5l9-9" /></svg>
-          : <Icon name={icon} style={{ width: 16, height: 16 }} />}
-      </div>
-      {line && <div style={{ flex: 1, width: 2, minHeight: 14, background: step.state === 'done' ? 'var(--ok)' : 'var(--line)' }} />}
-    </div>
-  );
-}
 
 /* the pop-up frame from the mockups: striped top, an icon tile, then the body */
 function ObPopup({ icon, iconColor, onClose, labelledBy, children }) {
@@ -148,9 +122,9 @@ function ObView({ run, what, onClose }) {
   if (what === 'email') {
     title = e.view.subject;
     body = <iframe title="Welcome Email" srcDoc={e.view.html} sandbox="" style={{ width: '100%', height: '70vh', border: 'none', borderRadius: 12, background: '#e8eef4' }} />;
-  } else if (what === 'text') {
-    title = 'Welcome Text';
-    body = <div style={{ background: 'var(--surface-2)', borderRadius: 18, padding: '14px 16px', fontSize: 15, lineHeight: 1.45, whiteSpace: 'pre-wrap', color: 'var(--ink)' }}>{t.body}</div>;
+  } else if (what === 'text' || what === 'late') {
+    title = what === 'late' ? 'Missing Answer Text' : 'Welcome Text';
+    body = <div dir="auto" style={{ background: 'var(--surface-2)', borderRadius: 18, padding: '14px 16px', fontSize: 15, lineHeight: 1.45, whiteSpace: 'pre-wrap', color: 'var(--ink)' }}>{(what === 'late' ? run.late : t).body}</div>;
   } else {
     title = 'Team Recap in Google Chat';
     body = <ObCardPreview run={run} />;
@@ -170,7 +144,7 @@ function ObView({ run, what, onClose }) {
 
 /* the Chat card as Google Chat draws it (mockup board "Chat Card"), from the same steps */
 function ObCardPreview({ run }) {
-  const steps = OB().stepsFor(run).filter(s => s.key !== 'chat');
+  const steps = OB().stepsFor(run).filter(s => s.key !== 'chat' && !s.hush);
   const done = steps.filter(s => s.state === 'done').length;
   const current = OB().currentStep(steps);
   const dayOf = (iso) => { const d = new Date(String(iso || '') + 'T12:00:00Z'); return isNaN(d) ? '—' : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }); };
@@ -214,13 +188,14 @@ function ObCardPreview({ run }) {
   );
 }
 
-/* what goes into Paychex: the signed tax forms, or where the pay goes. Marking it done erases the
+/* what goes into Paychex: the signed tax forms, or where the pay goes (on the signed copy, for someone who signed by hand). Marking it done erases the
    account number here, except for its last digits */
 function ObPayroll({ run, form, openForms, onClose, onSaved, flash }) {
   const [bank, setBank] = useState(null);
+  const onForms = form === 'tax' || !!(run.forms || {}).paper;   // read off the signed copy
   const [busy, setBusy] = useState(false);
   const failed = (e, what) => { setBusy(false); flash && flash(what + ' (' + ((e && e.message) || 'error') + ')'); };
-  useEffect(() => { if (form === 'dd') pdApi('/api/onboarding?id=' + encodeURIComponent(run.id) + '&file=bank').then(r => setBank(r.bank)).catch(e => failed(e, 'Couldn’t open it')); }, []);
+  useEffect(() => { if (!onForms) pdApi('/api/onboarding?id=' + encodeURIComponent(run.id) + '&file=bank').then(r => setBank(r.bank)).catch(e => failed(e, 'Couldn’t open it')); }, []);
   const save = () => {
     setBusy(true);
     pdApi('/api/onboarding', { method: 'POST', body: { action: 'entered', id: run.id, form } }).then(res => onSaved(res.run)).catch(e => failed(e, 'Couldn’t save'));
@@ -229,14 +204,14 @@ function ObPayroll({ run, form, openForms, onClose, onSaved, flash }) {
   return (
     <ObPopup icon="list" onClose={onClose} labelledBy="ob-pay-t">
       <div style={{ padding: '18px 30px 0' }}><h2 id="ob-pay-t" style={{ fontSize: 25, lineHeight: 1.15, margin: '10px 0 0', textWrap: 'balance' }}>{form === 'dd' ? 'Direct Deposit' : 'Tax Forms'}: {run.name}</h2></div>
-      {form === 'dd' && (
+      {onForms ? null : (
         <div style={{ margin: '18px 30px 0', border: '1px solid var(--line)', borderRadius: 14, textAlign: 'left', fontSize: 15 }}>
           {rows.map(([k, x], i) => <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 14, padding: '10px 14px', borderTop: i ? '1px solid var(--line)' : 'none' }}><span style={{ color: 'var(--ink-2)' }}>{k}</span><b style={{ fontWeight: 600 }}>{x || '\u00a0'}</b></div>)}
         </div>
       )}
-      <div style={{ padding: '24px 22px 26px', display: 'grid', gridTemplateColumns: form === 'tax' ? '1fr 1fr' : '1fr', gap: 10 }}>
-        {form === 'tax' && <button onClick={openForms} style={obBig(false)}>View Forms</button>}
-        <button onClick={() => !busy && (form === 'tax' || bank) && save()} style={obBig(true)}>{busy ? 'Saving…' : 'Entered in Paychex'}</button>
+      <div style={{ padding: '24px 22px 26px', display: 'grid', gridTemplateColumns: onForms ? '1fr 1fr' : '1fr', gap: 10 }}>
+        {onForms && <button onClick={openForms} style={obBig(false)}>View Forms</button>}
+        <button onClick={() => !busy && (onForms || bank) && save()} style={obBig(true)}>{busy ? 'Saving…' : 'Entered in Paychex'}</button>
       </div>
     </ObPopup>
   );
@@ -294,31 +269,28 @@ function ObNpi({ run, canCheck, onClose, onSaved, flash }) {
   );
 }
 
-/* one hire's run, as the mockup board "Onboarding page — a hire's run" */
-function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
-  const steps = OB().stepsFor(run);
-  const done = steps.filter(s => s.state === 'done').length;
-  const [checking, setChecking] = useState(null);   // the account item in the pop-up
-  const [npiOpen, setNpiOpen] = useState(false);
-  const [payroll, setPayroll] = useState('');       // 'tax' or 'dd'
-  const focusRef = useRef(null);
-  useEffect(() => {
-    if (!focusStep) return;
-    if (focusRef.current) focusRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    if (canCheck && focusStep === 'accounts') { const next = (run.accounts || []).find(a => !a.doneAt && !a.auto && !a.test); if (next) setChecking(next); }
-    if (focusStep === 'npi' && run.provider) setNpiOpen(true);
-  }, [run.id, focusStep]);
-  const saved = (next, msg) => { setChecking(null); setNpiOpen(false); setPayroll(''); onChanged(next); if (msg) flash && flash(msg); };
+/* one thing the portal did, in the small pop-up. rows: [name, line under it, words on the right, 'ok' | 'bad' | ''] */
+function ObNote({ title, name, rows, footer, onClose }) {
+  useEffect(() => { const h = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
+  return (
+    <AtsPop title={title} a={{ name }} size="small" onClose={onClose} footer={footer}>
+      {rows.map(([b, small, end, tone], i) => <div className="ob-row" key={i}><div><b>{b}</b>{small && <small>{small}</small>}</div>{end && <span className={tone || ''}>{end}</span>}</div>)}
+    </AtsPop>
+  );
+}
+
+/* one hire: the steps people do, and under Automatic everything the portal keeps track of by itself */
+function ObRun({ run, me, canCheck, focusStep, onChanged, flash }) {
+  const { steps, auto, done, of, current } = OB().pageFor(run);
+  const [pop, setPop] = useState(null);   // { kind, item }
   const [retrying, setRetrying] = useState(false);
+  const saved = (next, msg) => { setPop(null); onChanged(next); if (msg) flash && flash(msg); };
   const retry = () => {
     setRetrying(true);
     pdApi('/api/onboarding', { method: 'POST', body: { action: 'retryAccounts', id: run.id } })
-      .then(res => { setRetrying(false); onChanged(res.run); })
+      .then(res => { setRetrying(false); saved(res.run); })
       .catch(e => { setRetrying(false); flash && flash('Couldn’t try again (' + ((e && e.message) || 'error') + ')'); });
   };
-  const sub = [run.role, run.office, run.start && 'Starts ' + obDay(run.start), run.manager && 'Manager: ' + run.manager].filter(Boolean).join(' · ');
-  const [viewing, setViewing] = useState('');
-  const canView = (k) => (k === 'email' && run.email && run.email.view) || (k === 'text' && run.text && run.text.body) || (k === 'chat' && run.chat && (run.chat.outcome === 'posted' || run.chat.outcome === 'test'));
   /* the signed forms, or the photo of the CPR card, in a new tab */
   const openFile = (file) => {
     const w = window.open('', '_blank');
@@ -326,85 +298,67 @@ function ObRun({ run, canCheck, focusStep, onChanged, flash }) {
       .then(f => { const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(f.data), c => c.charCodeAt(0))], { type: f.type })); if (w) w.location = url; else window.location = url; })
       .catch(e => { if (w) w.close(); flash && flash('Couldn’t open it (' + ((e && e.message) || 'error') + ')'); });
   };
-  const action = (s) => {
-    if (s.payroll && canCheck) return <a href="#" onClick={e => { e.preventDefault(); setPayroll(s.payroll); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>Enter in Paychex</a>;
-    if (s.file && canCheck) return <>{s.text && ' · '}<a href="#" onClick={e => { e.preventDefault(); openFile(s.file); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>View</a></>;
-    if (canView(s.key)) return <> · <a href="#" onClick={e => { e.preventDefault(); setViewing(s.key); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>View</a></>;
-    if (s.key === 'npi' && (s.state !== 'done' || canCheck)) return <> · <a href="#" onClick={e => { e.preventDefault(); setNpiOpen(true); }} style={{ color: 'var(--accent-strong)', fontWeight: 600 }}>{s.state === 'flag' ? 'Review' : canCheck ? 'Check Again' : 'View'}</a></>;
+  /* what a step opens: [button, what it does]. A finished step opens what was signed */
+  const stepOpens = (s) => {
+    if (s.key === 'checkid' && run.canId) return [s.state === 'done' ? '' : 'Check', () => setPop({ kind: 'checkid' })];
+    if (s.payroll && canCheck) return ['Paychex', () => setPop({ kind: 'payroll', form: s.payroll })];
+    if (s.file && canCheck) return ['', () => openFile(s.file)];
     return null;
   };
+  /* what an automatic item opens, or null when there is nothing more to see */
+  const autoOpens = (x) => {
+    const note = (rows) => () => setPop({ kind: 'note', title: x.label, rows });
+    if (x.key === 'trainings') return note(x.items.map(t => [t.title, '', t.line, t.state === 'done' ? 'ok' : t.state === 'overdue' ? 'bad' : '']));
+    if (x.key === 'npi') return () => setPop({ kind: 'npi' });
+    if (x.key === 'email' && run.email && run.email.view) return () => setPop({ kind: 'view', what: 'email' });
+    if (x.key === 'text' && run.text && run.text.body) return () => setPop({ kind: 'view', what: 'text' });
+    if (x.key === 'late' && run.late && run.late.body) return () => setPop({ kind: 'view', what: 'late' });
+    if (x.key === 'chat' && x.state === 'done') return () => setPop({ kind: 'view', what: 'chat' });
+    if (x.account && !x.account.auto && (x.account.doneAt || canCheck)) return () => setPop({ kind: 'account', item: x.account });
+    if (x.account && x.account.auto && x.account.error) return () => setPop({ kind: 'note', title: x.label, rows: [[x.account.error, '', '', '']], retry: canCheck && !x.account.doneAt });
+    if (x.account && x.account.doneAt) return note([[run.workEmail || x.label, OB().stamp(x.account.doneAt), x.account.doneByName, '']]);
+    return x.text ? note([[x.text, '', x.state === 'error' ? '' : x.chip, x.state === 'done' ? 'ok' : '']]) : null;
+  };
+  useEffect(() => {
+    if (!focusStep) return;
+    if (focusStep === 'accounts') { const next = canCheck && (run.accounts || []).find(a => !a.doneAt && !a.auto); if (next) setPop({ kind: 'account', item: next }); return; }
+    if (focusStep === 'npi' && run.provider) return setPop({ kind: 'npi' });
+    const s = steps.find(x => x.key === focusStep), opens = s && stepOpens(s);
+    if (opens && opens[0]) opens[1]();
+  }, [run.id, focusStep]);
+  const half = Math.ceil(auto.length / 2), short = String(run.manager || '').trim().split(/\s+/), who = short[0] ? short[0] + (short[1] ? ' ' + short[short.length - 1][0] + '.' : '') : '';
   return (
-    <div className="card" style={{ padding: 0, overflow: 'hidden', borderRadius: 26 }}>
-      <div style={{ height: 72, ...OB_STRIPE }} />
-      <div style={{ padding: '0 clamp(18px,3vw,28px) 26px' }}>
-        <div style={{ marginTop: -36, position: 'relative', width: 'fit-content', borderRadius: 26, boxShadow: '0 8px 24px rgba(0,0,0,.1)' }}><PhotoAvatar emp={{ id: run.empId, name: run.name }} size={72} style={{ borderRadius: 26 }} /></div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '12px 18px', marginTop: 12 }}>
-          <div style={{ flex: 1, minWidth: 220 }}>
-            <h2 className="pd-name" style={{ margin: 0, fontSize: 26, lineHeight: 1.15 }}>{run.name}</h2>
-            <div style={{ color: 'var(--ink-2)', fontSize: 14.5 }}>{sub}</div>
-          </div>
-          {obChip(`${done} of ${steps.length} Done`, 'neutral')}
-        </div>
-        <div style={{ marginTop: 24, display: 'flex', flexDirection: 'column' }}>
-          {steps.map((s, i) => {
-            const focused = focusStep === s.key;
-            return (
-              <div key={s.key} ref={focused ? focusRef : null} style={{ display: 'flex', gap: 14, ...(focused ? { margin: '0 -10px', padding: '8px 10px 0', borderRadius: 14, background: 'var(--accent-softer)' } : {}) }}>
-                <ObDot step={s} line={i < steps.length - 1} />
-                <div style={{ flex: 1, minWidth: 0, paddingBottom: 18 }}>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between' }}>
-                    <div className="pd-lab" style={{ fontWeight: 700, color: s.state === 'error' ? 'var(--ink-2)' : 'var(--ink)' }}>{s.label}</div>
-                    {obChip(s.chip, s.key === 'accounts' ? 'neutral' : obTone(s))}
-                  </div>
-                  {s.text && <div style={s.mono ? { fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: 13, color: 'var(--danger)', marginTop: 2 } : { color: 'var(--ink-2)', fontSize: 14 }}>{s.text}{action(s)}</div>}
-                  {!s.text && action(s) && <div style={{ color: 'var(--ink-2)', fontSize: 14 }}>{action(s)}</div>}
-                  {s.key === 'accounts' && (
-                    <div style={{ marginTop: 10, border: '1px solid var(--line)', borderRadius: 14, overflow: 'hidden' }}>
-                      {(s.items || []).map((a, j) => (
-                        <div key={a.key} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 14px', padding: '12px 14px', borderTop: j ? '1px solid var(--line)' : 'none' }}>
-                          <div style={{ flex: 'none', width: 24, height: 24, borderRadius: 7, boxSizing: 'border-box', display: 'grid', placeItems: 'center', ...(a.doneAt ? { background: 'var(--accent)', color: '#fff' } : { border: '1.5px solid var(--ink-3)', background: 'var(--surface)' }) }}>{a.doneAt && <Icon name="check" style={{ width: 14, height: 14 }} />}</div>
-                          <div style={{ flex: 1, minWidth: 200 }}><div style={{ fontWeight: 600 }}>{a.label}</div><div style={{ fontSize: 13, color: 'var(--ink-3)' }}>{a.detail}</div></div>
-                          {a.doneAt
-                            ? (a.auto
-                                ? <span style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600 }}>{[a.doneByName, OB().stamp(a.doneAt)].filter(Boolean).join(' · ')}</span>
-                                : <button className="btn btn-quiet pd-read" onClick={() => setChecking(a)} style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600, padding: '4px 6px' }}>{[a.doneByName, OB().stamp(a.doneAt)].filter(Boolean).join(' · ')}</button>)
-                            : a.test
-                              ? <span style={{ fontSize: 13, color: 'var(--ink-2)', fontWeight: 600 }}>Not Created</span>
-                              : a.auto
-                                ? <>
-                                    {a.error && <span style={{ fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: 13, color: 'var(--danger)' }}>{a.error}</span>}
-                                    {canCheck && <button className="btn btn-ghost" disabled={retrying} onClick={retry} style={{ borderRadius: 'var(--r-pill)' }}>{retrying ? 'Trying…' : 'Try Again'}</button>}
-                                  </>
-                                : <>
-                                    <span style={{ fontSize: 13, color: 'var(--ink-2)', fontWeight: 600 }}>Waiting on IT/HR</span>
-                                    {canCheck && <button className="btn btn-primary" onClick={() => setChecking(a)} style={{ borderRadius: 'var(--r-pill)' }}>Mark Done</button>}
-                                  </>}
-                          {a.doneAt && a.error && <div style={{ flexBasis: '100%', fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: 13, color: 'var(--danger)', paddingLeft: 38 }}>{a.error}</div>}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {s.key === 'trainings' && (
-                    <div style={{ marginTop: 10, border: '1px solid var(--line)', borderRadius: 14, overflow: 'hidden' }}>
-                      {s.items.map((t, j) => (
-                        <div key={t.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 14px', padding: '12px 14px', borderTop: j ? '1px solid var(--line)' : 'none' }}>
-                          <div style={{ flex: 'none', width: 24, height: 24, borderRadius: 7, boxSizing: 'border-box', display: 'grid', placeItems: 'center', ...(t.state === 'done' ? { background: 'var(--accent)', color: '#fff' } : { border: '1.5px solid var(--ink-3)', background: 'var(--surface)' }) }}>{t.state === 'done' && <Icon name="check" style={{ width: 14, height: 14 }} />}</div>
-                          <div style={{ flex: 1, minWidth: 200, fontWeight: 600 }}>{t.title}</div>
-                          <span style={{ fontSize: 13, fontWeight: 600, color: t.state === 'done' ? 'var(--ok)' : t.state === 'overdue' ? 'var(--danger)' : 'var(--ink-2)' }}>{t.line}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+    <div className="card ats-box ats-one ob-one">
+      <div className="ats-stripe" />
+      <div className="ob-top">
+        <PhotoAvatar emp={{ id: run.empId, name: run.name }} size={44} style={{ borderRadius: 14, flex: 'none' }} />
+        <div><h2 className="pd-name">{run.name}</h2><p>{[run.start && 'Starts ' + obDay(run.start), run.manager && 'Manager: ' + run.manager].filter(Boolean).join(' · ')}</p></div>
+        <span className="ats-chip">{done} of {of} Done</span>
       </div>
-      {checking && <ObCheckOff run={run} item={checking} onClose={() => setChecking(null)} onSaved={(next) => saved(next, checking.label + ' marked done.')} flash={flash} />}
-      {viewing && <ObView run={run} what={viewing} onClose={() => setViewing('')} />}
-      {payroll && <ObPayroll run={run} form={payroll} openForms={() => openFile('forms')} onClose={() => setPayroll('')} onSaved={(next) => saved(next)} flash={flash} />}
-      {npiOpen && <ObNpi run={run} canCheck={canCheck} onClose={() => setNpiOpen(false)} onSaved={(next, reviewed) => (reviewed ? saved(next, 'NPI marked reviewed.') : onChanged(next))} flash={flash} />}
+      {steps.length > 0 && <div className="ats-stages">
+        {steps.map(s => {
+          const opens = stepOpens(s), button = opens && opens[0];
+          return (
+            <div key={s.key} className={'ats-sr ' + (s.state === 'done' ? 'done' : s === current ? 'cur' : 'later') + (opens ? ' op' : '')} onClick={opens ? opens[1] : undefined}>
+              <div className="ats-sn"><span className="ats-nm">{s.label}{s.key === 'checkid' && who && <small>{who}</small>}</span>{s.chip && <span className={'ats-chip' + (s.state === 'done' ? ' ok' : '')}>{s.chip}</span>}</div>
+              <div className="ats-nd">{button ? <button type="button" className="ats-nb" onClick={e => { e.stopPropagation(); opens[1](); }}>{button}</button> : <span className="ats-dt" />}</div>
+            </div>
+          );
+        })}
+      </div>}
+      <div className="ob-auto" style={{ gridTemplateRows: 'auto repeat(' + half + ',minmax(19px,auto))' }}>
+        <h3>Automatic</h3>
+        {auto.map((x, i) => {
+          const opens = autoOpens(x), p = { key: x.key, className: 'ob-au' + (x.state === 'done' ? ' y' : '') + (x.state === 'error' || x.state === 'flag' ? ' bad' : ''), style: { gridColumn: i < half ? 1 : 2, gridRow: i % half + 2 } }, inside = <><i /><b>{x.label}</b><span>{x.chip}</span></>;
+          return opens ? <button type="button" {...p} onClick={opens}>{inside}</button> : <div {...p}>{inside}</div>;
+        })}
+      </div>
+      {pop && pop.kind === 'checkid' && <ObCheckId run={run} me={me} onClose={() => setPop(null)} onSaved={onChanged} flash={flash} />}
+      {pop && pop.kind === 'note' && <ObNote title={pop.title} name={run.name} rows={pop.rows} onClose={() => setPop(null)} footer={pop.retry && <AtsBtn main onClick={() => !retrying && retry()}>{retrying ? 'Trying…' : 'Try Again'}</AtsBtn>} />}
+      {pop && pop.kind === 'account' && <ObCheckOff run={run} item={pop.item} onClose={() => setPop(null)} onSaved={(next) => saved(next, pop.item.label + ' marked done.')} flash={flash} />}
+      {pop && pop.kind === 'view' && <ObView run={run} what={pop.what} onClose={() => setPop(null)} />}
+      {pop && pop.kind === 'payroll' && <ObPayroll run={run} form={pop.form} openForms={() => openFile('forms')} onClose={() => setPop(null)} onSaved={(next) => saved(next)} flash={flash} />}
+      {pop && pop.kind === 'npi' && <ObNpi run={run} canCheck={canCheck} onClose={() => setPop(null)} onSaved={(next, reviewed) => (reviewed ? saved(next, 'NPI marked reviewed.') : onChanged(next))} flash={flash} />}
     </div>
   );
 }
@@ -415,8 +369,18 @@ function OnboardingStatus({ me, access, employees, onApplicants, onNewHire, onOp
   const [openId, setOpenId] = useState(link ? link.run : '');
   const [focus, setFocus] = useState(link ? link.step : '');
   const [starting, setStarting] = useState('');
+  const page = useRef(null);
   const load = () => pdApi('/api/onboarding').then(d => { setData(d); setError(''); }).catch(e => setError((e && e.message) || 'error'));
   useEffect(() => { load(); const h = () => load(); window.addEventListener('pd-onboarding-changed', h); return () => window.removeEventListener('pd-onboarding-changed', h); }, []);
+  /* the two sides fill the window; a long list scrolls on its own side */
+  useEffect(() => {
+    const fit = () => {
+      const el = page.current; if (!el) return;
+      const main = el.closest('.main'), zoom = (main && Number(getComputedStyle(main).zoom)) || 1, under = main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 16;
+      el.style.setProperty('--ob-h', Math.floor(Math.max(440, (window.innerHeight - el.getBoundingClientRect().top - window.scrollY) / zoom - under)) + 'px');
+    };
+    fit(); window.addEventListener('resize', fit); return () => window.removeEventListener('resize', fit);
+  }, [data === null]);
   const runs = useMemo(() => ((data && data.runs) || []).slice().sort((a, b) => (a.start || '9999').localeCompare(b.start || '9999') || a.name.localeCompare(b.name)), [data]);
   const open = runs.find(r => r.id === openId) || (!link && runs[0]) || null;
   const changed = (next) => { if (next) setData(d => ({ ...d, runs: d.runs.map(r => (r.id === next.id ? next : r)) })); };
@@ -426,62 +390,49 @@ function OnboardingStatus({ me, access, employees, onApplicants, onNewHire, onOp
       .then(res => { setStarting(''); setOpenId(res.run.id); load(); })
       .catch(e => { setStarting(''); flash && flash('Couldn’t start (' + ((e && e.message) || 'error') + ')'); });
   };
+  const waiting = (data && data.notStarted) || [], locked = data && link && link.run && !runs.some(r => r.id === link.run) && openId === link.run;
 
   return (
-    <div className="fade-in pd-plain">
-      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
-        <h1 style={{ fontSize: 'clamp(22px,3vw,28px)' }}>Onboarding</h1>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+    <div className="fade-in pd-plain ob-pg" ref={page}>
+      <div className="ob-left">
+        <div className="ob-head">
+          <h1>Onboarding</h1>
           {onApplicants && <button className="btn btn-ghost" onClick={onApplicants}><Icon name="users" /> Applicants</button>}
           {onNewHire && <button className="btn btn-primary" onClick={onNewHire}><Icon name="plus" /> New Hire</button>}
         </div>
-      </div>
-
-      {error && !data && <div className="card" style={{ padding: 24, color: 'var(--danger)' }}>Couldn’t load onboarding ({error})</div>}
-      {!data && !error && <div className="card" style={{ padding: 24, color: 'var(--ink-3)' }}>Loading…</div>}
-      {data && link && link.run && !runs.some(r => r.id === link.run) && openId === link.run && (
-        <div className="card" style={{ padding: 'clamp(28px,5vw,44px)', textAlign: 'center', marginBottom: 16 }}><Icon name="lock" style={{ width: 28, height: 28, color: 'var(--ink-3)' }} /><h3 style={{ fontSize: 17, marginTop: 8 }}>No Access</h3></div>
-      )}
-      {data && !runs.length && !(data.notStarted || []).length && (
-        <div className="card" style={{ padding: 'clamp(28px,5vw,44px)', textAlign: 'center' }}><h3 style={{ fontSize: 17 }}>No New Hires</h3></div>
-      )}
-      {data && (runs.length > 0 || (data.notStarted || []).length > 0) && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-start' }}>
-          <div style={{ flex: '1 1 300px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {error && !data && <div className="card" style={{ padding: 24, color: 'var(--danger)' }}>Couldn’t load onboarding ({error})</div>}
+        {!data && !error && <div className="card" style={{ padding: 24, color: 'var(--ink-3)' }}>Loading…</div>}
+        {data && !runs.length && !waiting.length && <div className="card" style={{ padding: 'clamp(28px,5vw,44px)', textAlign: 'center' }}><h3 style={{ fontSize: 17 }}>No New Hires</h3></div>}
+        {data && (runs.length > 0 || waiting.length > 0) && (
+          <div className="ob-list">
             {runs.map(r => {
-              const steps = OB().stepsFor(r);
-              const done = steps.filter(s => s.state === 'done').length;
-              const sel = open && open.id === r.id;
+              const { done, of } = OB().pageFor(r);
               return (
-                <button key={r.id} onClick={() => { setOpenId(r.id); setFocus(''); }} className="card"
-                  style={{ display: 'flex', gap: 12, alignItems: 'center', textAlign: 'left', cursor: 'pointer', padding: '14px 16px', borderRadius: 18, border: sel ? '2px solid var(--accent)' : '1px solid var(--line)' }}>
+                <button key={r.id} onClick={() => { setOpenId(r.id); setFocus(''); }} className="card" aria-pressed={!!open && open.id === r.id}>
                   <PhotoAvatar emp={{ id: r.empId, name: r.name }} size={42} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 700 }}>{r.name}</div>
-                    <div style={{ fontSize: 13, color: 'var(--ink-3)' }}>{[r.role, r.office].filter(Boolean).join(' · ')}</div>
-                    <div style={{ marginTop: 8, height: 6, borderRadius: 9, background: 'var(--surface-2)' }}><div style={{ width: Math.round(done / steps.length * 100) + '%', height: 6, borderRadius: 9, background: 'var(--accent)' }} /></div>
-                    <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 5 }}>{OB().progressLine(steps)}</div>
+                  <div>
+                    <b>{r.name}</b>
+                    <small>{[r.role, r.office].filter(Boolean).join(' · ')}</small>
+                    <div className="ob-bar"><i style={{ width: (of ? Math.round(done / of * 100) : 0) + '%' }} /></div>
+                    <span>{done} of {of} Done</span>
                   </div>
                 </button>
               );
             })}
-            {(data.notStarted || []).length > 0 && (
-              <div className="card" style={{ padding: '12px 14px', borderRadius: 18 }}>
-                <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.05em', textTransform: 'uppercase', marginBottom: 6 }}>Not Started · {data.notStarted.length}</div>
-                {data.notStarted.map(h => (
-                  <div key={h.empId} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0' }}>
-                    <span style={{ flex: 1, fontWeight: 600, fontSize: 14 }}>{h.name}</span>
-                    <button className="btn btn-ghost" disabled={!!starting} onClick={() => start(h.empId)} style={{ padding: '6px 13px', fontSize: 12.5, borderRadius: 'var(--r-pill)' }}>{starting === h.empId ? 'Starting…' : 'Start Onboarding'}</button>
-                  </div>
+            {waiting.length > 0 && (
+              <div className="card ob-wait">
+                <h3>Not Started · {waiting.length}</h3>
+                {waiting.map(h => (
+                  <div key={h.empId}><span>{h.name}</span>
+                    <button className="btn btn-ghost" onClick={() => !starting && start(h.empId)} style={{ padding: '6px 13px', fontSize: 12.5, borderRadius: 'var(--r-pill)' }}>{starting === h.empId ? 'Starting…' : 'Start Onboarding'}</button></div>
                 ))}
               </div>
             )}
           </div>
-          <div style={{ flex: '999 1 600px', minWidth: 0 }}>
-            {open && <ObRun key={open.id} run={open} canCheck={data.canCheck} focusStep={open.id === openId ? focus : ''} onChanged={changed} flash={flash} />}
-          </div>
-        </div>
-      )}
+        )}
+      </div>
+      {locked && <div className="card" style={{ padding: 'clamp(28px,5vw,44px)', textAlign: 'center', alignSelf: 'start' }}><Icon name="lock" style={{ width: 28, height: 28, color: 'var(--ink-3)' }} /><h3 style={{ fontSize: 17, marginTop: 8 }}>No Access</h3></div>}
+      {open && <ObRun key={open.id} run={open} me={me} canCheck={data.canCheck} focusStep={open.id === openId ? focus : ''} onChanged={changed} flash={flash} />}
     </div>
   );
 }

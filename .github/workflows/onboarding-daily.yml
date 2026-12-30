@@ -1,0 +1,17 @@
+name: Onboarding Daily
+# Between 10 and 11 in the morning in New York.
+on:
+  schedule:
+    - cron: '7 15 * * *'
+  workflow_dispatch:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call onboardingdaily
+        run: |
+          code=$(curl -s -o answer.json -w "%{http_code}" -X POST "https://nice-mud-064dd7610.7.azurestaticapps.net/api/onboardingdaily" \
+            -H "X-Retention-Secret: ${{ secrets.RETENTION_JOB_SECRET }}")
+          echo "Answered HTTP $code"
+          head -c 500 answer.json; echo
+          [ "$code" -lt 400 ] || exit 1

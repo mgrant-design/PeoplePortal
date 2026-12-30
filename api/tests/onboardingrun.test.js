@@ -60,7 +60,7 @@ test('a step in an error state never counts as done', () => {
   assert.deepEqual(steps.filter(s => s.state === 'error').map(s => s.text), ['text · not configured']);
   assert.equal(steps.find(s => s.key === 'call').chip, 'Not Yet');
   for (const k of ['license', 'dea']) assert.equal(steps.find(s => s.key === k).chip, 'Not Checked');
-  assert.equal(R.progressLine(steps), '6 of 10 done · 1 error');
+  assert.equal(R.pageFor({ accounts: [], email: { outcome: 'failed' }, text: { outcome: 'skipped' } }).auto.find(s => s.key === 'email').state, 'error');
   assert.equal(R.currentStep(steps).key, 'text');
 });
 

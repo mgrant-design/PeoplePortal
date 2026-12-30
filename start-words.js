@@ -237,6 +237,7 @@ Please type the account number again.|Escribe otra vez el número de cuenta.|В�
 The file couldn’t be opened. Please try another one.|No se pudo abrir el archivo. Prueba con otro.|Не вдалося відкрити файл. Спробуйте інший.|ما انفتح الملف. جرّب ملف تاني.|فایل باز نشد. لطفاً یکی دیگه امتحان کنید.|Hindi mabuksan ang file. Pakisubukan ang iba.
 No more files can be added.|No se pueden agregar más archivos.|Більше файлів додати не можна.|ما فينا نضيف ملفات أكتر.|فایل بیشتری نمی‌شه اضافه کرد.|Hindi na puwedeng magdagdag ng file.
 The forms couldn’t be downloaded. Please try again.|No se pudieron descargar los formularios. Inténtalo otra vez.|Не вдалося завантажити форми. Спробуйте ще раз.|ما تنزّلت الأوراق. جرّب مرة تانية.|فرم‌ها دانلود نشدن. لطفاً دوباره امتحان کنید.|Hindi na-download ang mga form. Pakisubukan ulit.
+The I-9 is already finished, so this answer can’t be changed here.|El I-9 ya está terminado, así que esta respuesta ya no se puede cambiar aquí.|Форму I-9 вже завершено, тому цю відповідь тут змінити не можна.|ورقة I-9 خلصت، فما بيتغيّر هالجواب من هون.|فرم I-9 تکمیل شده، برای همین این جواب رو دیگه اینجا نمی‌شه عوض کرد.|Tapos na ang I-9, kaya hindi na puwedeng baguhin dito ang sagot na ito.
 `.trim().split('\n').map(l=>l.split('|'));
 /* each language counts in its own way: Ukrainian and Arabic change the word with the number, and Farsi has its own digits */
 const ln=n=>n+([4,6,9].includes(n%10)?' na':'');

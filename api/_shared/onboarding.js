@@ -170,7 +170,7 @@ async function checkNpi(run, number, officeState) {
 
 /* the card's steps: the run's steps, less the card itself */
 function cardFor(run) {
-  const steps = rules.stepsFor(run).filter(s => s.key !== 'chat')
+  const steps = rules.stepsFor(run).filter(s => s.key !== 'chat' && !s.hush)
     .map(s => ({ key: s.key, label: s.label, state: s.state === 'flag' ? 'waiting' : s.state, text: s.card }));
   return card.build({ id: run.id, name: run.name, role: run.role, office: run.office, manager: run.manager, start: run.start, steps }, { base: BASE });
 }

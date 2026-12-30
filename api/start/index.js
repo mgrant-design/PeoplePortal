@@ -28,18 +28,12 @@ const welcome = require('../_shared/welcome');
 const { broadcast } = require('../_shared/push');
 const { logAudit } = require('../_shared/audit');
 const { siteOrigin } = require('../_shared/texts');
+const { cleanSign } = require('../_shared/signature');
 
 const GONE = 'This link is no longer open. Please reply to the email it came in.';
 const PHOTO_MAX = 6 * 1024 * 1024, FILE_MAX = 15 * 1024 * 1024, PAGES_MAX = 40, TEXT_MAX = 120;
 class Refused extends Error { constructor(status, message) { super(message); this.status = status; } }
 const text = (x) => String(x == null ? '' : x).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, TEXT_MAX);
-
-/* a typed name, or a line drawn with only plain drawing commands */
-function cleanSign(s) {
-  if (s && typeof s.t === 'string' && text(s.t)) return { t: text(s.t) };
-  if (s && typeof s.d === 'string' && s.d.length < 60000 && /^M[-MLQ0-9., ]+$/.test(s.d) && Array.isArray(s.b) && s.b.length === 4 && s.b.every(n => Number.isFinite(n) && Math.abs(n) < 5000) && s.b[2] > 0 && s.b[3] > 0) return { d: s.d, b: s.b };
-  throw new Refused(400, 'The signature couldn’t be read. Please sign again.');
-}
 
 /* their answers go onto their staff record, so nothing is typed twice */
 async function toRecord(context, run, v, id) {
@@ -58,7 +52,9 @@ async function toRecord(context, run, v, id) {
   } catch (e) { context.log.error('new hire answers not copied to the staff record', e); }
 }
 
-const signedPath = (run, at) => `${run.id}/signed-${at}.pdf`;
+/* the signature line is empty: nothing is signed but an I-9 that is already finished */
+const bare = (v) => !Object.keys(v.signed).some(f => f !== 'i9' || !v.i9);
+const signedPath = data.signedPath;
 
 module.exports = async function (context, req) {
   const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
@@ -105,7 +101,7 @@ module.exports = async function (context, req) {
     const next = await data.changeAnswers(run, first, async (was) => {
       gone = [];
       let v = { ...was, ok: { ...was.ok }, skip: { ...was.skip }, signed: { ...was.signed } };
-      const unsign = (id) => { rules.unsign(v, id); if (!Object.keys(v.signed).length) delete v.sign; };
+      const unsign = (id) => { rules.unsign(v, id); if (bare(v)) delete v.sign; };
       const held = (id) => JSON.stringify((rules.FIELDS[id] || []).map(k => v[k] || '').concat(id === 'right' ? v.ssn || '' : '', id === 'bank' ? v.acct || '' : ''));
       /* a page that has everything it needs is answered; one that lost an answer is not */
       const settle = (id) => {
@@ -115,9 +111,9 @@ module.exports = async function (context, req) {
       };
       if (lang) v.lang = lang;
       if (input.action === 'lang') return v;
-      const online = () => { gone.push(...(v.pages || []).map(p => p.path)); delete v.paper; delete v.pages; v.signed = {}; delete v.sign; };
+      const online = () => { gone.push(...(v.pages || []).map(p => p.path)); delete v.paper; delete v.pages; v.signed = {}; delete v.sign; delete v.check; };
       if (input.action === 'agree') { if (v.paper) online(); return { ...v, agreedAt: v.agreedAt || now }; }
-      if (input.action === 'paper') { if (input.on === false) { if (v.paper) online(); } else if (!v.paper) { v.paper = 1; v.signed = {}; delete v.sign; } return v; }
+      if (input.action === 'paper') { if (input.on === false) { if (v.paper) online(); } else if (!v.paper) { v.paper = 1; v.signed = {}; delete v.sign; delete v.check; delete v.i9; } return v; }
       if (v.paper) {
         if (input.action === 'page') {
           const m = /^data:(image\/(?:jpeg|png)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/.exec(String(input.data || '')), bytes = m && Buffer.from(m[2], 'base64');
@@ -138,8 +134,14 @@ module.exports = async function (context, req) {
           if (!(v.pages || []).length) throw new Refused(409, 'There is nothing to finish yet.');
           const got = await Promise.all(v.pages.map(async p => ({ type: p.type, data: ((await data.readFile(p.path)) || {}).data })));
           if (got.some(f => !f.data)) throw new Error('an uploaded page is missing');
-          await data.writeFile(signedPath(run, now), await data.join(got), 'application/pdf');
-          v.files = [...(v.files || []), signedPath(run, now)]; v.sign = { up: 1 }; v.signed = Object.fromEntries(['paper', 'tax', 'i9', 'dd'].map(k => [k, now]));
+          const plain = signedPath(run, now);
+          await data.writeFile(plain, await data.join(got), 'application/pdf');
+          v.files = [...(v.files || []), plain];
+          if (v.check) {
+            v.check = { ...v.check, over: plain }; v.files.push(signedPath(run, now + 1));
+            await data.writeFile(signedPath(run, now + 1), await data.withCheck(got, v, c, run, v.check), 'application/pdf');
+          }
+          v.sign = { up: 1 }; v.signed = Object.fromEntries(['paper', 'tax', 'i9', 'dd'].map(k => [k, now]));
           changed = 'sign';
           return v;
         }
@@ -150,6 +152,7 @@ module.exports = async function (context, req) {
         const id = String(input.id || ''), q = rules.questions(v, c).find(x => x.id === id), given = input.values || {};
         if (!q || !(q.part || id === 'photo') || id === 'sign') throw new Refused(400, 'That page isn’t part of these forms.');
         const before = held(id);
+        if (v.i9 && (id === 'us' || id === 'num') && rules.FIELDS[id].some(k => k in given && text(given[k]) !== (v[k] || ''))) throw new Refused(409, 'The I-9 is already finished, so this answer can’t be changed here.');
         for (const k of rules.FIELDS[id] || []) {
           if (!(k in given) || (k === 'size' && !c.frontdesk)) continue;
           if (k === 'ssn') { const n = rules.digits(given.ssn); if (n.length === 9) v.ssn = `${n.slice(0, 3)}-${n.slice(3, 5)}-${n.slice(5)}`; continue; }
@@ -173,7 +176,7 @@ module.exports = async function (context, req) {
       if (input.action === 'line') {
         const form = String(input.form || ''), lines = Object.entries(input.lines || {}).slice(0, 20);
         if (!lines.length || !lines.every(([k, x]) => rules.setLine(v, form, k, x))) throw new Refused(400, 'That line isn’t on the form.');
-        if (!Object.keys(v.signed).length) delete v.sign;
+        if (bare(v)) delete v.sign;
         return v;
       }
       if (input.action === 'photo') {
@@ -190,12 +193,13 @@ module.exports = async function (context, req) {
         if (v.ok.cpr || v.skip.cpr) settle('cpr');
         return v;
       }
-      if (input.action === 'unsign') { v.signed = {}; delete v.sign; return v; }
+      if (input.action === 'unsign') { v.signed = v.i9 ? { i9: v.i9.at } : {}; delete v.sign; return v; }
       if (input.action === 'sign') {
         const ready = rules.unsigned(v, c);
         if (!ready.length) throw new Refused(409, 'There is nothing to sign yet.');
         v.sign = cleanSign(input.sign);
-        for (const f of rules.forms(v, c)) if (f[2]) v.signed[f[0]] = now;   // one signature, so every form carries the same one
+        if (!v.sign) throw new Refused(400, 'The signature couldn’t be read. Please sign again.');
+        for (const f of rules.forms(v, c)) if (f[2] && !(f[0] === 'i9' && v.i9)) v.signed[f[0]] = now;   // one signature, so every form carries the same one
         /* the signed copy is stored before the signature counts */
         const pdf = await data.build({ v, c, start: run.start, check: v.check });
         await data.writeFile(signedPath(run, now), pdf, 'application/pdf');
@@ -211,7 +215,7 @@ module.exports = async function (context, req) {
     const done = data.progress(next, c, run.forms), finished = !!done.signedAt && !(run.forms || {}).signedAt;
     if (input.action !== 'lang' || !run.forms) {
       try {
-        const saved = await ob.update(run.id, (r) => ({ ...r, forms: { ...data.progress(next, c, r.forms), ...((r.forms || {}).emailedAt ? { emailedAt: r.forms.emailedAt } : {}) } }));
+        const saved = await ob.update(run.id, ({ check, ...r }) => ({ ...r, ...(next.check && check ? { check } : {}), forms: { ...data.progress(next, c, r.forms), ...((r.forms || {}).emailedAt ? { emailedAt: r.forms.emailedAt } : {}) } }));
         run = saved || run;
         if (changed === 'sign' && finished) {
           if (!run.forms.emailedAt) {

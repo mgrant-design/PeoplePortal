@@ -119,7 +119,7 @@ function leave(q,skip){const values={};for(const k of R.FIELDS[q.id]||[])if(k in
   for(const [k,x] of Object.entries(values)){if(k==='acct'){V.acctEnd=R.digits(x).slice(-4);changed=true;continue;}if(k==='ssn'){if(R.digits(x).length===9){V.ssnEnd=R.digits(x).slice(-4);changed=true;}continue;}if((V[k]||'')!==x.trim())changed=true;V[k]=x.trim();}
   if(q.id==='us'&&JSON.stringify(V.us)!==was||q.id==='us'&&changed){delete V.wu;delete V.cn;delete V.ok.num;delete V.skip.num;}
   if(q.id==='tax'&&changed)for(const k of ['tax2','tax3']){const x=qs().find(y=>y.id===k);if(!x||R.lacks(V,x).length){delete V.ok[k];delete V.skip[k];}}
-  if(changed){R.unsign(V,q.id);if(!Object.keys(V.signed).length)delete V.sign;}
+  if(changed){R.unsign(V,q.id);if(!Object.keys(V.signed).some(f=>f!=='i9'||!V.i9))delete V.sign;}
   if(!q.part);else if(R.lacks(V,q).length){delete V.ok[q.id];V.skip[q.id]=1;}else{V.ok[q.id]=1;delete V.skip[q.id];}
   problem='';save({action:'answer',id:q.id,values,skip:!!skip},q.id).catch(()=>{});}
 
@@ -214,7 +214,7 @@ function press(e,q,b){const h=s=>e.target.closest(s),x=h('button,.inl');if(h('.i
   if(h('[data-o]')){D[q.id]=x.dataset.o;if(q.id==='bg'){leave(q);return onward(q);}b.querySelectorAll('[data-o]').forEach(o=>o.setAttribute('aria-pressed',o===x));return;}
   if(h('[data-uz]')){const p=b.querySelector('.uzp');p.hidden=!p.hidden;x.setAttribute('aria-expanded',!p.hidden);if(!p.hidden){const out=z=>{if(z.key==='Escape'||z.type==='pointerdown'&&!z.target.closest('.uzp,[data-uz]')){p.hidden=true;x.setAttribute('aria-expanded',false);removeEventListener('keydown',out);removeEventListener('pointerdown',out);}};addEventListener('keydown',out);addEventListener('pointerdown',out);(p.querySelector('[aria-pressed=true]')||p.querySelector('button')).focus({preventScroll:true});}return;}
   if(h('[data-us]')){D.size=x.dataset.us;const p=b.querySelector('.uzp'),o=b.querySelector('[data-uz]');p.querySelectorAll('button').forEach(c=>c.setAttribute('aria-pressed',c===x));o.querySelector('span').textContent=say(D.size,code());p.hidden=true;o.setAttribute('aria-expanded',false);o.classList.remove('nd');return o.focus({preventScroll:true});}
-  if(h('[data-unsign]')){V.signed={};delete V.sign;save({action:'unsign'}).catch(()=>{});return show();}
+  if(h('[data-unsign]')){V.signed=V.i9?{i9:V.signed.i9}:{};delete V.sign;save({action:'unsign'}).catch(()=>{});return show();}
   const draw=()=>pad(b,g=>{if(g){drawing=g;sign(g);}else show();});
   if(h('[data-redraw]'))return draw();
   if(h('[data-put]'))return /touch|pen/.test(e.pointerType||'')&&!drawing?draw():sign(drawing||{t:R.fullName(V)});

@@ -159,12 +159,14 @@
   const answered = (v, c, q) => (q.id === 'sign' ? Object.keys(v.signed || {}).length > 0 && !unsigned(v, c).length : !!(v.ok || {})[q.id]);
   const missing = (v, c) => asked(v, c).filter(q => q.id !== 'sign' && !answered(v, c, q));
 
-  /* changing an answer takes the signature off the forms it is on, and only those */
+  /* changing an answer takes the signature off the forms it is on, and only those. Once their ID is checked
+     the I-9 is finished: v.i9 keeps what they signed on it (the server's copy), and it stays signed */
+  const I9 = ['first', 'middle', 'last', 'other', 'dob', 'ssn', 'street', 'apt', 'city', 'state', 'zip', 'cell', 'mail', 'us', 'cn', 'wu'];
   const ALL = ['tax', 'i9', 'nj', 'ny', 'dd', 'pay', 'gen'], TAXES = ['tax', 'nj', 'ny'];
   const TOUCH = { photo: ALL, right: ALL, us: ['i9'], num: ['i9'], tax: TAXES, tax2: TAXES, tax3: TAXES, bank: ['dd'], cpr: ['hep'] };
   /* a changed page: its signatures come off, and the tax forms are filled in again from the answers */
   function unsign(v, id) {
-    for (const f of TOUCH[id] || []) delete (v.signed || {})[f];
+    for (const f of TOUCH[id] || []) if (f !== 'i9' || !v.i9) delete (v.signed || {})[f];
     if (/^tax/.test(id)) { tidy(v); delete v.w4; delete v.ny; delete v.nj; }
   }
   const FIELDS = { bg: ['bg'], photo: ['first', 'middle', 'last', 'dob', 'street', 'apt', 'city', 'state', 'zip'], tax: ['married', 'two', 'dep', 'itm'], tax2: ['joint', 'sw', 'kids', 'deps', 'hoh'], tax3: ['fitm', 'sitm', 'nja'], bank: ['rout', 'acct', 'btype'], right: [...ABOUT.map(f => f[0]), 'size'], us: ['us'], num: ['wu', 'cn'], emer: ['ename', 'rel', 'ephone'], cpr: ['cx', 'hep'] };
@@ -179,7 +181,7 @@
     });
   }
 
-  const api = { NUM, STATUSES, ABOUT, goodRouting, cash, money, filing, cityOf, w4of, njOf, nyOf, setLine, unsign, PARTS, STATUS, STATES, BG, HEP, SIZES, LANGS, POLICIES, FIELDS, TOUCH, questions, lacks, forms, unsigned, asked, answered, missing, parts, receipts, fullName, digits };
+  const api = { I9, NUM, STATUSES, ABOUT, goodRouting, cash, money, filing, cityOf, w4of, njOf, nyOf, setLine, unsign, PARTS, STATUS, STATES, BG, HEP, SIZES, LANGS, POLICIES, FIELDS, TOUCH, questions, lacks, forms, unsigned, asked, answered, missing, parts, receipts, fullName, digits };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_START_RULES = api;
 })();

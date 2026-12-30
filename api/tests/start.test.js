@@ -258,3 +258,78 @@ test('signing on paper: the packet, the uploaded pages, and the signed copy', as
   assert.ok(!r.body.v.paper && !r.body.v.pages.length && !Object.keys(r.body.v.signed).length);
   assert.equal(Object.keys(s.files).filter(f => /page-/.test(f)).length, 0); assert.equal(s.docs.appState['onb-n1'].forms.signedAt, 0);
 });
+
+/* ---- Check ID and the text about a skipped answer ---- */
+const ID = { idd: 'Driver’s License / ID and Social Security Card', ii: 'NY', in: '123456789', ix: '2031-04-02', js: '000-12-3456', fd: '2027-01-05' };
+const manager = { id: 'm1', first: 'Mia', last: 'Mgr', workEmail: 'mia@puredental.com', jobTitle: 'Office Manager', status: 'Active' };
+function office(s, who) {
+  s.docs.roster.m1 = { ...manager, _etag: '"1"' }; s.docs.roster.n1.managerEmail = manager.workEmail; s.docs.appState['onb-n1'].managerEmail = manager.workEmail;
+  const c = { identity: { email: who.workEmail }, me: who, employees: [hr, s.docs.roster.m1, s.docs.roster.n1], support: s.docs.appState['roster-support'], access: { caps: { onboardStatus: true, ...(who === hr ? { viewAll: true } : { viewTeam: true }) }, flags: { isHR: who === hr } } };
+  const caller = require(path.join(API, '_shared', 'caller.js')); caller.resolveCaller = async () => c;
+  require(path.join(API, '_shared', 'onboarding.js')).refreshCard = async () => null;
+  delete require.cache[require.resolve('../onboarding/index.js')];
+  const h = require('../onboarding/index.js');
+  return async (req) => { const ctx = makeContext(); await h(ctx, { headers: {}, query: {}, method: 'GET', ...req }); return { status: ctx.res.status, body: typeof ctx.res.body === 'string' ? JSON.parse(ctx.res.body) : ctx.res.body }; };
+}
+const check = (call, values = ID, sign = { t: 'Mia Mgr' }) => call({ method: 'POST', body: { action: 'checkId', id: 'onb-n1', values, sign } });
+const steps = (s) => Object.fromEntries(require('../../onboarding-rules.js').pageFor({ hasForms: true, ...s.docs.appState['onb-n1'] }).steps.map(x => [x.key, x.chip]));
+
+test('the hire’s manager checks the ID once every form is signed, and the I-9 is made again with it', async () => {
+  const s = setup(), T = require('../_shared/todo.js'), mine = () => T.onboardingItems([s.docs.appState['onb-n1']], { email: manager.workEmail });
+  await fill(s);
+  const call = office(s, manager);
+  assert.equal((await check(call)).status, 409); assert.equal(mine().length, 0);
+  await s.post({ action: 'sign', sign: { t: 'Owen James Pratt' } });
+  assert.deepEqual(mine().map(n => [n.title, n.deepLink.step]), [['Check ID · Owen Pratt', 'checkid']]); assert.equal(steps(s).checkid, 'To-Do Sent');
+  const seen = await call({ query: { id: 'onb-n1', file: 'check' } });
+  assert.deepEqual(seen.body.hire, { t: 'Owen James Pratt' }); assert.equal(seen.body.check, null);
+  assert.equal((await check(call, { ...ID, ix: '2020-01-01' })).status, 400, 'an ID that ran out');
+  const before = s.saved().files.length, r = await check(call);
+  assert.equal(r.status, 200); assert.equal(r.body.run.check.byName, 'Mia Mgr'); assert.equal(r.body.run.canId, true); assert.equal(r.body.run.formsLink, undefined);
+  assert.equal(s.saved().files.length, before + 1); assert.equal(steps(s).checkid, 'Done'); assert.equal(mine().length, 0);
+  assert.deepEqual(s.saved().check.docs.map(d => [d.list, d.title]), [['B', 'Driver’s License / ID Card'], ['C', 'Social Security Card']]);
+  assert.equal((await call({ query: { id: 'onb-n1', file: 'check' } })).body.check.values.js, '•••-••-3456');
+  assert.doesNotMatch(JSON.stringify(s.docs.appState['onb-n1']), /3456/); assert.doesNotMatch(String((await s.get()).raw), /000-12|3456\D.*check/);
+});
+test('a finished I-9 keeps what was signed on it', async () => {
+  const s = setup(); await fill(s); await s.post({ action: 'sign', sign: { t: 'Owen James Pratt' } });
+  const call = office(s, manager); await check(call);
+  assert.equal((await s.post({ action: 'answer', id: 'us', values: { us: 'Permanent Resident' } })).status, 409);
+  const moved = await s.post({ action: 'answer', id: 'right', values: { ...PERSON, street: '9 Elm Road' } });
+  assert.equal(moved.status, 200); assert.deepEqual(Object.keys(moved.body.v.signed), ['i9', ...Object.keys(moved.body.v.signed).filter(k => k !== 'i9')]); assert.equal(moved.body.v.signed.tax, undefined); assert.equal(moved.body.v.i9, 1);
+  assert.equal(s.saved().i9.street, '12 Birch Lane'); assert.equal(s.saved().street, '9 Elm Road'); assert.equal(steps(s).checkid, '');
+  await s.post({ action: 'sign', sign: { t: 'Owen Pratt' } });
+  assert.equal(steps(s).checkid, 'Done'); assert.equal(s.saved().i9.sign.t, 'Owen James Pratt');
+  assert.equal((await check(call, {}, null)).status, 200); assert.equal(s.saved().i9, undefined); assert.equal(steps(s).checkid, 'To-Do Sent');
+});
+test('only the hire’s manager and HR can check the ID', async () => {
+  const s = setup(); await fill(s); await s.post({ action: 'sign', sign: { t: 'Owen James Pratt' } });
+  const call = office(s, manager); s.docs.appState['onb-n1'].managerEmail = 'someone@puredental.com';
+  assert.equal((await check(call)).status, 403); assert.equal((await call({ query: { id: 'onb-n1', file: 'check' } })).status, 403);
+  assert.equal((await check(office(s, hr))).status, 200);
+});
+test('forms signed by hand: HR looks them over, and the ID check adds the office’s page', async () => {
+  const s = setup(), { PDFDocument } = require('pdf-lib'), T = require('../_shared/todo.js');
+  const doc = await PDFDocument.create(); doc.addPage(); doc.addPage();
+  await s.post({ action: 'paper' }); await s.post({ action: 'page', data: 'data:application/pdf;base64,' + Buffer.from(await doc.save()).toString('base64'), name: 'signed.pdf' }); await s.post({ action: 'finish' });
+  assert.equal(steps(s)['form-tax'], 'Signed on Paper');
+  const items = () => T.onboardingItems([s.docs.appState['onb-n1']], { email: 'hal@puredental.com', hr: true }).map(n => n.title);
+  assert.deepEqual(items(), ['Paper Forms · Owen Pratt']);
+  const call = office(s, hr); assert.equal((await call({ query: { id: 'onb-n1', file: 'check' } })).body.paper, true);
+  assert.equal((await check(call)).status, 200);
+  const last = s.saved().files.slice(-1)[0]; assert.equal((await PDFDocument.load(s.files[last].data)).getPageCount(), 3);
+  for (const form of ['tax', 'dd']) assert.equal((await call({ method: 'POST', body: { action: 'entered', id: 'onb-n1', form } })).status, 200);
+  assert.deepEqual(items(), []);
+  assert.equal((await check(call, {}, null)).status, 200); assert.equal((await PDFDocument.load(s.files[s.saved().files.slice(-1)[0]].data)).getPageCount(), 2);
+});
+test('someone who skipped a question gets one text the next morning, in their language', async () => {
+  const s = setup(), sent = []; require('../_shared/outbound.js').sendText = async (m) => { sent.push(m); return { sent: true }; };
+  delete require.cache[require.resolve('../_shared/latetext.js')];
+  const L = require('../_shared/latetext.js'), go = (now) => L.remind(makeContext(), { base: 'https://p.test', now });
+  await s.post({ action: 'agree', lang: 'es' }); await s.post({ action: 'answer', id: 'right', values: { ...PERSON, ssn: '' }, skip: true });
+  assert.equal(s.docs.appState['onb-n1'].forms.miss, 'ssn');
+  assert.equal(await go(Date.now() + 36e5), 0); assert.equal(await go(Date.now() + 20 * 36e5), 1); assert.equal(await go(Date.now() + 44 * 36e5), 0);
+  assert.match(sent[0].body, /falta un dato.*Número de Seguro Social.*https:\/\/p\.test\/start\?t=a+/); assert.equal(sent[0].to, PERSON.cell);
+  const run = s.docs.appState['onb-n1']; assert.equal(run.late.outcome, 'sent'); assert.doesNotMatch(JSON.stringify(run.late), new RegExp(TOKEN));
+  await s.post({ action: 'answer', id: 'right', values: PERSON }); assert.equal(s.docs.appState['onb-n1'].forms.miss, undefined);
+});

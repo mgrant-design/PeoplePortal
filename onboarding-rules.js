@@ -9,7 +9,10 @@
      chip   the badge on the page ("Sent", "Mismatch", "1 of 2 Done")
      text   the line under the step's name on the page
      card   the text on the right of the step's line on the Chat card
-     mono   text is an error label, shown in code style */
+     mono   text is an error label, shown in code style
+     auto   the portal does it by itself, or it is kept track of beside the steps: it stands under
+            Automatic on the page and is not counted there
+     hush   never on the Chat card, which the whole team reads */
 (function () {
   const TZ = 'America/New_York';
 
@@ -115,42 +118,105 @@
   const FORM_PARTS = ['Personal Information', 'Work Eligibility', 'Tax Forms', 'Direct Deposit', 'Read and Sign'];
   /* what HR types into Paychex, by the form it is on */
   const PAYROLL = { 'Tax Forms': 'tax', 'Direct Deposit': 'dd' };
+  const NOT_BEGUN = { state: 'pending', chip: '', text: '', card: 'Not yet' };
   function formSteps(f) {
-    const parts = f && f.agreedAt ? f.parts || [] : FORM_PARTS.map(key => ({ key, left: 1 }));
+    const parts = f && (f.agreedAt || f.paper) ? f.parts || [] : FORM_PARTS.map(key => ({ key, left: 1 }));
     return parts.map(p => {
       const pay = PAYROLL[p.key], sent = pay && ((f && f.entered) || {})[pay], signed = pay && !p.left && !!((f && f.signed) || {})[pay];
       if (sent) return { key: 'form-' + pay, label: p.key, state: 'done', chip: 'In Paychex', text: [sent.byName, when(sent.at)].filter(Boolean).join(' · '), card: 'In Paychex', ...(pay === 'tax' ? { file: 'forms' } : {}) };
-      if (signed) return { key: 'form-' + pay, label: p.key, state: 'done', chip: 'Done', text: '', card: 'Done', payroll: pay };
-      const sign = p.key === 'Read and Sign', done = sign ? !!f && !!f.signedAt : !p.left;
-      return { key: 'form-' + p.key.toLowerCase().replace(/[^a-z]+/g, '-'), label: p.key, state: done ? 'done' : 'pending', chip: done ? (sign ? 'Signed' : 'Done') : p.begun ? 'Started' : 'Not Yet',
-        text: sign && done ? when(f.signedAt) : '', card: done ? (sign ? 'Signed ' + when(f.signedAt) : 'Done') : p.begun ? 'Started' : 'Not yet',
-        ...(sign && done ? { file: 'forms' } : p.key.startsWith('CPR') && f && f.cpr ? { file: 'cpr' } : {}) };
+      if (signed) return { key: 'form-' + pay, label: p.key, state: 'done', chip: f.paper ? 'Signed on Paper' : 'Done', text: '', card: f.paper ? 'Signed on paper' : 'Done', payroll: pay };
+      const sign = p.key === 'Read and Sign', done = sign ? !!f && !!f.signedAt : !p.left, key = 'form-' + p.key.toLowerCase().replace(/[^a-z]+/g, '-');
+      if (!done) return { ...NOT_BEGUN, key, label: p.key, ...(p.begun ? { chip: p.left + ' Left', card: p.left + ' left' } : {}) };
+      return { key, label: p.key, state: 'done', chip: !sign ? 'Done' : f.emailedAt ? 'Copy Emailed' : 'Signed', text: sign ? when(f.signedAt) : '', card: sign ? 'Signed ' + when(f.signedAt) : 'Done',
+        ...(sign ? { file: 'forms' } : p.key.startsWith('CPR') && f && f.cpr ? { file: 'cpr' } : {}) };
     });
+  }
+
+  /* ---- Check ID: the office's half of the I-9, done by the hire's manager on the first day, from run.check
+     { at, byName }. It waits on the manager once every form is signed ---- */
+  function checkStep(r) {
+    const f = r.forms || {}, step = { key: 'checkid', label: 'Check ID', who: r.manager || '' };
+    if (r.check && f.signedAt) return { ...step, state: 'done', chip: 'Done', text: [r.check.byName, when(r.check.at)].filter(Boolean).join(' · '), card: 'Done' };
+    if (f.signedAt) return { ...step, state: 'waiting', chip: r.managerEmail ? 'To-Do Sent' : '', text: '', card: r.manager ? 'Waiting on ' + r.manager : 'Waiting' };
+    return { ...step, ...NOT_BEGUN };
+  }
+  const LICENSE = 'Driver’s License / ID and ';
+  const IDS = [LICENSE + 'Social Security Card', LICENSE + 'Birth Certificate', 'U.S. Passport', 'Permanent Resident Card', 'Work Permit Card', 'Foreign Passport with I-94'];
+  /* the boxes for the ID that was shown: [name, label, width in sixths, kind] */
+  function idBoxes(shown) {
+    const state = ['ii', 'State', 2, 'state'], num = (t, w) => ['in', t, w, 'text'], exp = (w) => ['ix', 'Expires', w, 'until'], day = (w) => ['fd', 'First Day of Work', w, 'date'];
+    if (shown === IDS[0]) return [state, num('License / ID Number', 2), exp(2), ['js', 'Social Security Number', 3, 'ssn'], day(3)];
+    if (shown === IDS[1]) return [state, num('License / ID Number', 2), exp(2), ['ji', 'City or State', 2, 'text'], ['jn', 'Certificate Number', 2, 'text'], day(2)];
+    if (shown === IDS[5]) return [['ii', 'Country', 2, 'text'], num('Passport Number', 2), exp(2), ['jn', 'I-94 Number', 2, 'text'], ['jx', 'I-94 Expires', 2, 'until'], day(2)];
+    return IDS.includes(shown) ? [num(/Passport/.test(shown) ? 'Passport Number' : 'Card Number', 3), exp(3), day(6)] : [day(6)];
+  }
+  /* the boxes still missing an answer. An ID that ran out can't be accepted, so its date counts as missing */
+  function idLacks(v, today) {
+    const bad = ([k, , , kind]) => {
+      const x = String(v[k] || '').trim();
+      if (kind === 'ssn') return x.replace(/\D/g, '').length !== 9;
+      if (kind === 'date' || kind === 'until') return !/^20\d{2}-\d{2}-\d{2}$/.test(x) || (kind === 'until' && x < today);
+      if (kind === 'state') return !/^[A-Z]{2}$/.test(x);
+      return !x;
+    };
+    return (IDS.includes(v.idd) ? [] : ['idd']).concat(idBoxes(v.idd).filter(bad).map(b => b[0]));
+  }
+  /* what goes in Lists A, B and C on the I-9 */
+  function idDocs(v) {
+    const license = { list: 'B', title: 'Driver’s License / ID Card', issuer: v.ii, number: v.in, expires: v.ix }, a = (title, issuer) => ({ list: 'A', title, issuer, number: v.in, expires: v.ix });
+    switch (IDS.indexOf(v.idd)) {
+      case 0: return [license, { list: 'C', title: 'Social Security Card', issuer: 'Social Security Administration', number: v.js, expires: '', ssn: true }];
+      case 1: return [license, { list: 'C', title: 'Birth Certificate', issuer: v.ji, number: v.jn, expires: '' }];
+      case 2: return [a('U.S. Passport', 'U.S. Department of State')];
+      case 3: return [a('Permanent Resident Card', 'USCIS')];
+      case 4: return [a('Employment Authorization Card', 'USCIS')];
+      case 5: return [a('Foreign Passport', v.ii), { list: 'A', title: 'Form I-94', issuer: 'U.S. Customs and Border Protection', number: v.jn, expires: v.jx }];
+      default: return [];
+    }
+  }
+
+  /* their answer about the background check, and the text about an answer they skipped (run.late:
+     { outcome: 'sent' | 'test' | 'skipped' | 'failed', at, body, reason }) */
+  function bgStep(f) {
+    const bg = (f && f.bg) || '';
+    return { key: 'bg', label: 'Background Check', auto: true, hush: true, state: 'pending', chip: /Give/.test(bg) ? 'Permission Given' : bg ? 'Declined' : 'Not Yet', text: '', card: '' };
+  }
+  function lateStep(r) {
+    const l = r.late, name = 'Missing Answer Text', base = { key: 'late', label: name, auto: true, hush: true, card: '' };
+    if (l && l.outcome === 'failed') return { ...err('late', name, label('text', l.reason)), auto: true, hush: true };
+    if (l) return { ...base, state: 'done', chip: l.outcome === 'skipped' ? 'Skipped' : 'Sent', text: l.outcome === 'skipped' ? 'Didn’t sign up for texts' : when(l.at) };
+    return r.forms && r.forms.miss ? { ...base, state: 'pending', chip: 'Scheduled', text: '' } : null;
   }
 
   function stepsFor(run) {
     const r = run || {};
     const steps = [];
-    steps.push({ key: 'offer', label: 'Offer Signed', state: 'done', chip: 'Done', text: when(r.signedAt), card: 'Signed ' + when(r.signedAt) });
+    const add = (s) => steps.push({ ...s, auto: true });
+    add({ key: 'offer', label: 'Offer Signed', state: 'done', chip: 'Done', text: when(r.signedAt), card: 'Signed ' + when(r.signedAt) });
     const how = (r.record && r.record.how) || 'created';
-    steps.push({ key: 'record', label: 'Employee Record Created', state: 'done', chip: how === 'rehired' ? 'Rehired' : how === 'linked' ? 'Linked' : 'Done', text: r.workEmail || '', card: how === 'rehired' ? 'Rehired' : how === 'linked' ? 'Linked to existing record' : 'Done' });
+    add({ key: 'record', label: 'Employee Record Created', state: 'done', chip: how === 'rehired' ? 'Rehired' : how === 'linked' ? 'Linked' : 'Done', text: r.workEmail || '', card: how === 'rehired' ? 'Rehired' : how === 'linked' ? 'Linked to existing record' : 'Done' });
 
     const e = r.email || {};
-    if (e.outcome === 'sent') steps.push({ key: 'email', label: 'Welcome Email', state: 'done', chip: 'Sent', text: [e.to, time(e.at)].filter(Boolean).join(' · '), card: 'Sent ' + when(e.at) });
-    else if (e.outcome === 'test') steps.push({ key: 'email', label: 'Welcome Email', state: 'done', chip: 'Sent', text: 'Test Inbox · ' + time(e.at), card: 'Sent to test inbox ' + when(e.at) });
-    else steps.push(err('email', 'Welcome Email', label('email', e.reason)));
+    if (e.outcome === 'sent') add({ key: 'email', label: 'Welcome Email', state: 'done', chip: 'Sent', text: [e.to, time(e.at)].filter(Boolean).join(' · '), card: 'Sent ' + when(e.at) });
+    else if (e.outcome === 'test') add({ key: 'email', label: 'Welcome Email', state: 'done', chip: 'Sent', text: 'Test Inbox · ' + time(e.at), card: 'Sent to test inbox ' + when(e.at) });
+    else add(err('email', 'Welcome Email', label('email', e.reason)));
 
     const t = r.text || {};
-    if (t.outcome === 'sent') steps.push({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Sent', text: [t.to, time(t.at)].filter(Boolean).join(' · '), card: 'Sent ' + when(t.at) });
-    else if (t.outcome === 'test') steps.push({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Sent', text: 'Test Phones · ' + time(t.at), card: 'Sent to test phones ' + when(t.at) });
-    else if (t.outcome === 'skipped') steps.push({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Skipped', text: 'Didn’t sign up for texts', card: 'Skipped: didn’t sign up for texts' });
-    else steps.push(err('text', 'Welcome Text', label('text', t.reason)));
+    if (t.outcome === 'sent') add({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Sent', text: [t.to, time(t.at)].filter(Boolean).join(' · '), card: 'Sent ' + when(t.at) });
+    else if (t.outcome === 'test') add({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Sent', text: 'Test Phones · ' + time(t.at), card: 'Sent to test phones ' + when(t.at) });
+    else if (t.outcome === 'skipped') add({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Skipped', text: 'Didn’t sign up for texts', card: 'Skipped: didn’t sign up for texts' });
+    else add(err('text', 'Welcome Text', label('text', t.reason)));
 
-    if (r.hasForms || r.formsLink) steps.push(...formSteps(r.forms));
+    if (r.hasForms || r.formsLink) {
+      steps.push(...formSteps(r.forms), checkStep(r));
+      add(bgStep(r.forms));
+      const late = lateStep(r);
+      if (late) add(late);
+    }
     if (r.provider) {
-      steps.push(npiStep(r.npi));
-      steps.push({ key: 'license', label: 'State License Check', state: 'pending', chip: 'Not Checked', text: '', card: 'Not checked' });
-      if (r.kind === 'dentist') steps.push({ key: 'dea', label: 'DEA Check', state: 'pending', chip: 'Not Checked', text: '', card: 'Not checked' });
+      add(npiStep(r.npi));
+      add({ key: 'license', label: 'State License Check', state: 'pending', chip: 'Not Checked', text: '', card: 'Not checked' });
+      if (r.kind === 'dentist') add({ key: 'dea', label: 'DEA Check', state: 'pending', chip: 'Not Checked', text: '', card: 'Not checked' });
     }
 
     const items = r.accounts || [];
@@ -158,15 +224,15 @@
     const all = items.length > 0 && checked === items.length;
     const failed = items.find(a => a.error && !a.doneAt);
     const people = items.some(a => !a.auto && !a.doneAt);
-    steps.push({ key: 'accounts', label: 'Accounts', state: all ? 'done' : people ? 'waiting' : failed ? 'error' : 'pending', chip: `${checked} of ${items.length} Done`, text: '',
+    add({ key: 'accounts', label: 'Accounts', state: all ? 'done' : people ? 'waiting' : failed ? 'error' : 'pending', chip: `${checked} of ${items.length} Done`, text: '',
       card: all ? 'Done' : people ? 'Waiting on IT/HR' : failed ? failed.error : 'Not created', items });
 
-    steps.push(callStep(r.call));
+    add(callStep(r.call));
 
     const c = r.chat || {};
-    if (c.outcome === 'posted' || c.outcome === 'test') steps.push({ key: 'chat', label: 'Team Recap in Google Chat', state: 'done', chip: 'Posted', text: 'Card · ' + time(c.at), card: '' });
-    else steps.push(err('chat', 'Team Recap in Google Chat', label('chat', c.reason)));
-    if ((r.trainings || []).length) steps.push(trainingStep(r.trainings));
+    if (c.outcome === 'posted' || c.outcome === 'test') add({ key: 'chat', label: 'Team Recap in Google Chat', state: 'done', chip: 'Posted', text: 'Card · ' + time(c.at), card: '' });
+    else add(err('chat', 'Team Recap in Google Chat', label('chat', c.reason)));
+    if ((r.trainings || []).length) add(trainingStep(r.trainings));
     return steps;
   }
 
@@ -186,11 +252,18 @@
     return steps.find(s => s.state === 'waiting' || s.state === 'flag') || steps.find(s => s.state !== 'done') || null;
   }
 
-  /* "7 of 10 done · 1 waiting on IT/HR · 1 flag · 2 errors" */
-  function progressLine(steps) {
-    const n = (st) => steps.filter(s => s.state === st).length;
-    const plural = (k, one, many) => (k ? `${k} ${k === 1 ? one : many}` : '');
-    return [`${n('done')} of ${steps.length} done`, plural(n('waiting'), 'waiting on IT/HR', 'waiting on IT/HR'), plural(n('flag'), 'flag', 'flags'), plural(n('error'), 'error', 'errors')].filter(Boolean).join(' · ');
+  /* the page: the steps people do on one side, everything else under Automatic, each account on its own.
+     Someone hired as Remote has no forms, so what is automatic is what gets counted */
+  const NAMES = { record: 'Employee Record', chat: 'Google Chat Recap' };
+  const LOGINS = { google: 'Google Account', denticon: 'Denticon Login', nexhealth: 'NexHealth Login', dosespot: 'DoseSpot Login' };
+  const ORDER = ['offer', 'record', 'google', 'email', 'text', 'chat', 'npi', 'bg', 'license', 'dea', 'denticon', 'nexhealth', 'dosespot', 'call', 'late', 'trainings'];
+  function pageFor(run) {
+    const all = stepsFor(run), steps = all.filter(s => !s.auto);
+    const account = (a) => ({ key: a.key, label: LOGINS[a.key] || a.label, account: a, state: a.doneAt ? 'done' : a.error ? 'error' : 'pending', chip: a.doneAt ? 'Created' : a.error ? 'Error' : a.test ? 'Not Created' : 'Not Yet', text: a.error || '', mono: !!a.error });
+    const auto = all.filter(s => s.auto).flatMap(s => (s.key === 'accounts' ? s.items.map(account) : [{ ...s, label: NAMES[s.key] || s.label }]))
+      .sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
+    const counted = steps.length ? steps : auto, done = counted.filter(s => s.state === 'done').length;
+    return { steps, auto, done, of: counted.length, current: steps.find(s => s.state !== 'done') || null };
   }
 
   /* Compare our record with the NPI registry's answer → [{ field, ours, registry }] that differ.
@@ -211,7 +284,7 @@
   /* the days payday can be, for the pay notice (Organization page, New Hire Forms) */
   const PAYDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-  const api = { PAYDAYS, ACCOUNTS, roleKind, accountsFor, stepsFor, currentStep, progressLine, npiDiffs, when, time, stamp };
+  const api = { PAYDAYS, ACCOUNTS, IDS, idBoxes, idLacks, idDocs, roleKind, accountsFor, stepsFor, currentStep, pageFor, npiDiffs, when, time, stamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_ONBOARDING = api;
 })();

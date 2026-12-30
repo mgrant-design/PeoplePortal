@@ -1,4 +1,4 @@
-/* api/_shared/todo.js — what each person has to do about applicants, worked out from the records,
+/* api/_shared/todo.js — what each person has to do about applicants and new hires, worked out from the records,
    so an item is gone as soon as the work is done. Used by the bell (api/notify) and the noon
    Google Chat message (api/todochat).
 
@@ -54,11 +54,30 @@ function hiringItems(applicants, person, { approver, now = Date.now() }) {
   return out;
 }
 
+/* new hires. The hire's manager checks their ID once every form is signed; forms signed by hand are looked
+   over and typed into Paychex by HR */
+const ONBOARDING = 'onboarding-run';
+function onboardingItems(runs, person) {
+  const email = lower(person.email), out = [];
+  for (const r of runs) {
+    const f = r.forms || {}, at = f.signedAt, add = (key, title, line) => out.push({ id: `${key}:${r.id}:${at}`, kind: 'todo', category: 'action', toEmail: email, title: `${title} · ${r.name}`, body: aboutLine(r), since: at, line: `${line}: ${chatLine(r)}`,
+      createdAt: new Date(at).toISOString(), read: false, deepLink: { view: 'onboarding', run: r.id, step: key === 'checkid' ? 'checkid' : 'form-tax' } });
+    if (!at) continue;
+    if (!r.check && lower(r.managerEmail) === email) add('checkid', 'Check ID', 'ID to check');
+    if (f.paper && person.hr && !((f.entered || {}).tax && (f.entered || {}).dd)) add('paper', 'Paper Forms', 'Paper forms to look over');
+  }
+  return out;
+}
+
 /* ---- reading the records ----
    Every open portal asks for its bell every few seconds, so the applicants are read at most
    once every ten seconds here and shared; `after` (the time a record changed) reads them again
    when what is held is older than that. Answers to emails are looked for every two minutes. */
-let held = { at: 0, docs: null }, looked = 0;
+let held = { at: 0, docs: null }, looked = 0, hires = { at: 0, docs: null };
+async function runs({ after = 0 } = {}) {
+  if (Date.now() - hires.at > 10000 || hires.at < after) hires = { at: Date.now(), docs: db.listAll(db.collPath('appState'), { partitionKey: ONBOARDING }).then(docs => docs.map(db.strip).filter(d => d.type === ONBOARDING)) };
+  try { return await hires.docs; } catch (e) { hires = { at: 0, docs: null }; throw e; }
+}
 const read = () => db.queryAll(db.collPath('applicants'), [['stage', 'in', ACTIVE]]).then(docs => docs.map(db.strip));
 async function applicants({ after = 0, log = () => {} } = {}) {
   if (Date.now() - held.at > 10000 || held.at < after) held = { at: Date.now(), docs: read() };
@@ -79,17 +98,18 @@ async function withAnswers(docs, log = () => {}) {
   return docs;
 }
 
-/* one person's items; c: the resolved caller's { employees, support } */
-function forPerson(docs, employee, c) {
+/* one person's items; c: the resolved caller's { employees, support }; hired: the onboarding runs */
+function forPerson(docs, employee, c, hired = []) {
   const access = accessFor(employee, c), email = lower(employee.workEmail);
-  return hiringItems(docs, { email, id: employee.id, canOpen: access.caps.recruiting }, { approver: offerApprovers(c.support).includes(email) });
+  return hiringItems(docs, { email, id: employee.id, canOpen: access.caps.recruiting }, { approver: offerApprovers(c.support).includes(email) })
+    .concat(onboardingItems(hired, { email, hr: access.flags.isHR && !access.flags.isDeveloper }));
 }
 
 /* ---- in the bell ----
    What was read or dismissed is kept beside the notices, one small record per item (FLAG). */
 const FLAG = 'todo-flag';
 const flagId = (id) => 'todo-' + String(id).replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 200);
-const isItem = (id) => /^(offer|declined|reply|answer-(ip|vi|wi)|round|second):/.test(String(id || ''));
+const isItem = (id) => /^(offer|declined|reply|answer-(ip|vi|wi)|round|second|checkid|paper):/.test(String(id || ''));
 /* offers and interviews used to be saved as notices of their own; the items stand in for them */
 const replaced = (n) => n.category === 'action' && !n.since && !!(n.deepLink && n.deepLink.applicantId) && /^(Job offer|Offer ready for approval|First Round|Second Round)\b/.test(n.title || '') && !/hours/i.test(n.title);
 function withItems(stored, items) {
@@ -124,4 +144,4 @@ function message(notices, approvals, now) {
 }
 const waitingOn = (approvals, email) => approvals.filter(r => { const step = r.status === 'pending' && (r.steps || [])[currentStep(r)]; return !!step && (step.who || []).map(lower).includes(email); });
 
-module.exports = { hiringItems, applicants, withAnswers, forPerson, accounting, offerApprovers, plusDay, message, waitingOn, easternDay, easternTime, weekend, chatLine, aboutLine, when, isItem, withItems, flagId, FLAG };
+module.exports = { onboardingItems, runs, hiringItems, applicants, withAnswers, forPerson, accounting, offerApprovers, plusDay, message, waitingOn, easternDay, easternTime, weekend, chatLine, aboutLine, when, isItem, withItems, flagId, FLAG };
