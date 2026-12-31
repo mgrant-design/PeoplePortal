@@ -132,6 +132,41 @@
     });
   }
 
+  /* ---- Paychex: what was sent when they signed, from run.paychex (api/_shared/paychexsend.js):
+     { due, workerId, activeAt, sent: { part: when }, left: { part: [what is typed there by hand] }, problems: { part: what
+       Paychex said }, changed: [parts answered differently since], in: { tax, dd: who marked that form as in Paychex } }.
+     Someone who signed before sending was turned on has none ---- */
+  const PAYCHEX_PARTS = [['person', 'Personal Information'], ['pay', 'Pay Rate'], ['tax', 'Federal Taxes'], ['state', 'State Taxes'], ['dd', 'Direct Deposit']];
+  /* where each part stands: 'sent' | 'hand' | 'problem' | 'changed' | 'waiting' */
+  function paychexParts(r) {
+    const p = r.paychex || {}, typed = (form) => !!(p.in || {})[form] && p.in[form].by !== 'portal', both = typed('tax') && typed('dd');
+    return PAYCHEX_PARTS.map(([key, label]) => {
+      const left = (p.left || {})[key] || [], problem = (p.problems || {})[key] || '', sent = !!(p.sent || {})[key];
+      const state = (p.changed || []).includes(key) ? 'changed' : both || (key === 'dd' && typed('dd')) || ((key === 'tax' || key === 'state') && typed('tax')) ? 'sent' : problem ? 'problem' : sent ? (left.length ? 'hand' : 'sent') : 'waiting';
+      return { key, label, state, left, problem };
+    });
+  }
+  /* what is waiting on HR: 'problem' | 'changed' | 'finish', or '' */
+  function paychexWaits(r) {
+    const p = r.paychex, f = r.forms || {};
+    if (!p || !f.signedAt) return '';
+    const parts = paychexParts(r), has = (s) => parts.some(x => x.state === s);
+    if (has('changed')) return 'changed';
+    if (p.activeAt || (!p.workerId && parts.every(x => x.state === 'sent'))) return '';
+    return has('problem') ? 'problem' : has('waiting') ? '' : 'finish';
+  }
+  function paychexStep(r) {
+    const step = { key: 'paychex', label: 'Paychex', text: '' }, w = paychexWaits(r), p = r.paychex;
+    if (w === 'changed') return { ...step, state: 'waiting', chip: 'Answers Changed', card: 'Waiting on HR' };
+    if (w === 'problem') return { ...step, state: 'waiting', chip: 'Not Accepted', card: 'Waiting on HR' };
+    if (w === 'finish') return { ...step, state: 'waiting', chip: 'To-Do Sent', card: 'Waiting on HR' };
+    if (p.activeAt) return { ...step, state: 'done', chip: 'Active', text: when(p.activeAt), card: 'Active' };
+    if (paychexParts(r).every(x => x.state === 'sent')) return { ...step, state: 'done', chip: 'In Paychex', card: 'In Paychex' };
+    return { ...step, ...NOT_BEGUN, ...((r.forms || {}).signedAt ? { chip: 'Sending', card: 'Sending' } : {}) };
+  }
+  /* the same without what Paychex said, for a manager */
+  const paychexShown = (p) => ({ ...p, left: {}, problems: Object.fromEntries(Object.keys(p.problems || {}).map(k => [k, 'Not Accepted'])) });
+
   /* ---- Check ID: the office's half of the I-9, done by the hire's manager on the first day, from run.check
      { at, byName }. It waits on the manager once every form is signed ---- */
   function checkStep(r) {
@@ -238,7 +273,7 @@
     else add(err('text', 'Welcome Text', label('text', t.reason)));
 
     if (r.hasForms || r.formsLink) {
-      steps.push(...formSteps(r.forms), checkStep(r));
+      steps.push(...formSteps(r.forms), ...(r.paychex ? [paychexStep(r)] : []), checkStep(r));
       add(bgStep(r.forms));
       const late = lateStep(r);
       if (late) add(late);
@@ -315,7 +350,7 @@
   /* the days payday can be, for the pay notice (Organization page, New Hire Forms) */
   const PAYDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-  const api = { PAYDAYS, ACCOUNTS, IDS, idBoxes, idLacks, idDocs, roleKind, accountsFor, stepsFor, currentStep, pageFor, exclLatest, exclName, exclOpen, exclNext, exclReviewed, npiDiffs, when, time, stamp };
+  const api = { paychexParts, paychexWaits, paychexShown, PAYDAYS, ACCOUNTS, IDS, idBoxes, idLacks, idDocs, roleKind, accountsFor, stepsFor, currentStep, pageFor, exclLatest, exclName, exclOpen, exclNext, exclReviewed, npiDiffs, when, time, stamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_ONBOARDING = api;
 })();

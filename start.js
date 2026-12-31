@@ -64,7 +64,7 @@ function pad(el,done){el.innerHTML='<div class="rd"><h3 data-own>'+esc(R.fullNam
     const xs=l.map(q=>q[0]),ys=l.map(q=>q[1]),x=Math.min(...xs)-4,y=Math.min(...ys)-4;done({d:d(),b:[x,y,Math.max(...xs)-x+4,Math.max(...ys)-y+4].map(z=>Math.round(z))});};}
 async function sign(g){
   flush();await line;const u=unsigned().map(f=>f[0]);V.sign=g;u.forEach(k=>V.signed[k]=Date.now());show();
-  try{await save({action:'sign',sign:g});show();}catch(e){u.forEach(k=>delete V.signed[k]);show();}}
+  try{const r=await save({action:'sign',sign:g});show();if(r&&r.payroll)send({action:'payroll'}).catch(()=>{});}catch(e){u.forEach(k=>delete V.signed[k]);show();}}
 
 /* ---- the boxes ---- */
 /* what the browser may fill in for them; the emergency contact is someone else, so not those */

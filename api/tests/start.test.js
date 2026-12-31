@@ -333,3 +333,137 @@ test('someone who skipped a question gets one text the next morning, in their la
   const run = s.docs.appState['onb-n1']; assert.equal(run.late.outcome, 'sent'); assert.doesNotMatch(JSON.stringify(run.late), new RegExp(TOKEN));
   await s.post({ action: 'answer', id: 'right', values: PERSON }); assert.equal(s.docs.appState['onb-n1'].forms.miss, undefined);
 });
+
+/* ---- Paychex: a stand-in that answers the way developer.paychex.com says it does ---- */
+function flex({ refuse = {}, companies = [{ companyId: 'C1', legalName: 'One' }], had = [], deductions = ['Total Number of Allowances'], lose = false } = {}) {
+  const w = { workers: [...had], rates: [], federal: null, states: [], banks: [], asked: [], refuse, down: false, lose };
+  const answer = (status, body) => ({ ok: status < 400, status, json: async () => body }), content = (x, status = 200) => answer(status, { content: x });
+  w.fetch = async (url, o = {}) => {
+    const u = new URL(url), m = o.method || 'GET', at = u.pathname, body = o.body && at !== '/auth/oauth/v2/token' ? JSON.parse(o.body) : null;
+    w.asked.push([m, at, body, o.headers]);
+    if (w.down) throw new Error('down');
+    if (at === '/auth/oauth/v2/token') return answer(200, { access_token: 'T' });
+    if (at === '/companies') return content(companies);
+    const part = { workers: 'person', payrates: 'pay', federaltax: 'tax', statetaxes: 'state', directdeposits: 'dd' }[at.split('/').pop()];
+    if (m !== 'GET' && w.refuse[part]) return answer(w.refuse[part][0], { errors: [{ code: 'X', description: w.refuse[part][1] }] });
+    if (part === 'person' && m === 'GET') return w.workers.length ? content(w.workers) : answer(404, { errors: [{ code: 'API-43' }] });
+    if (part === 'person') { w.workers = body.map(b => ({ ...b, workerId: 'W1', currentStatus: { statusType: 'IN_PROGRESS' } })); if (w.lose) { w.lose = false; throw new Error('lost'); } return content(w.workers, 201); }
+    if (at === '/workers/W1') return content(w.workers);
+    if (part === 'pay') { if (m === 'GET') return content(w.rates); w.rates.push(body); return content([body], 201); }
+    if (part === 'tax') { w.federal = body; return content([body]); }
+    if (part === 'dd') { if (m === 'GET') return content(w.banks); w.banks.push(body); return content([body], 201); }
+    if (part === 'state') {
+      if (m === 'GET') return content(w.states);
+      for (const op of body) {
+        const [, , id, field, slot] = op.path.split('/');
+        if (op.op === 'add' && !field) w.states.push({ workerTaxId: 'S' + id, ...op.value, workerTaxDeductions: deductions.map((n, i) => ({ workerTaxDeductionId: 'D' + i, workerTaxDeductionName: n, quantity: 0 })) });
+        else { const row = w.states.find(r => r.workerTaxId === id); if (slot) row.workerTaxDeductions.find(d => d.workerTaxDeductionId === slot).quantity = op.value; else row[field] = op.value; }
+      }
+      return content(w.states);
+    }
+    return answer(404, {});
+  };
+  return w;
+}
+const HAND = R.fullName(PERSON);
+async function toPaychex(w, opt = {}, mode = 'on') {
+  const keep = globalThis.fetch; globalThis.fetch = w.fetch;
+  Object.assign(process.env, { PAYCHEX_CLIENT_ID: 'a', PAYCHEX_CLIENT_SECRET: 'b', PAYCHEX_SEND: mode });
+  const s = setup({ identity: { email: 'hal@puredental.com', name: 'Hal HR' }, ...opt });
+  const drop = ['onboarding/index.js', '_shared/paychexsend.js', '_shared/paychex.js', '_shared/systems.js'].map(f => path.join(API, f));
+  for (const k of Object.keys(require.cache)) if (drop.includes(k)) delete require.cache[k];
+  delete require.cache[path.join(API, 'start', 'index.js')];
+  const P = require('../_shared/paychexsend.js');
+  const start = require('../start/index.js'), ep = require('../onboarding/index.js');
+  const via = (h, headers) => async (req) => { const ctx = makeContext(); await h(ctx, { headers, query: {}, method: 'POST', ...req }); return { status: ctx.res.status, body: typeof ctx.res.body === 'string' ? JSON.parse(ctx.res.body) : ctx.res.body }; };
+  const hire = via(start, {}), desk = via(ep, { 'x-google-token': 'x' });
+  Object.assign(s, { P, post: (body) => hire({ body: { t: TOKEN, ...body } }), desk: (body) => desk({ body: { id: 'onb-n1', ...body } }), run: () => s.docs.appState['onb-n1'],
+    sign: async () => { const r = await s.post({ action: 'sign', sign: { t: HAND } }); if (r.body.payroll) await s.post({ action: 'payroll' }); return r; },
+    todo: (hrToo = true) => require('../_shared/todo.js').onboardingItems([s.run()], { email: 'hal@puredental.com', hr: hrToo }).map(n => [n.title.split(' · ')[0], n.deepLink.step]),
+    chips: () => steps(s), parts: () => Object.fromEntries(require('../../onboarding-rules.js').paychexParts(s.run()).map(x => [x.key, x.state])),
+    end: () => { globalThis.fetch = keep; for (const k of ['PAYCHEX_CLIENT_ID', 'PAYCHEX_CLIENT_SECRET', 'PAYCHEX_SEND']) delete process.env[k]; } });
+  return s;
+}
+const paychexTest = (name, fn) => test('Paychex: ' + name, async () => { const open = []; try { await fn(async (...a) => { const s = await toPaychex(...a); open.push(s); return s; }); } finally { open.reverse().forEach(s => s.end()); } });
+
+paychexTest('everything a new hire signed is sent, and the account number is erased here', async (go) => {
+  const w = flex(), s = await go(w); await fill(s); await s.sign();
+  const p = w.workers[0];
+  assert.deepEqual([p.name, p.birthDate, p.hireDate, p.legalId, p.workerType], [{ givenName: 'Owen', familyName: 'Pratt', middleName: 'J' }, '1999-04-02T00:00:00Z', '2027-01-05T00:00:00Z', { legalIdType: 'SSN', legalIdValue: '000123456' }, 'EMPLOYEE']);
+  assert.deepEqual(p.communications.map(c => [c.type, c.usageType]), [['STREET_ADDRESS', undefined], ['PHONE', 'PERSONAL']], 'an email or a work mobile would make Paychex invite them');
+  assert.doesNotMatch(JSON.stringify(w.asked), /owen@example/);
+  assert.deepEqual(w.rates, [{ rateNumber: 'RATE_1', rateType: 'HOURLY_RATE', amount: '25.00' }]);
+  assert.deepEqual([w.federal.filingStatus, w.federal.taxesWithheld, w.federal.multipleJobs, w.federal.dependentsAmount], ['SINGLE_OR_MARRIED_FILING_SEPARATELY', 'true', 'false', '0']);
+  assert.deepEqual([w.states.length, w.states[0].countrySubdivisionCode, w.states[0].isResidentState, w.states[0].stateAllocationPercent], [1, 'NY', true, 100]);
+  assert.deepEqual(w.banks, [{ paymentType: 'PERCENTAGE', value: '100', accountType: 'CHECKING', routingNumber: '021000021', accountNumber: '000987654321' }]);
+  assert.ok(!('acct' in s.saved())); assert.equal(s.saved().acctEnd, '4321');
+  assert.doesNotMatch(JSON.stringify(s.docs), /000-?12-?3456|987654321|021000021/);
+  assert.equal(s.chips()['form-dd'], 'In Paychex'); assert.equal(s.chips().paychex, 'To-Do Sent');
+  assert.deepEqual(s.todo(), [['Finish in Paychex', 'paychex']]); assert.deepEqual(s.todo(false), []);
+  assert.deepEqual(s.run().paychex.left, { state: ['Filing Status'] });
+});
+paychexTest('nothing is sent while sending is off, and HR types it in as before', async (go) => {
+  const w = flex(), s = await go(w, {}, ''); await fill(s); const r = await s.sign();
+  assert.equal(r.body.payroll, undefined); assert.equal(w.asked.length, 0); assert.equal(s.run().paychex, undefined); assert.ok(!('paychex' in s.chips()));
+  assert.equal(await s.P.daily(makeContext()), 0); assert.equal((await s.desk({ action: 'paychex' })).status, 409);
+});
+paychexTest('on test, only a test person is sent', async (go) => {
+  const w = flex(), s = await go(w, {}, 'test'); await fill(s); await s.sign(); assert.equal(w.asked.length, 0);
+  const t = await go(w, { run: { test: true } }, 'test'); await fill(t); await t.sign(); assert.equal(w.workers.length, 1);
+});
+paychexTest('the To-Do is gone once HR has activated them', async (go) => {
+  const w = flex(), s = await go(w); await fill(s); await s.sign();
+  w.workers[0].currentStatus.statusType = 'ACTIVE'; assert.equal(await s.P.daily(makeContext()), 1);
+  assert.equal(s.chips().paychex, 'Active'); assert.deepEqual(s.todo(), []); assert.equal(await s.P.daily(makeContext()), 0);
+});
+paychexTest('a refused part goes to HR, is not sent by itself again, and goes through when the hire signs a new one', async (go) => {
+  const w = flex({ refuse: { dd: [400, 'Account 000987654321 is not valid'] } }), s = await go(w); await fill(s); await s.sign();
+  assert.deepEqual(s.parts(), { person: 'sent', pay: 'sent', tax: 'sent', state: 'hand', dd: 'problem' });
+  assert.equal(s.run().paychex.problems.dd, 'Account ••• is not valid'); assert.deepEqual(s.todo(), [['Not Accepted by Paychex', 'paychex']]); assert.ok(s.saved().acct);
+  const n = w.asked.filter(a => a[0] === 'POST' && a[1].endsWith('directdeposits')).length; await s.P.daily(makeContext());
+  assert.equal(w.asked.filter(a => a[0] === 'POST' && a[1].endsWith('directdeposits')).length, n);
+  w.refuse = {}; await s.post({ action: 'answer', id: 'bank', values: { rout: '011401533', acct: '12345678', btype: 'Savings' } }); await s.sign();
+  assert.equal(w.banks.length, 1); assert.equal(w.banks[0].accountType, 'SAVINGS'); assert.equal(w.workers.length, 1); assert.equal(w.rates.length, 1); assert.deepEqual(s.todo(), [['Finish in Paychex', 'paychex']]);
+});
+paychexTest('an outage is tried again the next morning, and HR can press Send Again', async (go) => {
+  const w = flex(), s = await go(w); await fill(s); w.down = true; await s.sign();
+  assert.equal(s.parts().person, 'problem'); w.down = false; await s.P.daily(makeContext()); assert.equal(w.banks.length, 1);
+  const x = flex({ refuse: { person: [400, 'No'] } }), t = await go(x); await fill(t); await t.sign(); x.refuse = {};
+  const r = await t.desk({ action: 'paychex' }); assert.equal(r.status, 200); assert.equal(x.workers.length, 1); assert.equal(r.body.run.paychex.workerId, 'W1');
+});
+paychexTest('an answer that got lost never adds the person twice', async (go) => {
+  const w = flex({ lose: true }), s = await go(w); await fill(s); await s.sign(); await s.P.daily(makeContext());
+  assert.equal(w.asked.filter(a => a[0] === 'POST' && a[1] === '/companies/C1/workers').length, 1); assert.equal(s.run().paychex.workerId, 'W1'); assert.equal(w.banks.length, 1);
+});
+paychexTest('someone Paychex already has is not added again', async (go) => {
+  const w = flex({ had: [{ workerId: 'OLD', currentStatus: { statusType: 'TERMINATED' } }] }), s = await go(w); await fill(s); await s.sign();
+  assert.match(s.run().paychex.problems.person, /already in Paychex/); assert.equal(w.workers.length, 1); assert.equal(w.banks.length, 0);
+  for (const form of ['tax', 'dd']) assert.equal((await s.desk({ action: 'entered', form })).status, 200);
+  assert.deepEqual(s.todo(), []); assert.equal(s.chips().paychex, 'In Paychex');
+});
+paychexTest('a bank changed after Paychex has it waits for HR, and only the bank', async (go) => {
+  const w = flex(), s = await go(w); await fill(s); await s.sign();
+  await s.post({ action: 'answer', id: 'bank', values: { rout: '011401533', acct: '12345678', btype: 'Savings' } }); await s.sign();
+  assert.equal(w.banks.length, 1); assert.deepEqual(s.run().paychex.changed, ['dd']); assert.deepEqual(s.todo(), [['Answers Changed', 'paychex']]); assert.ok(s.saved().acct);
+  assert.equal((await s.desk({ action: 'entered', form: 'dd' })).status, 200); assert.deepEqual(s.run().paychex.changed, []); assert.ok(!s.saved().acct);
+  assert.deepEqual(s.todo(), [['Finish in Paychex', 'paychex']]);
+  await s.post({ action: 'answer', id: 'emer', values: { ename: 'Dana Pratt', rel: 'Parent', ephone: '(631) 555-0191' } }); await s.sign(); assert.deepEqual(s.run().paychex.changed, []);
+});
+paychexTest('a manager sees that something was not accepted, and not what Paychex said', async (go) => {
+  const w = flex({ refuse: { dd: [400, 'Routing number not found'] } }), s = await go(w); await fill(s); await s.sign();
+  const ob = require('../_shared/onboarding.js'); assert.match(JSON.stringify(ob.forPage(s.run(), true)), /Routing number/); assert.doesNotMatch(JSON.stringify(ob.forPage(s.run(), false)), /Routing number|Filing Status/);
+});
+paychexTest('with several companies, it is the one that pays the rest of the office', async () => {
+  const { companyFor } = require('../_shared/paychexsend.js'), list = [{ id: 'A' }, { id: 'B' }], run = { empId: 'n1', office: 'Manorville' };
+  const staff = [{ id: 'x', location: 'Manorville' }, { id: 'y', location: 'Manorville' }, { id: 'z', location: 'Medford' }];
+  assert.equal(companyFor(run, list, staff, { x: 'B', y: 'B', z: 'A' }).id, 'B');
+  assert.throws(() => companyFor(run, list, staff, { x: 'B', y: 'A' }), /isn’t known/); assert.throws(() => companyFor(run, list, staff, {}), /isn’t known/);
+  assert.equal(companyFor(run, [{ id: 'A' }], [], {}).id, 'A');
+});
+paychexTest('the state form: New York City, New Jersey, and living in another state', async (go) => {
+  const { stateOf, federalOf } = require('../_shared/paychexsend.js'), base = { married: 'No', two: 'No', dep: 'Yes', itm: 'No', hoh: 'Yes', kids: '1', deps: '0', zip: '10001' };
+  const ny = stateOf(base, {}); assert.deepEqual(ny.lines.map(l => [l[1], l[2]]), [['Allowances', 5], ['New York City Allowances', 3]]); assert.deepEqual(ny.left, ['New York City Resident']);
+  assert.deepEqual([stateOf({ ...base, dep: 'No', hoh: '' }, { nj: true }).status, stateOf(base, { nj: true }).status], ['SINGLE_MARRIED_CIVIL_UNION_SEP', '']);
+  assert.equal(federalOf({ ...base, w4: { ex: '1' } }).body.taxesWithheld, 'false'); assert.equal(federalOf(base).body.dependentsAmount, '2300');
+  const w = flex(), s = await go(w, { office: 'Paramus', state: 'NJ' }); await fill(s); await s.post({ action: 'answer', id: 'njn', values: {} }); await s.sign(); assert.equal(w.states.length, 0); assert.deepEqual(s.run().paychex.left, { state: ['State Taxes'] });
+});

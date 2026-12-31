@@ -14,11 +14,11 @@
 
 const db = require('./cosmos');
 const workspace = require('./workspace');
+const flex = require('./paychex');
 const { easternDay } = require('./todo');
 
 const APP = db.collPath('appState'), NOTICES = db.collPath('notices');
 const DOC = 'systems', PAY = 'paychex-pay', PAY_KEY = '~paychex-pay';
-const PAYCHEX = 'https://api.paychex.com';
 const BUDGET = 30000;            // a request may run 45 seconds; pay left over is read by the next one
 const FRESH = 3 * 3600000;       // a system read this recently is not read again by the same day's run
 
@@ -102,28 +102,18 @@ async function denticon(employees, now) {
 }
 
 /* ---- Paychex Flex ---- */
-async function paychexGet(token, path) {
-  const r = await fetch(PAYCHEX + path, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
-  if (r.status === 404) return [];
-  if (!r.ok) throw new Error('paychex · ' + r.status + ' for ' + path.replace(/[0-9A-Za-z]{12,}/g, '…'));
-  return ((await r.json()) || {}).content || [];
-}
 async function paychex(employees, now, { spent }) {
-  const form = new URLSearchParams({ grant_type: 'client_credentials', client_id: process.env.PAYCHEX_CLIENT_ID, client_secret: process.env.PAYCHEX_CLIENT_SECRET });
-  const t = await fetch(PAYCHEX + '/auth/oauth/v2/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString(), signal: AbortSignal.timeout(20000) });
-  const token = t.ok ? ((await t.json()) || {}).access_token : '';
-  if (!token) throw new Error('paychex · sign-in refused (' + t.status + ')');
   const workers = [];
-  for (const co of await paychexGet(token, '/companies')) {
+  for (const co of await flex.companies()) {
     for (let offset = 0; ; offset += 100) {
-      const page = await paychexGet(token, `/companies/${encodeURIComponent(co.companyId)}/workers?limit=100&offset=${offset}`);
-      workers.push(...page);
+      const page = await flex.get(co.token, `/companies/${encodeURIComponent(co.id)}/workers?limit=100&offset=${offset}`);
+      workers.push(...page.map(w => ({ ...w, co })));
       if (page.length < 100) break;
     }
   }
   const emailsOf = (w) => [w.email, ...(w.communications || []).map(c => /EMAIL/i.test(c.type || '') && c.uri)].filter(Boolean);
   const mine = grouped(workers.map(w => ({ w, emails: emailsOf(w), first: (w.name || {}).givenName, last: (w.name || {}).familyName })), employees);
-  const found = {}, worker = {};
+  const found = {}, worker = {}, companies = {};
   const state = (w) => text((w.currentStatus || {}).statusType).toUpperCase();
   employees.forEach(e => {
     let rows = (mine.get(e.id) || []).map(r => r.w);
@@ -131,7 +121,7 @@ async function paychex(employees, now, { spent }) {
     if (rows.length !== 1) return;
     const s = state(rows[0]).replace(/_/g, ' ').toLowerCase();
     found[e.id] = { id: text(rows[0].employeeId), status: s ? s[0].toUpperCase() + s.slice(1) : '' };
-    worker[e.id] = rows[0].workerId;
+    worker[e.id] = { id: rows[0].workerId, token: rows[0].co.token }; companies[e.id] = rows[0].co.id;
   });
 
   // pay, a few people at a time, continued by the next request when time runs out
@@ -140,13 +130,13 @@ async function paychex(employees, now, { spent }) {
   let left = due;
   while (left.length && spent() < BUDGET) {
     await Promise.all(left.slice(0, 8).map(async (id) => {
-      const pay = payFrom(await paychexGet(token, `/workers/${encodeURIComponent(worker[id])}/compensation/payrates`), day);
+      const pay = payFrom(await flex.get(worker[id].token, `/workers/${encodeURIComponent(worker[id].id)}/compensation/payrates`), day);
       if (pay) people[id] = pay; else delete people[id];
       read[id] = day;
     }));
     left = left.slice(8);
   }
-  await save(NOTICES, { id: PAY, kind: 'paychex-pay', toEmail: PAY_KEY, people, read }, PAY_KEY);
+  await save(NOTICES, { id: PAY, kind: 'paychex-pay', toEmail: PAY_KEY, people, read, companies }, PAY_KEY);
   return { found: { paychex: found }, again: left.length > 0 };
 }
 /* the rate in effect on that day, hourly or yearly. Any other kind of rate is left out */
@@ -172,11 +162,13 @@ const load = () => read(APP, DOC, DOC);
 const payDoc = () => read(NOTICES, PAY, PAY_KEY);
 /* what Paychex pays this person, for people with pay rights: { amount, type, since } or null */
 const payOf = async (empId) => ((await payDoc()).people || {})[empId] || null;
+/* the Paychex company each person is paid by: { <employee id>: company id } */
+const payCompanies = async () => (await payDoc()).companies || {};
 
 const SOURCES = {
   google: { ready: () => workspace.configured(), run: google },
   denticon: { ready: () => !!process.env.DENTICON_STAFF_URL, run: denticon },
-  paychex: { ready: () => !!(process.env.PAYCHEX_CLIENT_ID && process.env.PAYCHEX_CLIENT_SECRET), run: paychex },
+  paychex: { ready: () => flex.configured(), run: paychex },
 };
 
 /* Reads every connected system. → { read: ['google'], again, errors } */
@@ -212,4 +204,4 @@ function onto(emp, doc) {
   return out;
 }
 
-module.exports = { run, load, onto, payOf, finder, grouped, payFrom };
+module.exports = { run, load, onto, payOf, payCompanies, finder, grouped, payFrom };

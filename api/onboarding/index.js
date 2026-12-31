@@ -21,6 +21,7 @@
      { action: 'exclReviewed', id, list, note? } a person looked at the names found on an exclusion list ('fed' or 'st')
      { action: 'entered', id, form }            a tax form ('tax') or direct deposit ('dd') is in Paychex; the
                                                 account number is then erased except for its last digits
+     { action: 'paychex', id }                  sends what Paychex doesn't have yet, and looks up where the new hire stands there
      { action: 'retryAccounts', id }            tries again to make the accounts the portal makes itself (Google)
      { action: 'start', empId }                 starts a run for a hire signed before runs existed
    Every change posts the hire's Chat card again and broadcasts onboarding-changed. */
@@ -31,6 +32,7 @@ const { reportingTree, seesAllOn, appAllowed, normLoc } = require('../_shared/ac
 const ob = require('../_shared/onboarding');
 const learning = require('../_shared/learning');
 const startdata = require('../_shared/startdata');
+const paychexsend = require('../_shared/paychexsend');
 const rules = require('../_shared/start-rules');
 const { logAudit } = require('../_shared/audit');
 const { broadcast } = require('../_shared/push');
@@ -42,7 +44,7 @@ const stepRules = require('../_shared/onboarding-rules');
 const { easternDay } = require('../_shared/todo');
 const { cleanSign } = require('../_shared/signature');
 
-const forPage = (c, run) => ({ ...ob.forPage(run), ...(canId(c, run) ? { canId: true } : {}) });
+const forPage = (c, run) => ({ ...ob.forPage(run, canCheck(c)), ...(canId(c, run) ? { canId: true } : {}) });
 
 function visible(c, runs) {
   if (seesAllOn(c.access, 'onboardingstatus')) return runs;
@@ -188,12 +190,16 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (!['tax', 'dd'].includes(form)) throw new HttpError(400, "form must be 'tax' or 'dd'");
     const { v } = await startdata.readAnswers(run), signed = ((v && v.signed) || {})[form];
     if (!signed) throw new HttpError(409, 'That form isn’t signed');
-    if (form === 'dd') await startdata.changeAnswers(run, {}, (x) => {
-      if ((x.signed || {}).dd !== signed) throw new HttpError(409, 'The bank account just changed. Reload and try again.');
-      const { acct, ...rest } = x; return rest;
-    });
-    await ob.update(run.id, (r) => ({ ...r, forms: { ...r.forms, entered: { ...(r.forms || {}).entered, [form]: { at: new Date().toISOString(), by, byName, signed } } } }));
+    if (!(await paychexsend.inPaychex(run, form, signed, { by, byName }))) throw new HttpError(409, 'The bank account just changed. Reload and try again.');
     await logAudit({ subjectType: 'employee', subjectId: run.empId, action: form === 'dd' ? 'directDepositInPaychex' : 'taxFormsInPaychex', actorEmail: by });
+    return done(run.id);
+  }
+
+  if (input.action === 'paychex') {
+    const run = await mustExist(input.id);
+    if (!run.paychex) throw new HttpError(409, 'Nothing has been sent to Paychex for this new hire');
+    await paychexsend.send(run.id, { asked: true });
+    await logAudit({ subjectType: 'employee', subjectId: run.empId, action: 'paychexTriedAgain', actorEmail: by });
     return done(run.id);
   }
 
@@ -213,5 +219,5 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     return { body: { run: forPage(c, run) } };
   }
 
-  throw new HttpError(400, "action must be 'check', 'checkId', 'npiCheck', 'npiReviewed', 'exclReviewed', 'entered', 'retryAccounts' or 'start'");
+  throw new HttpError(400, "action must be 'check', 'checkId', 'npiCheck', 'npiReviewed', 'exclReviewed', 'entered', 'paychex', 'retryAccounts' or 'start'");
 });

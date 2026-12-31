@@ -217,6 +217,19 @@ function ObPayroll({ run, form, openForms, onClose, onSaved, flash }) {
   );
 }
 
+/* what Paychex has for this hire, part by part. What HR still types there is named; the answers are on the signed forms */
+const PAYCHEX_STATE = { sent: ['Accepted', 'ok'], hand: ['Partly Accepted', ''], problem: ['Not Accepted', 'bad'], changed: ['Changed', 'bad'], waiting: ['Not Sent', ''] };
+function ObPaychex({ run, onClose, onChanged, flash }) {
+  const [busy, setBusy] = useState(false), parts = OB().paychexParts(run);
+  const rows = parts.map(x => [x.label, x.state === 'problem' ? x.problem : x.state === 'hand' ? 'Not Included: ' + x.left.join(', ') : '', ...PAYCHEX_STATE[x.state]]);
+  const go = () => {
+    setBusy(true);
+    pdApi('/api/onboarding', { method: 'POST', body: { action: 'paychex', id: run.id } }).then(res => { setBusy(false); onChanged(res.run); })
+      .catch(e => { setBusy(false); flash && flash('Couldn’t reach Paychex (' + ((e && e.message) || 'error') + ')'); });
+  };
+  return <ObNote title="Paychex" name={run.name} rows={rows} onClose={onClose} footer={(run.forms || {}).signedAt && <AtsBtn main onClick={() => !busy && go()}>{parts.some(x => x.state === 'problem' || x.state === 'waiting') ? (busy ? 'Sending…' : 'Send Again') : busy ? 'Checking…' : 'Check Status'}</AtsBtn>} />;
+}
+
 /* the NPI registry's answer next to the staff record */
 function ObNpi({ run, canCheck, onClose, onSaved, flash }) {
   const n = run.npi || {};
@@ -301,6 +314,7 @@ function ObRun({ run, me, canCheck, focusStep, onChanged, flash }) {
   /* what a step opens: [button, what it does]. A finished step opens what was signed */
   const stepOpens = (s) => {
     if (s.key === 'checkid' && run.canId) return [s.state === 'done' ? '' : 'Check', () => setPop({ kind: 'checkid' })];
+    if (s.key === 'paychex' && canCheck) return [s.state === 'waiting' ? 'Open' : '', () => setPop({ kind: 'paychex' })];
     if (s.payroll && canCheck) return ['Paychex', () => setPop({ kind: 'payroll', form: s.payroll })];
     if (s.file && canCheck) return ['', () => openFile(s.file)];
     return null;
@@ -362,6 +376,7 @@ function ObRun({ run, me, canCheck, focusStep, onChanged, flash }) {
       {pop && pop.kind === 'view' && <ObView run={run} what={pop.what} onClose={() => setPop(null)} />}
       {pop && pop.kind === 'excl' && <ExclusionList excl={run.excl} list={pop.list} a={{ name: run.name }} canReview={canCheck} onClose={() => setPop(null)} onReview={(note) => pdApi('/api/onboarding', { method: 'POST', body: { action: 'exclReviewed', id: run.id, list: pop.list, note } }).then(res => saved(res.run))} flash={flash} />}
       {pop && pop.kind === 'payroll' && <ObPayroll run={run} form={pop.form} openForms={() => openFile('forms')} onClose={() => setPop(null)} onSaved={(next) => saved(next)} flash={flash} />}
+      {pop && pop.kind === 'paychex' && <ObPaychex run={run} onClose={() => setPop(null)} onChanged={onChanged} flash={flash} />}
       {pop && pop.kind === 'npi' && <ObNpi run={run} canCheck={canCheck} onClose={() => setPop(null)} onSaved={(next, reviewed) => (reviewed ? saved(next, 'NPI marked reviewed.') : onChanged(next))} flash={flash} />}
     </div>
   );

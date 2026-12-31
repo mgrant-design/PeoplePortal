@@ -156,6 +156,19 @@ async function setupAuto(run) {
   return out;
 }
 
+/* A signed tax form ('tax') or direct deposit ('dd') is in Paychex. The account number is then erased here, except for
+   its last digits. signed: the signature it was read from; a newer one answers false and nothing is marked */
+async function inPaychex(run, form, signed, { by, byName }) {
+  let same = true;
+  if (form === 'dd') await startdata.changeAnswers(run, {}, (v) => {
+    same = (v.signed || {}).dd === signed;
+    if (!same) return v;
+    const { acct, ...rest } = v; return rest;
+  });
+  if (same) await update(run.id, (r) => ({ ...r, forms: { ...r.forms, entered: { ...(r.forms || {}).entered, [form]: { at: new Date().toISOString(), by, byName, signed } } } }));
+  return same;
+}
+
 /* number: the NPI on file. officeState: 'NY'. → run.npi */
 async function checkNpi(run, number, officeState) {
   const at = new Date().toISOString();
@@ -300,7 +313,12 @@ async function sendTest(channel, employee, { employees, support }) {
   throw new Error('unknown channel ' + channel);
 }
 
-/* a run as the portal's pages get it: the link opens the hire's own forms, so it stays here */
-const forPage = (run) => { if (!run) return run; const { formsLink, ...rest } = run; return { ...rest, ...(formsLink ? { hasForms: true } : {}) }; };
+/* a run as the portal's pages get it: the link opens the hire's own forms, so it stays here. What Paychex said about
+   their taxes and bank account is only for administrators and HR (hr) */
+const forPage = (run, hr) => {
+  if (!run) return run;
+  const { formsLink, paychex, ...rest } = run;
+  return { ...rest, ...(formsLink ? { hasForms: true } : {}), ...(paychex ? { paychex: hr ? paychex : rules.paychexShown(paychex) } : {}) };
+};
 
-module.exports = { forPage, HR_MAILBOX, TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, dailyExclusions, cardFor, setupAuto, callDetails, callResult, sendTest };
+module.exports = { inPaychex, forPage, HR_MAILBOX, TYPE, runId, getRun, listRuns, update, startRun, refreshCard, checkNpi, dailyExclusions, cardFor, setupAuto, callDetails, callResult, sendTest };

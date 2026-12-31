@@ -138,7 +138,7 @@ function progress(v, c, had) {
 
 /* what the page gets back: everything they typed, except their Social Security and account numbers */
 function shown(v) {
-  const { ssn, acct, cpr, cprName, files, check, pages, i9, ...rest } = v;
+  const { ssn, acct, cpr, cprName, files, check, pages, i9, px, ...rest } = v;
   return { ...rest, ...(i9 ? { i9: 1 } : {}), ssnEnd: rules.digits(ssn).slice(-4), acctEnd: acct ? rules.digits(acct).slice(-4) : v.acctEnd || '', cp: cpr ? cprName : '', pages: (pages || []).map(p => ({ id: p.id, name: p.name })) };
 }
 

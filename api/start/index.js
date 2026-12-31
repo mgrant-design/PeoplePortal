@@ -15,6 +15,7 @@
      photo  { data, name }       the photo of their CPR card, or '' to remove it
      sign   { sign }             { t: their name } or { d: the drawn line, b: its box }: signs every form that is ready
      unsign                      takes the signature off
+     payroll                     right after signing: what they answered goes to Paychex (_shared/paychexsend.js)
      ask    { page, lang }       Ask a Question: → what the browser needs to talk with Riley (_shared/askriley.js)
      words  { call, pass, seen } what was said so far, as soon as there is more than `seen`
 
@@ -32,6 +33,7 @@ const { logAudit } = require('../_shared/audit');
 const { siteOrigin } = require('../_shared/texts');
 const { cleanSign } = require('../_shared/signature');
 const riley = require('../_shared/askriley');
+const paychexsend = require('../_shared/paychexsend');
 
 const GONE = 'This link is no longer open. Please reply to the email it came in.';
 const PHOTO_MAX = 6 * 1024 * 1024, FILE_MAX = 15 * 1024 * 1024, PAGES_MAX = 40, TEXT_MAX = 120;
@@ -101,6 +103,11 @@ module.exports = async function (context, req) {
         return file({ data: await data.build({ v, c, start: run.start, check: v.check }, { hideSsn: true }) }, 'New Hire Forms.pdf');
       }
       return answer(200, page(v || first));
+    }
+
+    if (input.action === 'payroll') {
+      if (paychexsend.waiting(run)) { await paychexsend.send(run.id, { log: context.log }); await ob.refreshCard(context, run.id); broadcast(context, 'onboarding-changed', { id: run.id }); }
+      return answer(200, {});
     }
 
     if (input.action === 'ask') {
@@ -227,7 +234,8 @@ module.exports = async function (context, req) {
     const done = data.progress(next, c, run.forms), finished = !!done.signedAt && !(run.forms || {}).signedAt;
     if (input.action !== 'lang' || !run.forms) {
       try {
-        const saved = await ob.update(run.id, ({ check, ...r }) => ({ ...r, ...(next.check && check ? { check } : {}), forms: { ...data.progress(next, c, r.forms), ...((r.forms || {}).emailedAt ? { emailedAt: r.forms.emailedAt } : {}) } }));
+        const all = changed === 'sign' && done.signedAt ? (r) => paychexsend.signed(r, next, c) : (r) => r;
+        const saved = await ob.update(run.id, ({ check, ...r }) => all({ ...r, ...(next.check && check ? { check } : {}), forms: { ...data.progress(next, c, r.forms), ...((r.forms || {}).emailedAt ? { emailedAt: r.forms.emailedAt } : {}) } }));
         run = saved || run;
         if (changed === 'sign' && finished) {
           if (!run.forms.emailedAt) {
@@ -241,7 +249,7 @@ module.exports = async function (context, req) {
       } catch (e) { context.log.error('the onboarding run was not updated from the new hire forms', e); }
     }
     if (changed === 'sign') await logAudit({ subjectType: 'employee', subjectId: run.empId, action: 'newHireFormsSigned', actorEmail: 'new-hire-link', detail: Object.keys(next.signed).join(', ') });
-    return answer(200, page(next));
+    return answer(200, { ...page(next), ...(changed === 'sign' && paychexsend.waiting(run) ? { payroll: true } : {}) });
   } catch (e) {
     if (e instanceof Refused) return answer(e.status, { error: e.message });
     context.log.error('new hire forms failed', e);
