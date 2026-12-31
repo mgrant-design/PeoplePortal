@@ -14,9 +14,17 @@ async function readLink(container, ownerId, blobPath, minutes = 60) {
   const path = String(blobPath || '');
   if (!path.startsWith(ownerId + '/') || path.includes('..')) return '';
   try {
-    return await containerClient(container).getBlockBlobClient(path).generateSasUrl({ permissions: require('@azure/storage-blob').BlobSASPermissions.parse('r'), expiresOn: new Date(Date.now() + minutes * 60000) });
+    return await module.exports.containerClient(container).getBlockBlobClient(path).generateSasUrl({ permissions: require('@azure/storage-blob').BlobSASPermissions.parse('r'), expiresOn: new Date(Date.now() + minutes * 60000) });
   } catch (e) { return ''; }
 }
 const RESUMES = 'parsedresumes', OFFER_FILES = 'offerfiles';
+/* every file kept for one applicant; a file that can't be removed is logged */
+async function removeAll(ownerId, log = () => {}) {
+  if (!process.env.AZURE_STORAGE_CONNECTION_STRING || !/^[\w-]+$/.test(String(ownerId || ''))) return;
+  for (const name of [RESUMES, OFFER_FILES]) {
+    try { const c = module.exports.containerClient(name); for await (const b of c.listBlobsFlat({ prefix: ownerId + '/' })) await c.getBlockBlobClient(b.name).deleteIfExists(); }
+    catch (e) { if (e.statusCode !== 404) log('files not removed from ' + name, e); }
+  }
+}
 
-module.exports = { containerClient, readLink, RESUMES, OFFER_FILES };
+module.exports = { containerClient, readLink, removeAll, RESUMES, OFFER_FILES };

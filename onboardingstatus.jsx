@@ -68,6 +68,7 @@ const obField = { width: '100%', boxSizing: 'border-box', padding: '13px 14px', 
 
 /* IT/HR checks off one account */
 function ObCheckOff({ run, item, onClose, onSaved, flash }) {
+  const login = !item.kind || item.kind === 'login', note = (run.setup || {}).note;   // an app, or something handed over
   const [username, setUsername] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [nudge, setNudge] = useState(false);
@@ -95,13 +96,14 @@ function ObCheckOff({ run, item, onClose, onSaved, flash }) {
         <ul style={{ display: 'inline-block', textAlign: 'left', margin: '16px 0 0', paddingLeft: 22, fontSize: 15, lineHeight: 1.6, color: 'var(--ink-2)' }}>
           {String(item.detail || '').split(' · ').filter(Boolean).map(l => <li key={l}>{l}</li>)}
         </ul>
+        {note && <p style={{ margin: '12px 0 0', fontSize: 15, color: 'var(--ink-2)' }}>{(run.setup.byName || 'Manager') + ': ' + note}</p>}
       </div>
       <div style={{ padding: '20px 30px 0', textAlign: 'left' }}>
-        <label className="pd-lab" htmlFor="ob-user" style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 6 }}>{item.label} User Name (Optional)</label>
-        <input id="ob-user" value={username} onChange={e => setUsername(e.target.value)} style={obField} />
+        {item.kind !== 'item' && <><label className="pd-lab" htmlFor="ob-user" style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 6 }}>{login ? item.label + ' User Name (Optional)' : 'Phone Number or Extension (Optional)'}</label>
+        <input id="ob-user" value={username} onChange={e => setUsername(e.target.value)} style={obField} /></>}
         <label style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10, padding: '13px 14px', border: '1.5px solid ' + (nudge ? 'var(--danger)' : 'var(--line)'), borderRadius: 12, fontSize: 15, fontWeight: 600, lineHeight: 1.3, cursor: 'pointer' }}>
           <input type="checkbox" checked={agreed} onChange={e => { setAgreed(e.target.checked); setNudge(false); }} style={{ width: 20, height: 20, margin: 0, flex: 'none', accentColor: 'var(--accent)' }} />
-          <span>I made this account in {item.label}.</span>
+          <span>{login ? `I made this account in ${item.label}.` : 'This is ready for them.'}</span>
         </label>
       </div>
       <div style={{ padding: '24px 22px 26px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -314,6 +316,8 @@ function ObRun({ run, me, canCheck, focusStep, onChanged, flash }) {
   /* what a step opens: [button, what it does]. A finished step opens what was signed */
   const stepOpens = (s) => {
     if (s.key === 'checkid' && run.canId) return [s.state === 'done' ? '' : 'Check', () => setPop({ kind: 'checkid' })];
+    if (s.key === 'setup' && (run.canId || run.setup)) return [s.state === 'done' ? '' : 'Choose', () => setPop({ kind: 'setup' })];
+    if (s.key === 'meet' && run.meet) return ['', () => setPop({ kind: 'meet' })];
     if (s.key === 'paychex' && canCheck) return [s.state === 'waiting' ? 'Open' : '', () => setPop({ kind: 'paychex' })];
     if (s.payroll && canCheck) return ['Paychex', () => setPop({ kind: 'payroll', form: s.payroll })];
     if (s.file && canCheck) return ['', () => openFile(s.file)];
@@ -329,6 +333,7 @@ function ObRun({ run, me, canCheck, focusStep, onChanged, flash }) {
     if (x.key === 'text' && run.text && run.text.body) return () => setPop({ kind: 'view', what: 'text' });
     if (x.key === 'late' && run.late && run.late.body) return () => setPop({ kind: 'view', what: 'late' });
     if (x.key === 'chat' && x.state === 'done') return () => setPop({ kind: 'view', what: 'chat' });
+    if (x.account && !x.account.auto && !x.account.doneAt && OB().onHold(run)) return null;
     if (x.account && !x.account.auto && (x.account.doneAt || canCheck)) return () => setPop({ kind: 'account', item: x.account });
     if (x.account && x.account.auto && x.account.error) return () => setPop({ kind: 'note', title: x.label, rows: [[x.account.error, '', '', '']], retry: canCheck && !x.account.doneAt });
     if (x.account && x.account.doneAt) return note([[run.workEmail || x.label, OB().stamp(x.account.doneAt), x.account.doneByName, '']]);
@@ -336,7 +341,7 @@ function ObRun({ run, me, canCheck, focusStep, onChanged, flash }) {
   };
   useEffect(() => {
     if (!focusStep) return;
-    if (focusStep === 'accounts') { const next = canCheck && (run.accounts || []).find(a => !a.doneAt && !a.auto); if (next) setPop({ kind: 'account', item: next }); return; }
+    if (focusStep === 'accounts') { const next = canCheck && !OB().onHold(run) && (run.accounts || []).find(a => !a.doneAt && !a.auto); if (next) setPop({ kind: 'account', item: next }); return; }
     if (focusStep === 'npi' && run.provider) return setPop({ kind: 'npi' });
     const found = auto.find(x => x.excl && x.key === focusStep);
     if (found) return setPop({ kind: 'excl', list: found.excl });
@@ -357,7 +362,7 @@ function ObRun({ run, me, canCheck, focusStep, onChanged, flash }) {
           const opens = stepOpens(s), button = opens && opens[0];
           return (
             <div key={s.key} className={'ats-sr ' + (s.state === 'done' ? 'done' : s === current ? 'cur' : 'later') + (opens ? ' op' : '')} onClick={opens ? opens[1] : undefined}>
-              <div className="ats-sn"><span className="ats-nm">{s.label}{s.key === 'checkid' && who && <small>{who}</small>}</span>{s.chip && <span className={'ats-chip' + (s.state === 'done' ? ' ok' : '')}>{s.chip}</span>}</div>
+              <div className="ats-sn"><span className="ats-nm">{s.label}{(s.key === 'checkid' || s.key === 'setup') && who && <small>{who}</small>}</span>{s.chip && <span className={'ats-chip' + (s.state === 'done' ? ' ok' : '')}>{s.chip}</span>}</div>
               <div className="ats-nd">{button ? <button type="button" className="ats-nb" onClick={e => { e.stopPropagation(); opens[1](); }}>{button}</button> : <span className="ats-dt" />}</div>
             </div>
           );
@@ -371,6 +376,8 @@ function ObRun({ run, me, canCheck, focusStep, onChanged, flash }) {
         })}
       </div>
       {pop && pop.kind === 'checkid' && <ObCheckId run={run} me={me} onClose={() => setPop(null)} onSaved={onChanged} flash={flash} />}
+      {pop && pop.kind === 'setup' && <ObSetup run={run} canEdit={!!run.canId} onClose={() => setPop(null)} onSaved={(next) => saved(next, 'Saved. IT and HR have the list.')} flash={flash} />}
+      {pop && pop.kind === 'meet' && <ObMeet run={run} canCheck={canCheck} onClose={() => setPop(null)} onSaved={onChanged} flash={flash} />}
       {pop && pop.kind === 'note' && <ObNote title={pop.title} name={run.name} rows={pop.rows} onClose={() => setPop(null)} footer={pop.retry && <AtsBtn main onClick={() => !retrying && retry()}>{retrying ? 'Trying…' : 'Try Again'}</AtsBtn>} />}
       {pop && pop.kind === 'account' && <ObCheckOff run={run} item={pop.item} onClose={() => setPop(null)} onSaved={(next) => saved(next, pop.item.label + ' marked done.')} flash={flash} />}
       {pop && pop.kind === 'view' && <ObView run={run} what={pop.what} onClose={() => setPop(null)} />}
@@ -463,6 +470,8 @@ function PF({ label, req, children }) {
 }
 
 function NewHireForm({ me, access, offices, onBack, onOpenApplicant }) {
+  const straight = !!(access.flags.isAdmin || access.flags.isHR);   // may skip the offer and start onboarding now
+  const [quiet, setQuiet] = useState(false);
   const depts = (typeof atsDepts === 'function') ? atsDepts() : [];
   const blank = () => ({ name: '', jobTitle: '', dept: depts[0] || '', type: 'FT', payType: 'Hourly', wage: '', office: (offices.includes(me.loc) ? me.loc : offices[0]) || '', phone: '', email: '', startDate: '' });
   const [f, setF] = useState(blank);
@@ -470,6 +479,21 @@ function NewHireForm({ me, access, offices, onBack, onOpenApplicant }) {
   const [sent, setSent] = useState(null);   // the saved applicant's { id, name }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const managers = straight ? atsManagers(f.managerEmail) : [];
+  /* straight to onboarding: their staff record is made and their onboarding starts, with no screening or offer */
+  const startNow = async () => {
+    if (busy || barred) return;
+    if (!ready) return setErr('Fill in every box marked with a star.');
+    if (!f.name.trim().includes(' ')) return setErr('Add their last name.');
+    if (!f.managerEmail) return setErr('Choose their manager.');
+    setBusy('now'); setErr('');
+    const { first, last } = newHireApplicant(f, me, 0, '');
+    try {
+      await pdApi('/api/onboarding', { method: 'POST', body: { action: 'add', hire: { first, last, jobTitle: f.jobTitle, dept: f.dept, office: f.office, startDate: f.startDate, phone: f.phone, email: f.email, provider: !!f.provider, employmentType: f.type === 'PT' ? 'Part-time' : 'Full-time', payType: f.payType, pay: f.wage, managerEmail: f.managerEmail, quiet } } });
+      setSent({ name: (first + ' ' + last).trim(), started: true });
+    } catch (e) { setErr((e && e.message) || 'It could not be started. Try again.'); }
+    setBusy(false);
+  };
   const ready = f.name.trim() && f.jobTitle.trim() && f.email.trim() && f.phone.trim() && f.startDate && f.office;
 
   const typed = newHireApplicant(f, me, 0, '');
@@ -492,11 +516,11 @@ function NewHireForm({ me, access, offices, onBack, onOpenApplicant }) {
       <div className="fade-in pd-plain" style={{ maxWidth: 560, margin: '8px auto' }}>
         <div className="card" style={{ padding: 'clamp(26px,5vw,40px)', textAlign: 'center' }}>
           <div style={{ width: 64, height: 64, margin: '0 auto', borderRadius: '50%', background: 'var(--ok-soft)', color: 'var(--ok)', display: 'grid', placeItems: 'center' }}><Icon name="check" style={{ width: 34, height: 34 }} /></div>
-          <h2 style={{ fontSize: 23, marginTop: 14 }}>Sent to HR</h2>
+          <h2 style={{ fontSize: 23, marginTop: 14 }}>{sent.started ? 'Onboarding Started' : 'Sent to HR'}</h2>
           <p style={{ color: 'var(--ink-2)', fontSize: 14.5, marginTop: 8 }}><b>{sent.name}</b></p>
           <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 22, flexWrap: 'wrap' }}>
-            <button className="btn btn-ghost" onClick={() => { setSent(null); setF(blank()); }}>Add another</button>
-            {onOpenApplicant && <button className="btn btn-ghost" onClick={() => onOpenApplicant(sent.id)}>View applicant</button>}
+            <button className="btn btn-ghost" onClick={() => { setSent(null); setF(blank()); setQuiet(false); }}>Add another</button>
+            {onOpenApplicant && !sent.started && <button className="btn btn-ghost" onClick={() => onOpenApplicant(sent.id)}>View applicant</button>}
             <button className="btn btn-primary" onClick={onBack}>Done</button>
           </div>
         </div>
@@ -522,11 +546,16 @@ function NewHireForm({ me, access, offices, onBack, onOpenApplicant }) {
           <PF label="Pay type"><select value={f.payType} onChange={e => set('payType', e.target.value)} style={{ ..._pf, appearance: 'auto' }}><option>Hourly</option><option>Salary</option></select></PF>
           <PF label={f.payType === 'Salary' ? 'Annual salary' : 'Hourly rate'}><input value={f.wage} onChange={e => set('wage', e.target.value)} placeholder={f.payType === 'Salary' ? '$95,000' : '$38.00 / hr'} style={_pf} /></PF>
         </div>
+        {straight && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14, marginTop: 14 }}>
+          <PF label="Manager"><select value={f.managerEmail || ''} onChange={e => set('managerEmail', e.target.value)} style={{ ..._pf, appearance: 'auto' }}><option value="">—</option>{managers.map(m => <option key={m.id} value={String(m.workEmail).toLowerCase()}>{m.name}</option>)}</select></PF>
+          <PF label="Already works here"><span style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, color: 'var(--ink-2)' }}><input type="checkbox" checked={quiet} onChange={e => setQuiet(e.target.checked)} style={{ width: 20, height: 20 }} />No welcome messages, new hire forms or Google account</span></PF>
+        </div>}
         {before && <div style={{ marginTop: 14 }}><RejectedNote found={before} /></div>}
         {err && <div style={{ fontSize: 13, color: 'var(--danger)', marginTop: 14 }}>{err}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
           <button className="btn btn-ghost" onClick={onBack}>Cancel</button>
-          <button className="btn btn-primary btn-lg" disabled={!ready || busy || barred} onClick={send}><Icon name="mail" /> {busy ? 'Sending…' : 'Send to HR'}</button>
+          {straight && <button className="btn btn-ghost btn-lg" disabled={!!busy || barred} title="No screening and no offer" onClick={startNow}>{busy === 'now' ? 'Starting…' : 'Start Onboarding Now'}</button>}
+          <button className="btn btn-primary btn-lg" disabled={!ready || busy || barred} onClick={send}><Icon name="mail" /> {busy === true ? 'Sending…' : 'Send to HR'}</button>
         </div>
       </div>
     </div>

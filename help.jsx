@@ -1,16 +1,17 @@
 /* help.jsx — dismissible navigation video + contextual help, available on every page. */
 
 const HELP_PAGES = [
-  { id: 'dashboard', label: 'Dashboard', icon: 'grid', desc: 'Your role-aware home. Employees see quick actions; managers & leadership see team stats, headcount by office, and shortcuts.' },
+  { id: 'dashboard', label: 'Dashboard', icon: 'grid', desc: 'Your role-aware home. Employees see quick actions; managers & leadership see team stats, headcount by office, and shortcuts. Welcome to the Team introduces new hires with their photo and answers.' },
+  { id: 'applicants', label: 'Applicants', icon: 'users', desc: 'Everyone applying, from resume to signed offer. First round feedback has the interview questions. Rejecting someone asks how to keep them (Not a Fit, Save for Future or Do Not Hire) and can email them. Edit has Delete, for administrators.' },
   { id: 'people', label: 'People', icon: 'users', desc: 'Find any colleague’s photo, role, office and work contact. Managers & HR can open a full record (Overview, Personal, Employment with regular hours, Availability, Employee relations, Performance, Documents, Offboarding).' },
   { id: 'ask', label: 'Ask Riley', icon: 'sparkle', desc: 'The onboarding assistant. Ask about first day, pay, benefits, logins or time off — it answers instantly and routes anything else to the right person.' },
   { id: 'askhr', label: 'Ask HR', icon: 'shield', desc: 'Management only. Your on-call HR advisor (Harper) for employee relations, discipline, leaves, and wage & hour — plus guides & templates, webinars, and NY/NJ compliance alerts.' },
   { id: 'timeclock', label: 'Time clock', icon: 'clock', desc: 'Clock in/out by location, take breaks, and view your timesheet. Clock-ins are matched to your scheduled shift. Managers approve & export to Paychex.' },
   { id: 'library', label: 'Learning', icon: 'book', desc: 'Trainings assigned to you, with their due dates, and the rest of the library. Managers add trainings, assign them and see who has finished.' },
   { id: 'reviews', label: 'Reviews', icon: 'star', desc: 'Performance reviews. HR/exec set the questions; you complete a self-review; your manager reviews you and shares the results.' },
-  { id: 'onboarding', label: 'Onboarding', icon: 'bolt', desc: 'Managers and HR: the people hired through a signed offer, with each step of their checklist, including the trainings assigned to them.' },
+  { id: 'onboarding', label: 'Onboarding', icon: 'bolt', desc: 'Managers and HR: the people hired through a signed offer, with each step of their checklist, including the trainings assigned to them. The manager chooses the apps, keys and equipment first, then IT and HR check them off. HR can start onboarding with no offer from New Hire.' },
   { id: 'scheduler', label: 'Scheduling', icon: 'calendar', desc: 'Build the week by clicking a slot or dragging a shift, copy a prior week, fill from regular hours, open shifts to claim, and publish. View by team & location.' },
-  { id: 'offboarding', label: 'Offboarding', icon: 'bell', desc: 'Termination & resignation requests with checklist (resignation letter, exit interview) and links to the employee record.' },
+  { id: 'offboarding', label: 'Offboarding', icon: 'bell', desc: 'Termination & resignation requests. Once one is approved, its checklist opens: HR and the office manager each have their own items, and what is left shows in To Do.' },
   { id: 'offices', label: 'Offices', icon: 'building', desc: 'View all locations with live headcounts; add or edit an office.' },
   { id: 'reports', label: 'Reports', icon: 'list', desc: 'Drag-and-drop report builder, headcount charts, and Time & overtime (scheduled vs worked, OT flags, approvals).' },
   { id: 'admin', label: 'Admin', icon: 'key', desc: 'Manage who can print, suspend, terminate, delete, and administer the portal.' },

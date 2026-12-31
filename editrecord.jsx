@@ -61,6 +61,7 @@ const ADMIN_FIELDS = [
   { k: 'leaveType', label: 'Leave type', options: ['', 'Maternity', 'FMLA', 'Disability', 'Workers Comp'], leaveOnly: true },
   { k: 'termDate', label: 'Term date', date: true, termOnly: true },
   { k: 'termReason', label: 'Term reason', termOnly: true },
+  { k: 'doNotHire', label: 'Do Not Hire', options: ['', 'Yes'], termOnly: true },
 ];
 /* managers can't change the fields that decide access and who someone is */
 /* a manager edits their team's contact details, not who reports to whom */

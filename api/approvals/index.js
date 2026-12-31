@@ -6,11 +6,14 @@
         they edit for schedulers; otherwise only themselves.
    POST { action: 'submit', kind, payload } → creates a record (rules in _shared/approval-flow).
    POST { action: 'decide', id, decision, note, option } → decides the current step.
+   GET ?kind=offboardingFile&id=&n= → { url }: an offboarding notice's attachment, for whoever sees the notice.
+   POST { action: 'offboardItem', id, item, values, done } → one item of an approved notice's checklist
+        (_shared/offboarding.js), for HR, administrators and, for theirs, the office manager.
    Every change notifies the next approvers, or the submitter when the flow ends, and
    broadcasts approvals-changed. A finished flow runs EFFECTS[kind] once. */
 
 const { handler, resolveCaller, HttpError } = require('../_shared/caller');
-const { cosmos, queryAll, strip, collPath } = require('../_shared/cosmos');
+const { cosmos, listAll, queryAll, strip, collPath } = require('../_shared/cosmos');
 const { createRecord, decide, currentStep } = require('../_shared/approval-flow');
 const { writeNotice } = require('../_shared/notices');
 const { broadcast } = require('../_shared/push');
@@ -20,6 +23,10 @@ const { reportingTree, offboardingInTree, seesAllOn, scheduleLevel, canScheduleT
 const { describeApproval, KIND_LABEL, dayLabel, time12 } = require('../_shared/approvals-text');
 const uniforms = require('../_shared/uniform-rules');
 const outbound = require('../_shared/outbound');
+const offboarding = require('../_shared/offboarding');
+const files = require('../_shared/announcement-files');
+const blobs = require('../_shared/blobs');
+const OFF_FILES = 'offboardingfiles';
 const texts = require('../_shared/texts');
 /* "Nov 17 8a–4p" */
 const shiftWhen = (s) => `${dayLabel(s.date)} ${time12(s.start)}–${time12(s.end)}`;
@@ -249,8 +256,17 @@ const EFFECTS = {
     if (mover) await tellShiftMoved(ctx, mover, p.office, was, to);
     return { body: `Your change to the ${p.office} week of ${dayLabel(p.weekKey)} was approved and applied.` };
   },
-  async offboarding(record) {
+  async offboarding(record, { context }) {
     const p = record.payload;
+    /* it counts from when they are marked as having left */
+    if (p.doNotHire) {
+      const coll = collPath('roster'), docs = await listAll(coll), now = docs.find(e => e.id === p.empId);
+      if (now) {
+        const r = await cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: { ...strip(now), doNotHire: 'Yes' }, partitionKey: {}, upsert: true, ifMatch: now._etag });
+        if (r.status !== 200 && r.status !== 201) throw new Error('Do Not Hire not saved: ' + r.status);
+        broadcast(context, 'roster-changed', { id: p.empId, action: 'update' });
+      }
+    }
     return { body: `The offboarding notice for ${p.first} ${p.last} (last day ${dayLabel(p.effective)}) is approved.` };
   },
   async timeoff(record, { context, caller: c }) {
@@ -332,17 +348,27 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
     catch (e) { context.log.warn('approval notice failed', e); }
   };
   const label = (r) => KIND_LABEL[r.kind] || 'Request';
+  /* who may open an offboarding notice, and what they are when it comes to its checklist */
+  const doer = { email, name: nameOf(c.me), hr: !!(c.access.flags.isAdmin || c.access.flags.isHR), pay: !!c.access.caps.payroll };
+  const seesNotice = (r) => seesAllOn(c.access, 'offboarding') || offboardingInTree([r.payload], c.me, c.employees).length > 0 || r.submittedBy === email || (offboarding.listed(r) && offboarding.officeManagers(r.payload, c.employees).includes(email));
   const summary = (r) => { const d = describeApproval(r); return [d.who, d.what, d.when].filter(Boolean).join(' · '); };
 
   if (req.method === 'GET') {
     const q = req.query || {};
+    if (q.kind === 'offboardingFile') {
+      const id = String(q.id || ''), got = await cosmos({ verb: 'GET', resId: `${COLL}/docs/${id}`, path: `/${COLL}/docs/${id}`, partitionKey: id }), r = got.status === 200 && got.body.kind === 'offboarding' ? got.body : null;
+      if (!r || !c.access.caps.offboardView || !seesNotice(r)) throw new HttpError(404, 'That attachment is no longer there');
+      const f = (r.payload.attachments || [])[Number(q.n) || 0], url = f && await blobs.readLink(OFF_FILES, id, f.path);
+      if (!url) throw new HttpError(404, 'That attachment is no longer there');
+      return { status: 200, body: { url } };
+    }
     if (q.kind === 'offboarding') {
       const all = (await queryAll(COLL, [['kind', '=', 'offboarding']])).map(strip);
       // offboarding notices for the Offboarding page, scoped like its imported records
       if (!c.access.caps.offboardView) throw new HttpError(403, 'Not allowed to view offboarding');
       const notices = all.filter(r => r.kind === 'offboarding' && r.payload);
-      const shown = seesAllOn(c.access, 'offboarding') ? notices : notices.filter(r => offboardingInTree([r.payload], c.me, c.employees).length || r.submittedBy === email);
-      return { status: 200, body: { offboarding: shown.map(r => ({ ...r.payload, id: r.id, approval: r.status, createdAt: r.createdAt, submittedName: r.submittedName })) } };
+      const shown = notices.filter(seesNotice);
+      return { status: 200, body: { offboarding: shown.map(r => ({ ...r.payload, attachments: (r.payload.attachments || []).map(f => ({ name: f.name })), checklist: offboarding.shown(r, doer, c.employees), id: r.id, approval: r.status, createdAt: r.createdAt, submittedName: r.submittedName })) } };
     }
     if (q.kind === 'uniform') {
       // every uniform order, for the uniform approvers and admins
@@ -390,6 +416,11 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const all = check ? (await queryAll(COLL, [['kind', 'in', ['swapOffer', 'swapAccept']], ['payload.shiftId', '=', String((input.payload || {}).shiftId || '')]])).map(strip) : [];
     const payload = check ? await check(c, input.payload || {}, all) : input.payload;
     let fresh = createRecord({ kind: input.kind, payload, submitter: c.me, employees: c.employees, approvers: (c.support || {}).approvers, now: Date.now() });
+    if (input.kind === 'offboarding' && Array.isArray((input.payload || {}).files) && input.payload.files.length) {
+      const sent = input.payload.files.slice(0, 2), attachments = [];
+      for (const f of sent) { const { name, path } = await files.store(fresh.id, (f || {}).name, (f || {}).contentBase64, OFF_FILES); attachments.push({ name, path }); }
+      fresh = { ...fresh, payload: { ...fresh.payload, attachments } };
+    }
     let record;
     if (input.kind === 'timeoff') {
       // the same days asked twice in the same moment get the same id; the second is refused
@@ -446,6 +477,23 @@ const fn = handler(['GET', 'POST'], async ({ context, req, body }) => {
     }
     broadcast(context, 'approvals-changed', { id: record.id });
     return { status: 200, body: { record } };
+  }
+
+  if (input.action === 'offboardItem') {
+    const id = String(input.id || ''), item = offboarding.ITEMS.find(i => i.key === input.item);
+    for (let i = 0; ; i++) {
+      const got = await cosmos({ verb: 'GET', resId: `${COLL}/docs/${id}`, path: `/${COLL}/docs/${id}`, partitionKey: id });
+      const r = got.status === 200 ? strip(got.body) : null;
+      if (!r || !item || !offboarding.listed(r) || !offboarding.itemsFor(r.payload).includes(item)) throw new HttpError(404, 'That isn’t on the list');
+      if (!offboarding.mayDo(item, r, doer, c.employees)) throw new HttpError(403, item.team === 'hr' ? 'This one is for HR' : 'This one is for the office manager');
+      const out = offboarding.answer(item, (r.checklist || {})[item.key], input.values, { done: input.done === true, who: doer, now: Date.now() });
+      if (out.missing) throw new HttpError(400, 'Still needed: ' + out.missing);
+      const up = await cosmos({ verb: 'POST', resId: COLL, path: `/${COLL}/docs`, body: { ...r, checklist: { ...(r.checklist || {}), [item.key]: out.item } }, partitionKey: id, upsert: true, ifMatch: got.body._etag });
+      if (up.status === 412 && i < 3) continue;   // two people at once: read again, so both are kept
+      if (up.status !== 200 && up.status !== 201) throw new Error('checklist not saved: ' + up.status);
+      broadcast(context, 'approvals-changed', { id });
+      return { status: 200, body: { checklist: offboarding.shown(strip(up.body), doer, c.employees) } };
+    }
   }
 
   if (input.action === 'cancel') {

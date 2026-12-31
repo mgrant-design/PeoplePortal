@@ -253,21 +253,81 @@
     return last.status === 'clear' ? { ...base, state: 'done', chip: 'Clear' } : { ...base, state: 'pending', chip: 'Not Yet' };
   }
 
+  /* ---- Manager Setup: what the hire's manager says they need, from run.setup { at, byName, picks, other, note }.
+     Only a run with asksSetup has the step. Until it is saved, the list of accounts and equipment is on hold ---- */
+  const SETUP = [
+    ['Apps', [['denticon', 'Denticon'], ['nexhealth', 'NexHealth'], ['dosespot', 'DoseSpot']]],
+    ['Financing', [['lendingclub', 'Lending Club / Happens'], ['carecredit', 'CareCredit'], ['cherry', 'Cherry'], ['proceed', 'Proceed']]],
+    ['Keys', [['officekey', 'Office Key'], ['doorkey', 'Door Security Key (MV/HP)'], ['safe', 'Safe Access'], ['fob', 'GC Key Fob']]],
+    ['Equipment', [['headset', 'Headset'], ['phone', 'Phone Number or Extension'], ['laptop', 'Laptop'], ['printer', 'Printer'], ['scanner', 'Scanner']]],
+  ];
+  /* laptops are for managers and remote workers */
+  const laptopFor = (r) => /\b(manager|director|chief|ceo|coo|cfo)\b/i.test(r.role || '') || /remote/i.test(r.office || '');
+  const setupChoices = (r) => SETUP.map(([group, list]) => [group, list.filter(([k]) => k !== 'laptop' || laptopFor(r))]);
+  /* the apps the job usually needs, ticked to begin with */
+  const setupUsual = (r) => accountsFor(r.kind).filter(a => !a.auto).map(a => a.key);
+  /* what IT and HR then have to make or hand over. Anything already done stays on the list */
+  function setupItems(r, { picks, other }) {
+    const had = r.accounts || [], usual = accountsFor(r.kind);
+    const made = SETUP.flatMap(([group, list]) => list.map(([key, label]) => ({ key, label, detail: (usual.find(a => a.key === key) || {}).detail || '', kind: key === 'phone' ? 'phone' : group === 'Apps' || group === 'Financing' ? 'login' : 'item' })))
+      .concat(other ? [{ key: 'other', label: other, detail: '', kind: 'login' }] : []);
+    return had.filter(a => a.auto).concat(made.filter(m => picks.includes(m.key) || m.key === 'other' || had.some(a => a.key === m.key && a.doneAt))
+      .map(m => { const was = had.find(a => a.key === m.key); return was && was.doneAt ? was : m; }));
+  }
+  const onHold = (r) => !!r.asksSetup && !r.setup;
+  function setupStep(r) {
+    const step = { key: 'setup', label: 'Manager Setup', who: r.manager || '' };
+    if (r.setup) return { ...step, state: 'done', chip: 'Done', text: [r.setup.byName, when(r.setup.at)].filter(Boolean).join(' · '), card: 'Done' };
+    return { ...step, state: 'waiting', chip: r.managerEmail ? 'To-Do Sent' : '', text: '', card: r.manager ? 'Waiting on ' + r.manager : 'Waiting' };
+  }
+
+  /* ---- Photo and Bio, from run.meet { at, answers: { key: words }, hidden }. The hire answers from their link ---- */
+  const BIO = [
+    ['work', 'Professional Background', 'Tell us about your professional background. Where have you worked previously, what do you enjoy doing most in your role, or what excited you about joining us?'],
+    ['drive', 'What Motivates You', 'What drives you at work: solving tough problems, helping others, learning new skills, or hitting big goals?'],
+    ['hacks', 'Productivity Hacks', 'Share your favorite time-saving tip, favorite app, or daily routine that keeps you on track.'],
+    ['likes', 'Book, Podcast or Show', 'What’s the best book, podcast, or show you’ve enjoyed recently? We’re always looking for great recommendations!'],
+    ['life', 'Life Outside of Work', 'Hidden talents, hobbies, pets, family, or favorite weekend activities: whatever makes you, you.'],
+  ];
+  function cleanBio(given) {
+    const out = {};
+    BIO.forEach(([k]) => { const x = String((given || {})[k] || '').replace(/\r/g, '').trim().slice(0, 1500); if (x) out[k] = x; });
+    return out;
+  }
+  function meetStep(r) {
+    const step = { key: 'meet', label: 'Photo and Bio' }, m = r.meet;
+    if (!m) return { ...step, ...NOT_BEGUN };
+    return { ...step, state: 'done', chip: m.hidden ? 'Taken Down' : 'Posted', text: when(m.at), card: m.hidden ? 'Taken down' : 'Posted' };
+  }
+  /* on Home from when they send it until a month after they start */
+  const DAY = 864e5;
+  function meetShows(r, now) {
+    if (!r.meet || r.meet.hidden || r.test) return false;
+    const at = Date.parse(r.meet.at), start = Date.parse((r.start || '') + 'T12:00:00Z');
+    return now < Math.max(at, isNaN(start) ? at : start) + 30 * DAY;
+  }
+
   function stepsFor(run) {
     const r = run || {};
     const steps = [];
     const add = (s) => steps.push({ ...s, auto: true });
-    add({ key: 'offer', label: 'Offer Signed', state: 'done', chip: 'Done', text: when(r.signedAt), card: 'Signed ' + when(r.signedAt) });
+    if (r.addedBy) add({ key: 'offer', label: 'Added to Onboarding', state: 'done', chip: 'Done', text: [r.addedBy, when(r.signedAt)].filter(Boolean).join(' · '), card: 'By ' + r.addedBy });
+    else add({ key: 'offer', label: 'Offer Signed', state: 'done', chip: 'Done', text: when(r.signedAt), card: 'Signed ' + when(r.signedAt) });
     const how = (r.record && r.record.how) || 'created';
     add({ key: 'record', label: 'Employee Record Created', state: 'done', chip: how === 'rehired' ? 'Rehired' : how === 'linked' ? 'Linked' : 'Done', text: r.workEmail || '', card: how === 'rehired' ? 'Rehired' : how === 'linked' ? 'Linked to existing record' : 'Done' });
 
+    if (r.asksSetup) steps.push(setupStep(r));
+    /* someone who already works here gets no welcome messages */
+    const quiet = !!r.quiet;
     const e = r.email || {};
-    if (e.outcome === 'sent') add({ key: 'email', label: 'Welcome Email', state: 'done', chip: 'Sent', text: [e.to, time(e.at)].filter(Boolean).join(' · '), card: 'Sent ' + when(e.at) });
+    if (quiet);
+    else if (e.outcome === 'sent') add({ key: 'email', label: 'Welcome Email', state: 'done', chip: 'Sent', text: [e.to, time(e.at)].filter(Boolean).join(' · '), card: 'Sent ' + when(e.at) });
     else if (e.outcome === 'test') add({ key: 'email', label: 'Welcome Email', state: 'done', chip: 'Sent', text: 'Test Inbox · ' + time(e.at), card: 'Sent to test inbox ' + when(e.at) });
     else add(err('email', 'Welcome Email', label('email', e.reason)));
 
     const t = r.text || {};
-    if (t.outcome === 'sent') add({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Sent', text: [t.to, time(t.at)].filter(Boolean).join(' · '), card: 'Sent ' + when(t.at) });
+    if (quiet);
+    else if (t.outcome === 'sent') add({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Sent', text: [t.to, time(t.at)].filter(Boolean).join(' · '), card: 'Sent ' + when(t.at) });
     else if (t.outcome === 'test') add({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Sent', text: 'Test Phones · ' + time(t.at), card: 'Sent to test phones ' + when(t.at) });
     else if (t.outcome === 'skipped') add({ key: 'text', label: 'Welcome Text', state: 'done', chip: 'Skipped', text: 'Didn’t sign up for texts', card: 'Skipped: didn’t sign up for texts' });
     else add(err('text', 'Welcome Text', label('text', t.reason)));
@@ -278,6 +338,7 @@
       const late = lateStep(r);
       if (late) add(late);
     }
+    if (r.asksMeet || r.meet) steps.push(meetStep(r));
     LISTS.forEach(k => add(exclStep(r.excl, k)));
     if (r.provider) {
       add(npiStep(r.npi));
@@ -285,15 +346,16 @@
       if (r.kind === 'dentist') add({ key: 'dea', label: 'DEA Check', state: 'pending', chip: 'Not Checked', text: '', card: 'Not checked' });
     }
 
-    const items = r.accounts || [];
+    const items = r.accounts || [], held = onHold(r);
     const checked = items.filter(a => a.doneAt).length;
     const all = items.length > 0 && checked === items.length;
     const failed = items.find(a => a.error && !a.doneAt);
     const people = items.some(a => !a.auto && !a.doneAt);
-    add({ key: 'accounts', label: 'Accounts', state: all ? 'done' : people ? 'waiting' : failed ? 'error' : 'pending', chip: `${checked} of ${items.length} Done`, text: '',
+    if (held) add({ key: 'accounts', label: 'Accounts', state: 'pending', chip: 'On Hold', text: '', card: r.manager ? 'Waiting on ' + r.manager : 'On hold', items });
+    else if (items.length) add({ key: 'accounts', label: 'Accounts', state: all ? 'done' : people ? 'waiting' : failed ? 'error' : 'pending', chip: `${checked} of ${items.length} Done`, text: '',
       card: all ? 'Done' : people ? 'Waiting on IT/HR' : failed ? failed.error : 'Not created', items });
 
-    add(callStep(r.call));
+    if (!quiet) add(callStep(r.call));
 
     const c = r.chat || {};
     if (c.outcome === 'posted' || c.outcome === 'test') add({ key: 'chat', label: 'Team Recap in Google Chat', state: 'done', chip: 'Posted', text: 'Card · ' + time(c.at), card: '' });
@@ -324,10 +386,10 @@
   const LOGINS = { google: 'Google Account', denticon: 'Denticon Login', nexhealth: 'NexHealth Login', dosespot: 'DoseSpot Login' };
   const ORDER = ['offer', 'record', 'google', 'email', 'text', 'chat', 'npi', 'exfed', 'exst', 'bg', 'license', 'dea', 'denticon', 'nexhealth', 'dosespot', 'call', 'late', 'trainings'];
   function pageFor(run) {
-    const all = stepsFor(run), steps = all.filter(s => !s.auto);
-    const account = (a) => ({ key: a.key, label: LOGINS[a.key] || a.label, account: a, state: a.doneAt ? 'done' : a.error ? 'error' : 'pending', chip: a.doneAt ? 'Created' : a.error ? 'Error' : a.test ? 'Not Created' : 'Not Yet', text: a.error || '', mono: !!a.error });
+    const all = stepsFor(run), steps = all.filter(s => !s.auto), held = onHold(run), place = (k) => { const i = ORDER.indexOf(k); return i < 0 ? ORDER.indexOf('call') - .5 : i; };
+    const account = (a) => ({ key: a.key, label: LOGINS[a.key] || a.label, account: a, state: a.doneAt ? 'done' : a.error ? 'error' : 'pending', chip: a.doneAt ? (a.kind === 'item' ? 'Given' : a.kind === 'phone' ? 'Set Up' : 'Created') : a.error ? 'Error' : a.test ? 'Not Created' : held && !a.auto ? 'On Hold' : 'Not Yet', text: a.error || '', mono: !!a.error });
     const auto = all.filter(s => s.auto).flatMap(s => (s.key === 'accounts' ? s.items.map(account) : [{ ...s, label: NAMES[s.key] || s.label }]))
-      .sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
+      .sort((a, b) => place(a.key) - place(b.key));
     const counted = steps.length ? steps : auto, done = counted.filter(s => s.state === 'done').length;
     return { steps, auto, done, of: counted.length, current: steps.find(s => s.state !== 'done') || null };
   }
@@ -350,7 +412,7 @@
   /* the days payday can be, for the pay notice (Organization page, New Hire Forms) */
   const PAYDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-  const api = { paychexParts, paychexWaits, paychexShown, PAYDAYS, ACCOUNTS, IDS, idBoxes, idLacks, idDocs, roleKind, accountsFor, stepsFor, currentStep, pageFor, exclLatest, exclName, exclOpen, exclNext, exclReviewed, npiDiffs, when, time, stamp };
+  const api = { SETUP, setupChoices, setupUsual, setupItems, onHold, BIO, cleanBio, meetShows, paychexParts, paychexWaits, paychexShown, PAYDAYS, ACCOUNTS, IDS, idBoxes, idLacks, idDocs, roleKind, accountsFor, stepsFor, currentStep, pageFor, exclLatest, exclName, exclOpen, exclNext, exclReviewed, npiDiffs, when, time, stamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_ONBOARDING = api;
 })();

@@ -80,6 +80,11 @@ const PAYLOADS = {
       empId: emp.id, first: emp.first || '', last: emp.last || '', department: emp.department || '', jobTitle: emp.jobTitle || '',
       location: emp.location || '', manager: mgr ? nameOf(mgr) : '', requestedBy: nameOf(submitter),
       termStatus: p.termStatus, effective: p.effective, notes: String(p.notes || '').slice(0, 2000),
+      managerEmail: lower(emp.managerEmail), provider: emp.provider ? 'Yes' : 'No', phone: emp.mobile || '', address: emp.address || '',
+      email: String(p.email || emp.personalEmail || '').trim().slice(0, 160),
+      ...(ISO_DAY.test(p.resignationLetter || '') ? { resignationLetter: p.resignationLetter } : {}),
+      ...(p.doNotHire === true && p.termStatus === 'Terminated' ? { doNotHire: true } : {}),
+      list: true,   // what has to be done opens as a checklist once this is approved (_shared/offboarding.js)
     };
   },
 };

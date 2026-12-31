@@ -38,8 +38,9 @@ function looksLike(ext, buf) {
   }
 }
 
-/* store one file under the announcement it is for → the attachment to save on it */
-async function store(announcementId, filename, contentBase64) {
+/* store one file under the announcement it is for → the attachment to save on it. Offboarding notices keep
+   their files the same way, in a container of their own */
+async function store(announcementId, filename, contentBase64, container = FILES) {
   if (!/^[\w-]{1,60}$/.test(announcementId)) throw new HttpError(400, 'Not an announcement');
   const name = cleanName(filename), ext = extOf(name), type = typeOf(ext);
   if (!type) throw new HttpError(400, 'Attach a picture (JPG, PNG, GIF or WebP), or a PDF, Word, Excel, PowerPoint, text or CSV file');
@@ -52,7 +53,7 @@ async function store(announcementId, filename, contentBase64) {
   const safe = name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-120);
   const path = `${announcementId}/${Date.now().toString(36)}${crypto.randomBytes(5).toString('hex')}-${safe}`;
   const kind = Object.hasOwn(IMAGES, ext) ? 'image' : 'file';
-  const box = blobs.containerClient(FILES);
+  const box = blobs.containerClient(container);
   await box.createIfNotExists();
   // pictures and PDFs open in the browser; everything else is only ever downloaded
   const how = kind === 'image' || ext === 'pdf' ? 'inline' : 'attachment';

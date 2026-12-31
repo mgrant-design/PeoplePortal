@@ -3,7 +3,8 @@
 
    1. Applicant hard-delete (3-year rule): any `applicants` doc with rejected === true
       and rejectedAt older than 3 years is permanently removed — the Cosmos doc AND its
-      résumé blobs in the `parsedresumes` container. A final audit entry records that the
+      résumé blobs in the `parsedresumes` container. Someone marked Do Not Hire keeps only
+      their name, email and phone number, so that the list still works. A final audit entry records that the
       deletion happened (id only, no name/PII), then the applicant record is gone for good.
 
    2. Audit log prune (7-year rule): auditLog entries older than 7 years are deleted.
@@ -51,13 +52,22 @@ async function sweepExpiredApplicants(context, resumeBlobs, { now, dryRun }) {
   catch (e) { result.errors.push('list applicants: ' + e.message); return result; }
 
   const cutoff = now - THREE_YEARS_MS;
-  const expired = docs.filter(d => d.rejected && d.rejectedAt && Number(d.rejectedAt) <= cutoff);
+  const expired = docs.filter(d => d.rejected && !d.kept && d.rejectedAt && Number(d.rejectedAt) <= cutoff);
   result.checked = expired.length;
 
   if (dryRun) { result.wouldDelete = expired.map(d => d.id); return result; }
   for (const doc of expired) {
     try {
       await deleteResumeBlobs(resumeBlobs, doc.resumes);
+      if (doc.outcome === 'never') {
+        const keep = { rejected: true, outcome: 'never', kept: true };
+        for (const k of ['id', 'office', 'name', 'first', 'last', 'email', 'phone', 'role', 'stage', 'at', 'applied', 'rejectedAt', 'rejectedFrom']) if (doc[k] !== undefined) keep[k] = doc[k];
+        const up = await cosmos({ verb: 'POST', resId: APPLICANTS, path: `/${APPLICANTS}/docs`, body: keep, partitionKey: doc.office, upsert: true });
+        if (up.status !== 200 && up.status !== 201) throw new Error('trim failed: ' + up.status);
+        await logAudit({ subjectType: 'applicant', subjectId: doc.id, action: 'deleted', actorEmail: 'system:retentionCleanup', detail: 'Everything but the Do Not Hire entry deleted at 3-year retention limit' });
+        result.deleted++;
+        continue;
+      }
       const del = await cosmos({ verb: 'DELETE', resId: `${APPLICANTS}/docs/${doc.id}`, path: `/${APPLICANTS}/docs/${doc.id}`, partitionKey: doc.office });
       if (del.status !== 200 && del.status !== 204) throw new Error('delete failed: ' + del.status);
       // Written AFTER the delete succeeds, so the log's own record of the deletion is

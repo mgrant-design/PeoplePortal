@@ -1087,7 +1087,7 @@ div:has(> .sched-aside.nar){flex-wrap:wrap}
 .ats-pf{flex:none;display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--line)}
 
 .ats-sr.op .ats-nb{position:relative}
-.ats-ov{display:grid;z-index:80}
+.ats-ov{display:grid;grid-template-columns:minmax(0,1fr);z-index:80}
 .ats-pop.narrow{width:360px}.ats-pop.narrow .ats-ph{border-bottom:0}
 .ats-pf{flex-wrap:wrap}.ats-pf .ats-fld{width:200px}.ats-sp{flex:1}
 .ats-pre{white-space:pre-wrap;line-height:1.6}
@@ -1342,3 +1342,38 @@ button.ob-au{cursor:pointer}button.ob-au:hover{background:var(--surface-2)}
 .ob-padb{display:flex;gap:8px}.ob-padb span{flex:1}
 @media(max-width:899px){.ob-pg{height:auto;grid-template-columns:minmax(0,1fr)}.ob-list{overflow:visible}.ob-one .ats-stages{grid-auto-rows:minmax(44px,auto)}}
 @media(max-width:560px){.ob-head{flex-wrap:wrap}.ob-head h1{flex-basis:100%}.ob-auto{display:block}.ob-sig{margin-bottom:12px}.ats-pop .ats-fm.ob-id>label{grid-column:span 3!important}.ats-pop .ats-fm.ob-id>label:first-child{grid-column:1/-1!important}}
+
+/* rejecting: the three ways to keep someone, and the email */
+.ats-opts{display:grid;gap:8px}.ats-opts button{display:block;width:100%;padding:10px 16px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;text-align:center;cursor:pointer}
+.ats-opts button:hover{border-color:var(--accent)}.ats-opts button[aria-checked=true]{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent)}
+.ats-opts b{display:block;font-size:15.5px;font-weight:700;line-height:20px}.ats-opts span{display:block;font-size:13.5px;line-height:18px;color:var(--ink-2)}
+.ats-tell{margin-top:14px;font-size:14px}.ats-tell .ats-ck{justify-content:center;padding:0;font-weight:600}.ats-tell p{margin:6px 0 0;font-size:13.5px;line-height:19px;color:var(--ink-2);text-wrap:balance}
+.ats-chb{border:0;cursor:pointer}.ats-chb:hover{text-decoration:underline}
+/* the interview questions */
+.ats-ask h3{margin:0;font-size:16px;line-height:20px}.ats-pop .ats-ask label{display:flex;flex-direction:column;justify-content:flex-end}.ats-pop.wide .ats-fm.ats-mine textarea.ats-fld{flex:none;height:72px}.ats-pop .ats-ask label>span{text-wrap:balance}
+.ats-ask label.w .ats-fld{width:220px;margin:0 auto}
+.ats-qa summary{display:inline-block;color:var(--accent-text);font-weight:600;cursor:pointer}.ats-qa dl{margin:6px 0 0;display:grid;gap:8px;text-align:left}.ats-qa dt{font-weight:600}.ats-qa dd{margin:0;white-space:pre-wrap}
+/* what a new hire needs, chosen by their manager */
+.ob-ask{margin:0 0 12px;font-size:15px}
+.ob-gear{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;text-align:left}.ob-gear fieldset{margin:0;padding:8px 14px 10px;border:1.5px solid var(--line);border-radius:14px}
+.ob-gear legend{padding:0 6px;font-size:14px;font-weight:700}.ob-gear label{display:flex;align-items:center;gap:10px;padding:4px 0;font-size:14.5px;line-height:19px;cursor:pointer}.ob-gear input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--accent)}
+@media(max-width:560px){.ob-gear{grid-template-columns:1fr}}
+/* Welcome to the Team on Home */
+.wt{padding:var(--pad);margin-bottom:var(--gap)}.wt h2{margin:0 0 14px;font-size:18px}
+.wt-list{display:flex;flex-wrap:wrap;gap:14px}.wt-one{flex:0 1 190px;display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 12px;border:1px solid var(--line);border-radius:18px;text-align:center}
+.wt-one>button{display:flex;flex-direction:column;align-items:center;flex:1;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}.wt-one>button:hover b{text-decoration:underline}
+.wt-one b{margin-top:10px;font-size:15.5px}.wt-one span,.wt-one small{font-size:13px;line-height:18px;color:var(--ink-2)}.wt .btn,.wt-pop .btn{text-decoration:none}.wt-one .btn{padding:7px 14px;font-size:13px}
+.wt-ov{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:20px;background:rgba(20,25,35,.45)}
+.wt-pop{position:relative;width:min(540px,100%);max-height:calc(100dvh - 40px);overflow-y:auto;box-sizing:border-box;padding:28px;text-align:center;border-radius:22px;box-shadow:var(--shadow-lg)}
+.wt-pop .ats-x{position:absolute;right:16px;top:14px;margin:0}.wt-pop>h2{margin:14px 0 2px;font-size:24px}.wt-pop>p{margin:0 0 16px;color:var(--ink-2)}
+.wt-pop>.btn{margin-top:20px}.wt-pop>:is(img,.avatar){margin:0 auto;display:grid}
+.wt-bio{margin:0;display:grid;gap:12px;text-align:left}.wt-bio dt{font-size:14px;font-weight:700}.wt-bio dd{margin:2px 0 0;font-size:15px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+/* offboarding: who is leaving, and what has to be done */
+.off-who{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px 14px;padding:12px 14px;border-radius:var(--r-md);background:var(--surface-2);font-size:13.5px}.off-who dt{font-size:12px;color:var(--ink-2)}.off-who dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.off-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:14px;align-items:start;margin-top:14px}.off-list section{padding:4px 16px 8px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface)}
+.off-list h3{display:flex;justify-content:space-between;align-items:baseline;margin:10px 0 4px;font-size:15px}.off-list h3 span{font-size:13px;font-weight:600;color:var(--ink-2)}
+.off-it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;padding:11px 0;border-top:1px solid var(--line-soft)}
+.off-n b{font-size:14.5px}.off-n span{margin-left:8px;font-size:13px;color:var(--ink-2)}.off-it.y .off-n b{color:var(--ink-2)}
+.off-f{grid-column:1;display:grid;gap:6px;font-size:13.5px}.off-f label{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.off-f p{margin:0;font-size:12.5px;line-height:1.45;color:var(--ink-2);overflow-wrap:anywhere}.off-f .ats-fld{width:150px}
+.off-yn{display:inline-flex;gap:6px}.off-yn button{min-width:52px;padding:5px 10px;border:1.5px solid var(--line);border-radius:var(--r-pill);background:var(--surface);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}.off-yn button[aria-pressed=true]{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+.off-d{grid-column:2;grid-row:1 / 3;display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:92px}.off-d small{font-size:12px;color:var(--ink-2);text-align:right}.off-u{border:0;padding:0;background:none;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}

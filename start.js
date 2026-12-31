@@ -5,7 +5,7 @@
    start-ask.js Ask a Question. Every page of answers is saved as they leave it, so the same link opens where
    they left off. What is typed on the open page is in D until then; nothing is kept in the browser. */
 const R=window.PD_START_RULES,TOKEN=new URLSearchParams(location.search).get('t')||'';
-let C=null,V=null,DAY={},EMAILED=false,LOC='en-US';
+let C=null,V=null,DAY={},EMAILED=false,MET=false,LOC='en-US';
 /* where they are: the page, whether it was opened from the last page to fix something, and what they typed on it */
 let at='hello',ret='',review=false,fixing=false,D={},drawing=null,wide=null,problem='',shot=null,took=false;
 
@@ -32,7 +32,7 @@ let line=Promise.resolve(),waiting=0;
 function save(body,back){waiting++;
   const job=line.then(()=>send(body)).then(j=>{waiting--;if(!waiting)take(j);return j;},e=>{waiting--;problem=e.message;if(back){const typed=body.values||{};D={...typed};delete V.ok[back];go(back,{keep:1});}else show();throw e;});
   line=job.catch(()=>{});return job;}
-const take=j=>{C=j.c;V=j.v;DAY=j.day;EMAILED=!!j.emailed;V.ok??={};V.skip??={};V.signed??={};};
+const take=j=>{C=j.c;V=j.v;DAY=j.day;EMAILED=!!j.emailed;MET=!!j.meet;V.ok??={};V.skip??={};V.signed??={};};
 
 /* ---- a Social Security number shows as dots, and as itself only while the eye is held ---- */
 const dash=d=>d.slice(0,3)+(d.length>3?'-'+d.slice(3,5):'')+(d.length>5?'-'+d.slice(5):''),dots=x=>String(x||'').replace(/\d/g,'•');
@@ -143,7 +143,7 @@ function body(q){const v=all();
   if(review)return '<div class="gpol">'+[...new Set(R.asked(V,C).map(x=>x.part))].filter(p=>p!=='Read and Sign').map(p=>'<div><div><b>'+p+'</b></div><button type="button" class="btn ats-sm btn-ghost" data-part="'+p+'">Change</button></div>').join('')+'</div>';
   const t=/^(\d+):(\d+)\s*([AP])M$/i.exec(DAY.arrival||''),time=t?new Date(2000,0,1,(+t[1]%12)+(/p/i.test(t[3])?12:0),+t[2]).toLocaleTimeString(LOC,{hour:'numeric',minute:'2-digit'}):'';
   const day=[...(DAY.start?[[CAL,date(DAY.start,{weekday:'short',month:'short',day:'numeric'})+(time?(/^(ar|fa)/.test(LOC)?'، ':', ')+time:'')]]:[]),...(DAY.address?[[PIN,esc([DAY.address,DAY.city].filter(Boolean).join(', '))]]:[]),...(DAY.parking?[[CAR,esc(DAY.parking)]]:[]),...(DAY.manager?[[WHO,esc(DAY.manager)+', Manager']]:[]),[IDC,'Bring ID'],...(C.firstPay?[[BANK,'First Paycheck '+date(C.firstPay,{weekday:'short',month:'short',day:'numeric'})]]:[])];
-  return '<div class="ghi"><section><h3>Completed</h3><ul class="y">'+R.forms(V,C).map(f=>li([TICK,f[1]])).join('')+(EMAILED?li([TICK,'Signed Copy Emailed']):'')+'</ul></section><section><h3>First Day</h3><ul>'+day.map(li).join('')+'</ul></section></div>';}
+  return '<div class="ghi"><section><h3>Completed</h3><ul class="y">'+R.forms(V,C).map(f=>li([TICK,f[1]])).join('')+(EMAILED?li([TICK,'Signed Copy Emailed']):'')+'</ul></section><section><h3>First Day</h3><ul>'+day.map(li).join('')+'</ul></section></div><div class="gmt"><a class="btn '+(MET?'btn-ghost':'btn-primary')+'" href="/meet?t='+TOKEN+'">'+(MET?'Photo and Bio':'Add Your Photo and Bio')+'</a></div>';}
 
 function talk(){const g=LANGS.find(x=>x[1]===code())||LANGS[0];LOC=g[3];document.documentElement.lang=box.lang=lgb.lang=g[1];box.dir=g[2]?'rtl':'ltr';lgb.lastElementChild.textContent=g[0];document.getElementById('who').textContent=say('New Hire',g[1]);askTalk();}
 function show(){if(at==='emer'&&V.married==='Yes'&&V.rel==null&&D.rel==null)D.rel='Spouse';talk();

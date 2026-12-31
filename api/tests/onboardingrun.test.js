@@ -84,6 +84,8 @@ test('IT/HR check an account off with who and when; a manager sees the run but c
   const st = store();
   await started(st);
   const asHal = loadEndpoint('onboarding', { identity: { email: hal.workEmail }, employees: [hal, mia, eli, newb], support, cosmos: st.cosmos });
+  assert.equal((await asHal.call({ method: 'POST', body: { action: 'check', id: 'onb-n1', item: 'denticon' } })).status, 409);   // on hold until the manager has chosen
+  assert.equal((await asHal.call({ method: 'POST', body: { action: 'setup', id: 'onb-n1', picks: ['denticon'] } })).status, 200);
   const r = await asHal.call({ method: 'POST', body: { action: 'check', id: 'onb-n1', item: 'denticon', username: 'jalvarez' } });
   assert.equal(r.status, 200);
   const item = r.body.run.accounts.find(a => a.key === 'denticon');
@@ -155,7 +157,8 @@ test('in Test mode no Google account is made: what would be made goes to the Out
     const entry = outbox.find(o => o.channel === 'account');
     assert.ok(entry); assert.match(entry.body, /jordan\.alvarez@puredental\.com/); assert.match(entry.body, /clinical@puredental\.com, hygiene@puredental\.com/);
     const acc = R.stepsFor(run).find(s => s.key === 'accounts');
-    assert.equal(acc.chip, '0 of 2 Done');
+    assert.equal(acc.chip, 'On Hold');
+    assert.equal(R.stepsFor({ ...run, setup: { at: '2027-01-01T00:00:00Z' } }).find(s => s.key === 'accounts').chip, '0 of 2 Done');
   } finally { process.env.NOTIFY_MODE = prev; }
 });
 test('the sign-in email has the work email, the temporary password and a Sign In button', () => {

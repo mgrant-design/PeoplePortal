@@ -5,6 +5,7 @@
    build({ first, role, office, start, arrival, manager, managerTitle }, { base })
      office: the office record ({ name, address, city, state, zip, phone, parking })
      formsLink: the link to their new hire forms, or ''
+     meetLink: the link to their photo and bio, for someone with no forms, or ''
      start: '2027-01-05'; arrival: '8:00 AM' or '' when nobody has set one
    → { subject, html, text } */
 
@@ -103,7 +104,7 @@ ${calUrl ? pill(calUrl, 'Add to Calendar') : ''}${remote ? '' : pill(mapsUrl, 'O
 </tr></table>
 </td></tr>
 
-${h.formsLink ? `<tr><td align="center" style="padding:20px 24px 0;text-align:center;font-family:${FONT}">${button(h.formsLink, 'New Hire Paperwork')}<div style="margin-top:8px;font-size:13px;line-height:18px;color:#6b7581">It takes about 5 minutes.</div></td></tr>` : ''}
+${h.formsLink ? `<tr><td align="center" style="padding:20px 24px 0;text-align:center;font-family:${FONT}">${button(h.formsLink, 'New Hire Paperwork')}<div style="margin-top:8px;font-size:13px;line-height:18px;color:#6b7581">It takes about 5 minutes.</div></td></tr>` : ''}${h.meetLink ? `<tr><td align="center" style="padding:20px 24px 0;text-align:center;font-family:${FONT}">${button(h.meetLink, 'Add Your Photo and Bio')}<div style="margin-top:8px;font-size:13px;line-height:18px;color:#6b7581">It introduces you to the team.</div></td></tr>` : ''}
 <tr><td style="padding:20px 16px 0">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr>${tiles}</tr></table>
 </td></tr>
@@ -196,7 +197,7 @@ function signedForms(h, { base = 'https://peopleportal.puredental.com' } = {}) {
 </tr></table>
 <div style="font-size:31px;line-height:37px;font-weight:650;letter-spacing:-0.022em;margin-top:14px;color:#ffffff">Your forms are signed, ${esc(h.first)}.</div>
 </td></tr>
-<tr><td align="center" style="padding:26px 24px ${files.length ? 8 : 26}px;font-family:${FONT};text-align:center">${button(h.link, 'Open Your Forms')}</td></tr>
+<tr><td align="center" style="padding:26px 24px ${files.length ? 8 : 26}px;font-family:${FONT};text-align:center">${button(h.link, 'Open Your Forms')}${h.meet ? `<div style="margin-top:16px;font-size:15px;line-height:22px;color:#3d4652">One more thing: <a href="${esc(h.link.replace('/start?', '/meet?'))}" style="color:#1f6594;font-weight:600">Add Your Photo and Bio</a></div>` : ''}</td></tr>
 ${files.length ? `<tr><td align="center" style="padding:10px 24px 24px;font-family:${FONT};font-size:15px;line-height:28px;text-align:center">${files.map(([t, u]) => `<a href="${esc(u)}" style="color:#1f6594;font-weight:600">${t}</a>`).join('<br>')}</td></tr>` : ''}
 </table>
 </td></tr>

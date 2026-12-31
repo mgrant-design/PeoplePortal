@@ -1,0 +1,23 @@
+/* meet.css — a new hire's photo and bio (meet.html), on top of styles.css and start.css */
+.ob.mt{max-width:860px;margin:0 auto}
+.ob.mt .ats-one{height:auto;min-height:0;overflow:hidden}
+.mt-lang{max-width:860px;margin:0 auto 10px;display:flex;justify-content:flex-end}.mt-lang select{width:auto;height:36px}
+.mt-in{padding:22px 26px 26px;white-space:normal}
+.mt-in h2{margin:0;text-align:center;font-size:26px;line-height:1.2}
+.mt-in>p{margin:6px auto 0;max-width:560px;text-align:center;font-size:15px;line-height:1.5;color:var(--ink-2);text-wrap:balance}
+.mt-ph{display:grid;grid-template-columns:260px minmax(0,1fr);align-items:center;gap:26px;margin:22px 0 24px}
+.mt-fr{position:relative;width:260px;height:260px;border-radius:24px;overflow:hidden;background:#87ceeb;touch-action:none}
+.mt-fr canvas{display:block;width:100%;height:100%}.mt-fr.on{cursor:grab}.mt-fr.on:active{cursor:grabbing}
+.mt-fr svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;color:#fff}
+.mt-fr:not(.on) svg path{fill:rgba(255,255,255,.55)}.mt-fr.on svg path{fill:none;stroke:rgba(255,255,255,.85);stroke-width:1.2;stroke-dasharray:3 3}.mt-fr.done svg{display:none}
+.mt-fr .spin{position:absolute;left:50%;top:50%;margin:-14px;width:28px;height:28px;border:3px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%}
+.mt-side b{display:block;font-size:17px}.mt-side p{margin:4px 0 14px;font-size:14px;line-height:1.5;color:var(--ink-2)}
+.mt-side .btn+.btn{margin-inline-start:8px}
+.mt-side label{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:14px;font-weight:600}.mt-side input[type=range]{flex:1;max-width:220px;accent-color:var(--accent)}.mt-side input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
+.mt-q{display:block;margin-top:16px}.mt-q b{display:block;font-size:15px}.mt-q span{display:block;margin:2px 0 6px;font-size:14px;line-height:1.45;color:var(--ink-2)}
+.mt-q textarea{display:block;width:100%;height:84px;resize:vertical;line-height:1.5;font-size:15px}
+.mt-ft{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;margin-top:22px}.mt-ft .bad{flex-basis:100%;margin:0;text-align:center;font-weight:600;color:var(--danger)}.mt-ft .bad:empty{display:none}
+.mt-ft .btn{min-width:140px;justify-content:center}
+.mt-in small{display:block;margin-top:12px;text-align:center;font-size:13px;color:var(--ink-2)}
+.mt-ok .mt-fr{margin:22px auto 4px}
+@media(max-width:640px){.mt-in{padding:18px 16px 20px}.mt-ph{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center;gap:16px}.mt-side label{justify-content:center}}

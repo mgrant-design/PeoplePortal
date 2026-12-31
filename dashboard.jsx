@@ -67,6 +67,7 @@ function Dashboard({ me, access, employees, onNav, onOpenEmp }) {
           <p style={{ color: 'var(--ink-2)', fontSize: 15.5, marginTop: 10, maxWidth: 540, lineHeight: 1.5 }}>You’re a <b style={{ color: 'var(--ink)' }}>{me.jobTitle}</b> at Pure Dental {me.loc}. Here’s your space.</p>
         </div>
         <DashAnnouncements access={access} />
+        <WelcomeTeam me={me} />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(220px,1fr))', gap: 'var(--gap)' }}>
           {tiles.map(t => (
             <button key={t.id} className="card task-card" onClick={() => onNav(t.id)} style={{ textAlign: 'left', padding: 'var(--pad)', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 10 }}
@@ -120,6 +121,7 @@ function Dashboard({ me, access, employees, onNav, onOpenEmp }) {
 
       <DashBanners />
       <DashAnnouncements access={access} />
+        <WelcomeTeam me={me} />
 
       <div className="statgrid" style={{ marginBottom: 'var(--gap)' }}>
         <StatCard icon="users" label="Active team members" value={active.length} sub={`${team.length - active.length} inactive`} />

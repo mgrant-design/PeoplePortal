@@ -38,6 +38,7 @@ async function employeeFromApplicant(rec, by) {
   const manager = people.find(e => lower(e.workEmail) && lower(e.workEmail) === lower(managerEmail));
   const employmentType = EMPLOYMENT_TYPES.includes(offer.employmentType) ? offer.employmentType : '';
   if (known && known.status !== 'Terminated') return { employee: known, created: false };
+  if (known && known.doNotHire === 'Yes') throw new Error('this person is on the Do Not Hire list');
   if (known) {
     // a rehire comes back on their old record, active again, with the new offer's terms
     const back = {

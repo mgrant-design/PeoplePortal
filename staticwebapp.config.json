@@ -28,6 +28,7 @@
     { "route": "/text-signup", "rewrite": "/text-signup.html" },
     { "route": "/interview-time", "rewrite": "/interview-time.html" },
     { "route": "/start", "rewrite": "/start.html" },
+    { "route": "/meet", "rewrite": "/meet.html" },
     { "route": "/*.js", "headers": { "Cache-Control": "no-cache, must-revalidate" } },
     { "route": "/*.jsx", "headers": { "Cache-Control": "no-cache, must-revalidate" } },
     { "route": "/*.css", "headers": { "Cache-Control": "no-cache, must-revalidate" } },

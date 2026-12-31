@@ -12,7 +12,8 @@ const { atsAt, ATS_KINDS } = require('./hiring-rules');
 const { describeApproval, KIND_LABEL } = require('./approvals-text');
 const { currentStep } = require('./approval-flow');
 const { easternAt } = require('./retell');
-const { exclOpen, paychexWaits } = require('./onboarding-rules');
+const offboarding = require('./offboarding');
+const { exclOpen, paychexWaits, onHold } = require('./onboarding-rules');
 const { isActive } = require('./access-rules');
 const { accessFor } = require('./caller');
 
@@ -59,11 +60,15 @@ function hiringItems(applicants, person, { approver, now = Date.now() }) {
 /* new hires. The hire's manager checks their ID once every form is signed; forms signed by hand are looked
    over and typed into Paychex by HR */
 const ONBOARDING = 'onboarding-run';
-function onboardingItems(runs, person) {
+function onboardingItems(runs, person, now = Date.now()) {
   const email = lower(person.email), out = [];
   for (const r of runs) {
     const f = r.forms || {}, at = f.signedAt, add = (key, title, line, since = at, step) => out.push({ id: `${key}:${r.id}:${since}`, kind: 'todo', category: 'action', toEmail: email, title: `${title} · ${r.name}`, body: aboutLine(r), since, line: `${line}: ${chatLine(r)}`,
       createdAt: new Date(since).toISOString(), read: false, deepLink: { view: 'onboarding', run: r.id, step: step || (key === 'checkid' ? 'checkid' : 'form-tax') } });
+    /* the manager says what they need; then IT and HR have the list. Without a manager on file, HR does both */
+    const asked = Date.parse(r.createdAt) || now, left = (r.accounts || []).filter(a => !a.auto && !a.doneAt);
+    if (onHold(r) && (r.managerEmail ? lower(r.managerEmail) === email : person.hr)) add('setup', 'Manager Setup', 'New hire waiting for what they need', asked, 'setup');
+    if (r.asksSetup && r.setup && left.length && (person.hr || person.it)) add('gear', 'New Hire Setup', `${left.length === 1 ? '1 item' : left.length + ' items'} to set up`, Date.parse(r.setup.at), 'accounts');
     if (person.hr) for (const k of ['fed', 'st']) if (exclOpen(r.excl, k).length) add('excl' + k, 'Exclusion List Match', 'Exclusion list match to look at', (r.excl.last || r.excl.during || r.excl.before).at, 'ex' + k);
     if (!at) continue;
     if (!r.check && lower(r.managerEmail) === email) add('checkid', 'Check ID', 'ID to check');
@@ -72,6 +77,24 @@ function onboardingItems(runs, person) {
     if (f.paper && person.hr && !((f.entered || {}).tax && (f.entered || {}).dd)) add('paper', 'Paper Forms', 'Paper forms to look over');
   }
   return out;
+}
+
+/* someone is leaving: HR and the office manager each have their own part of the list */
+function leavingItems(notices, person, employees) {
+  const email = lower(person.email), out = [];
+  for (const r of notices.filter(offboarding.listed)) {
+    const p = r.payload, mine = [...(person.hr ? ['hr'] : []), ...(offboarding.officeManagers(p, employees).includes(email) ? ['om'] : [])], n = mine.reduce((t, k) => t + offboarding.left(r, k).length, 0);
+    if (!n) continue;
+    const since = offboarding.openedAt(r), name = `${p.first || ''} ${p.last || ''}`.trim(), items = n === 1 ? '1 item' : n + ' items';
+    out.push({ id: `leaving:${r.id}:${since}`, kind: 'todo', category: 'action', toEmail: email, title: `Offboarding · ${name}`, body: `${items} left · Last day ${when(p.effective)}`, since, line: `Offboarding, ${items} left: ${[name, p.jobTitle, p.location].filter(Boolean).join(', ')}`,
+      createdAt: new Date(since).toISOString(), read: false, deepLink: { view: 'offboarding' } });
+  }
+  return out;
+}
+let going = { at: 0, docs: null };
+async function leaving({ after = 0 } = {}) {
+  if (Date.now() - going.at > 10000 || going.at < after) going = { at: Date.now(), docs: db.queryAll(db.collPath('approvals'), [['kind', '=', 'offboarding'], ['status', '=', 'approved']]).then(docs => docs.map(db.strip)) };
+  try { return await going.docs; } catch (e) { going = { at: 0, docs: null }; throw e; }
 }
 
 /* ---- reading the records ----
@@ -103,18 +126,19 @@ async function withAnswers(docs, log = () => {}) {
   return docs;
 }
 
-/* one person's items; c: the resolved caller's { employees, support }; hired: the onboarding runs */
-function forPerson(docs, employee, c, hired = []) {
+/* one person's items; c: the resolved caller's { employees, support }; hired: the onboarding runs; gone: approved offboarding notices */
+function forPerson(docs, employee, c, hired = [], gone = []) {
   const access = accessFor(employee, c), email = lower(employee.workEmail);
   return hiringItems(docs, { email, id: employee.id, canOpen: access.caps.recruiting }, { approver: offerApprovers(c.support).includes(email) })
-    .concat(onboardingItems(hired, { email, hr: access.flags.isHR && !access.flags.isDeveloper }));
+    .concat(onboardingItems(hired, { email, hr: access.flags.isHR && !access.flags.isDeveloper, it: access.flags.isAdmin && !access.flags.isDeveloper }))
+    .concat(leavingItems(gone, { email, hr: access.flags.isHR && !access.flags.isDeveloper }, c.employees));
 }
 
 /* ---- in the bell ----
    What was read or dismissed is kept beside the notices, one small record per item (FLAG). */
 const FLAG = 'todo-flag';
 const flagId = (id) => 'todo-' + String(id).replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 200);
-const isItem = (id) => /^(offer|declined|reply|answer-(ip|vi|wi)|round|second|checkid|paper|paychex|excl(?:fed|st)?):/.test(String(id || ''));
+const isItem = (id) => /^(offer|declined|reply|answer-(ip|vi|wi)|round|second|checkid|setup|gear|leaving|paper|paychex|excl(?:fed|st)?):/.test(String(id || ''));
 /* offers and interviews used to be saved as notices of their own; the items stand in for them */
 const replaced = (n) => n.category === 'action' && !n.since && !!(n.deepLink && n.deepLink.applicantId) && /^(Job offer|Offer ready for approval|First Round|Second Round)\b/.test(n.title || '') && !/hours/i.test(n.title);
 function withItems(stored, items) {
@@ -149,4 +173,4 @@ function message(notices, approvals, now) {
 }
 const waitingOn = (approvals, email) => approvals.filter(r => { const step = r.status === 'pending' && (r.steps || [])[currentStep(r)]; return !!step && (step.who || []).map(lower).includes(email); });
 
-module.exports = { onboardingItems, runs, hiringItems, applicants, withAnswers, forPerson, accounting, offerApprovers, plusDay, message, waitingOn, easternDay, easternTime, weekend, chatLine, aboutLine, when, isItem, withItems, flagId, FLAG };
+module.exports = { leavingItems, leaving, onboardingItems, runs, hiringItems, applicants, withAnswers, forPerson, accounting, offerApprovers, plusDay, message, waitingOn, easternDay, easternTime, weekend, chatLine, aboutLine, when, isItem, withItems, flagId, FLAG };

@@ -224,6 +224,7 @@
       print: !!perms.canPrint || isAdmin || isHR,
       suspend: !!perms.canSuspend || isAdmin || isHR,
       terminate: !!perms.canTerminate || isAdmin || isHR,
+      deleteApplicants: !!perms.canDelete || isAdmin,   // delete an applicant for good
       uniforms: perms.uniforms !== false,   // on for everyone until an administrator turns it off
       manageUsers: isAdmin,
       hire: isAdmin || isHR || (isManager && !isExec),

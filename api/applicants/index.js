@@ -5,7 +5,13 @@
    POST /api/applicants  → upsert ONE applicant record (body = the record). Returns { ok, applicant }.
 
    POST { action: 'checkRejected', people: [{ first, last, email, phone }] } → { results }: for each,
-        whether they were rejected before at any office, and when. Nothing else about them.
+        whether they were rejected before at any office or are on the Do Not Hire list, and when.
+        Nothing else about them but, for someone saved for the future, which record is theirs.
+   POST { action: 'delete', id }  removes an applicant and their files for good. Administrators, and people
+        with Delete on the Permissions page. Someone who was hired is not deleted here.
+
+   Rejecting: rejected true, with outcome 'fit' (not a fit), 'later' (saved for the future) or 'never' (Do
+   Not Hire), and _tellThem true to email them. Someone marked 'never' is not emailed.
 
    The record IS the applicant (parsed name/contact/address, résumé text, stage, feedback,
    notes, offer, working-interview, and a `resumes` list of pointers to PDFs held in Blob
@@ -22,7 +28,7 @@ const outbound = require('../_shared/outbound');
 const texts = require('../_shared/texts');
 const { siteOrigin } = texts;
 const { hireSigned } = require('../_shared/hire');
-const { rejectedBefore } = require('../_shared/same-person');
+const { rejectedBefore, neverHire } = require('../_shared/same-person');
 const blobs = require('../_shared/blobs');
 const testPerson = require('../_shared/testperson');
 const screener = require('../_shared/screening-email');
@@ -30,9 +36,9 @@ const interviews = require('../_shared/interviews');
 const bookingPage = require('../_shared/booking-page');
 const exclusions = require('../_shared/exclusions');
 const onboardingRules = require('../_shared/onboarding-rules');
-const { offerEmail } = require('../_shared/hiring-mail');
+const { offerEmail, rejectionEmail } = require('../_shared/hiring-mail');
 const { offerNews, hoursNews } = require('../_shared/hiring-news');
-const { atsAt, atsReached, letterSaysPay, withoutAmounts } = require('../_shared/hiring-rules');
+const { atsAt, atsReached, letterSaysPay, withoutAmounts, cleanAnswers } = require('../_shared/hiring-rules');
 const { broadcast } = require('../_shared/push');
 const messages = require('../_shared/messages');
 
@@ -130,9 +136,15 @@ function emailOfferToCandidate(rec, req, approver) {
    interview's rate. Everyone else receives records without them, and their saves keep
    whatever pay is stored. */
 const PAY_FIELDS = [['offer', 'pay'], ['workingInterview', 'rate']];
-/* what goes to someone without pay rights: no amount, only whether one is on file */
-function withoutPay(rec) {
+/* what goes to someone without pay rights: no amount, only whether one is on file. mine: their own staff
+   id, whose interview notes keep the pay they were told */
+function withoutPay(rec, mine) {
   const out = { ...rec };
+  if (Array.isArray(out.feedback)) out.feedback = out.feedback.map(f => {
+    if (!f || !f.answers || !f.answers.pay || (mine && f.byId === mine)) return f;
+    const { pay, ...answers } = f.answers;
+    return { ...f, answers, payHeld: true };
+  });
   PAY_FIELDS.forEach(([part, field]) => {
     if (out[part] && typeof out[part] === 'object') { const { [field]: pay, ...rest } = out[part]; out[part] = { ...rest, payOnFile: !!String(pay || '').trim() }; }
   });
@@ -147,8 +159,24 @@ function withoutPayMarker(rec) {
   if (out.offer && typeof out.offer === 'object' && 'letterHeld' in out.offer) { const { letterHeld, ...rest } = out.offer; out.offer = rest; }
   return out;
 }
+/* interview notes as they are kept: the pay someone else was told stays as it is stored */
+function withNotes(rec, stored, { seesPay, mine }) {
+  if (!Array.isArray(rec.feedback)) return rec;
+  const had = (stored && Array.isArray(stored.feedback) && stored.feedback) || [];
+  return { ...rec, feedback: rec.feedback.map(f => {
+    if (!f || typeof f !== 'object' || (!f.answers && !f.payHeld)) return f;
+    const { answers, payHeld, ...rest } = f, given = { ...(answers || {}) };
+    if (!seesPay && f.byId !== mine) {
+      const same = had.find(x => x && x.byId === f.byId && x.postedAt === f.postedAt && (x.round || 'ip') === (f.round || 'ip'));
+      given.pay = ((same && same.answers) || {}).pay;
+    }
+    const kept = cleanAnswers(given);
+    return kept ? { ...rest, answers: kept } : rest;
+  }) };
+}
 function withStoredPay(rec, stored) {
   const out = withoutPayMarker(withoutPay(rec));
+  if (rec.feedback) out.feedback = rec.feedback;   // interview notes are settled by withNotes
   PAY_FIELDS.forEach(([part, field]) => {
     const had = stored && stored[part] && typeof stored[part] === 'object' && field in stored[part];
     if (had && out[part] && typeof out[part] === 'object') out[part] = { ...out[part], [field]: stored[part][field] };
@@ -284,8 +312,8 @@ function withoutSignatureImage(rec) {
 }
 
 /* a record as a browser may have it: no pay without pay rights, no signing link, drawn signature or text key */
-async function forBrowser(stored, seesPay) {
-  const out = withoutTextKey(withoutSignatureImage(seesPay ? stored : withoutPay(stored)));
+async function forBrowser(stored, seesPay, mine) {
+  const out = withoutTextKey(withoutSignatureImage(seesPay ? stored : withoutPay(stored, mine)));
   if (out.offer && out.offer.signToken) out.offer = { ...out.offer, signToken: undefined, signTokenExpires: undefined };
   return withFileLinks(out);
 }
@@ -307,6 +335,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       let docs;
       try { docs = (await listAll(coll)).map(strip); }
       catch (e) { throw new Error('applicants read failed: ' + e.message); }
+      docs = docs.filter(d => !d.direct);   // added straight to onboarding: they never applied
       if (!viewAll) docs = docs.filter(mine);
       const about = req.query && req.query.messages;
       if (about) {
@@ -328,7 +357,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       // it's effectively a bearer credential for accepting/declining that one offer.
       docs = docs.map(d => d.offer && d.offer.signToken ? { ...d, offer: { ...d.offer, signToken: undefined, signTokenExpires: undefined } } : d);
       docs = docs.map(withoutSignatureImage).map(withoutTextKey);
-      if (!seesPay) docs = docs.map(withoutPay);
+      if (!seesPay) docs = docs.map(d => withoutPay(d, me.id));
       const one = req.query && req.query.call;
       if (one) {
         const rec = docs.find(d => d.id === one);
@@ -346,7 +375,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (body && body.action === 'checkRejected') {
       const people = (Array.isArray(body.people) ? body.people : []).slice(0, 60).map(p => p || {});
       const everyone = await listAll(coll);
-      return { status: 200, body: { results: people.map(p => rejectedBefore(p, everyone)) } };
+      return { status: 200, body: { results: people.map(p => rejectedBefore(p, everyone, c.employees)) } };
     }
     if (body && body.action === 'exclReviewed') {
       if (!(offerApprover(c, identity.email).listed || c.access.flags.isAdmin || c.access.flags.isHR)) return { status: 403, body: { error: 'Only the offer approver, administrators and HR can do that' } };
@@ -368,7 +397,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
         const stored = await interviews.save({ ...next, updatedBy: identity.email, updatedAt: new Date().toISOString() });
         broadcast(context, 'applicants-changed', { at: Date.now() });
         if (detail) await logAudit({ subjectType: 'applicant', subjectId: rec.id, action: 'edited', actorEmail: identity.email, detail });
-        return forBrowser(stored, seesPay);
+        return forBrowser(stored, seesPay, me.id);
       };
       if (body.action === 'replyRead') {
         const read = String(rec.requestedByEmail || '').toLowerCase() === email ? interviews.readReplies(rec) : null;
@@ -410,6 +439,23 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       broadcast(context, 'applicants-changed', { at: Date.now() });
       return { status: 200, body: { ok: true, applicant: withoutTextKey(withoutSignatureImage(next)) } };
     }
+    if (body && body.action === 'delete') {
+      if (!c.access.caps.deleteApplicants) return { status: 403, body: { error: 'Only an administrator, or someone with Delete on the Permissions page, can delete an applicant' } };
+      const copies = (await listAll(coll)).map(strip).filter(d => d.id === body.id && !d.direct);
+      if (!copies.length || !(viewAll || copies.every(mine))) return { status: 404, body: { error: 'Applicant not found' } };
+      if (copies.some(d => d.employeeId || d.hirePending || d.stage === 'hired')) return { status: 409, body: { error: 'They were hired, so their record stays' } };
+      for (const d of copies) {
+        // a planned call and interviews come off the calendar first; a calendar that doesn't answer doesn't keep the record
+        try { const plain = await interviews.dropCall(d, context.log.warn); await interviews.arrange({ rec: { ...plain, rejected: true }, stored: plain, staff: c.employees, offices: (c.support || {}).offices, log: context.log.warn }); }
+        catch (e) { context.log.warn('the calendar of a deleted applicant was not cleared', e); }
+        const dl = await cosmos({ verb: 'DELETE', resId: `${coll}/docs/${d.id}`, path: `/${coll}/docs/${d.id}`, partitionKey: d.office });
+        if (![200, 204, 404].includes(dl.status)) throw new Error('applicant delete failed: ' + dl.status);
+      }
+      await blobs.removeAll(body.id, context.log.warn);
+      await logAudit({ subjectType: 'applicant', subjectId: String(body.id), action: 'deleted', actorEmail: identity.email, detail: 'Applicant deleted' });
+      broadcast(context, 'applicants-changed', { at: Date.now() });
+      return { status: 200, body: { ok: true } };
+    }
     let doc = body;
     if (!doc || typeof doc !== 'object' || !doc.id) {
       return { status: 400, body: { error: 'Body must be an applicant record with an id' } };
@@ -445,10 +491,10 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     }
     // someone rejected before, at any office, is not added again; Start Over on their own page is the way back
     if (!prevRec) {
-      const before = rejectedBefore(doc, everyone);
+      const before = rejectedBefore(doc, everyone, c.employees);
       if (before && before.match === 'rejected') {
         const on = before.at ? ' on ' + new Date(before.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }) : ' before';
-        return { status: 409, body: { error: `${doc.name || 'This person'} was rejected${on} and can’t be added again`, rejectedBefore: before } };
+        return { status: 409, body: { error: before.never ? `${doc.name || 'This person'} is on the Do Not Hire list` : `${doc.name || 'This person'} was rejected${on} and can’t be added again`, rejectedBefore: before } };
       }
     }
     // Someone who may not see pay cannot set or change it, with one case apart: a brand-new
@@ -465,6 +511,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       && (!prevRec || !prevRec.offer || prevRec.offer.status === 'draft' || rewritten) ? typed : '';
     if (!seesPay) doc = newHireSubmission ? withoutPayMarker(doc) : withStoredPay(doc, prevRec);
     if (draftPay) doc = { ...doc, offer: { ...doc.offer, pay: draftPay } };
+    doc = withNotes(doc, prevRec, { seesPay, mine: me.id });
     doc = withStoredLink(doc, prevRec);
     if (doc.offer && typeof doc.offer === 'object') {
       const { letter, ...offer } = doc.offer, words = String(letter || '').trim().slice(0, 12000);
@@ -493,6 +540,9 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if ((isApproveAction || isSubmitAction) && !(doc.offer && /^\d{4}-\d{2}-\d{2}$/.test(String(doc.offer.startDate || '')))) {
       return { status: 400, body: { error: 'Add the start date before the offer goes out' } };
     }
+    if ((isApproveAction || isSubmitAction) && !doc.test && neverHire(doc, everyone.filter(a => a.id !== doc.id), c.employees)) {
+      return { status: 409, body: { error: `${doc.name || 'This person'} is on the Do Not Hire list` } };
+    }
     // Once an offer is sent, signed or declined, only the approver changes it. Anyone else's
     // save of the applicant (feedback, notes, stage) goes through with the stored offer kept.
     const storedOffer = (prevRec && prevRec.offer) || null;
@@ -520,7 +570,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (hoursSentNow && !(wi.date && Number(wi.hours) > 0)) {
       return { status: 400, body: { error: 'Enter the day and the hours worked first' } };
     }
-    const { _offerAction, _resend, hirePending: _hp, employeeId: _eid, ...clean } = withoutPayMarker(doc);
+    const { _offerAction, _resend, _tellThem, goodbye: _gb, direct: _dr, hirePending: _hp, employeeId: _eid, ...clean } = withoutPayMarker(doc);
     // once the signature made an employee, the applicant stays hired: a save from a browser that hasn't seen the hire can't move it back
     if (prevRec && prevRec.stage === 'hired' && (prevRec.employeeId || prevRec.hirePending)) {
       clean.stage = 'hired';
@@ -538,6 +588,10 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     const told = { ...((prevRec && prevRec.told) || {}) };
     delete rec.told;
     if (prevRec && prevRec.test) rec.test = true; else delete rec.test;   // set only by the action above
+    /* why they were rejected, and the email that told them (goodbye), which goes once until they start over */
+    if (rec.rejected) rec.outcome = ['later', 'never'].includes(rec.outcome) ? rec.outcome : 'fit'; else delete rec.outcome;
+    if (rec.rejected && prevRec && prevRec.goodbye) rec.goodbye = prevRec.goodbye;
+    const tellThem = _tellThem === true && !!rec.rejected && rec.outcome !== 'never' && !rec.goodbye;
     if (reopening) Object.keys(told).forEach(k => delete told[k]);
     /* screening and the server's part of each round are the server's too; starting over leaves both behind */
     if (reopening) ['screening', 'interviews', 'workingInterview'].forEach(k => delete rec[k]);
@@ -629,6 +683,12 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
       if (done.changed) stored = await interviews.save(done.rec);
     } catch (e) { context.log.error('interview not arranged', e); interviewResult = { sent: false, reason: 'error' }; }
 
+    let rejectResult;
+    if (tellThem) {
+      rejectResult = rec.email ? await outbound.sendEmail({ to: rec.email, toName: rec.name, applicantId: rec.id, why: 'Applicant told they are not moving forward', ...rejectionEmail(rec), fromName: 'Pure Dental' }) : { sent: false, reason: 'no email on file' };
+      if (rejectResult.sent) stored = await interviews.save({ ...stored, goodbye: { at: Date.now(), ...(rejectResult.redirected ? { test: true } : {}) } });
+    }
+
     /* the bell: what happened, to whom it concerns */
     const news = { by: { email: identity.email, name: nameOf(me) }, c };
     if (isApproveAction && !repeat) await offerNews(context, rec, 'sent', news);
@@ -652,5 +712,5 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
 
     // a signed offer with no employee yet: create the employee (also the retry after a failure)
     if (stored.hirePending && !stored.employeeId) stored = await hireSigned(context, stored, identity.email);
-    return { status: 200, body: { ok: true, applicant: await forBrowser(stored, seesPay), notify, emailResult, textResult, hoursNotice, interviewResult } };
+    return { status: 200, body: { ok: true, applicant: await forBrowser(stored, seesPay, me.id), ...(rejectResult ? { rejectResult: { sent: !!rejectResult.sent, recorded: !!rejectResult.recorded, redirected: !!rejectResult.redirected, reason: rejectResult.reason || '' } } : {}), notify, emailResult, textResult, hoursNotice, interviewResult } };
 });

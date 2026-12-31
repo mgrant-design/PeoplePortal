@@ -36,14 +36,14 @@ async function run(context, req, now) {
   if (mark.done) return out;
   const roster = await db.loadRosterAndSupport(), c = { employees: roster.employees, support: roster.support || {} };
   const docs = await todo.withAnswers(await todo.applicants({ after: now, log: context.log.warn }), context.log.warn);
-  const hired = await todo.runs({ after: now });
+  const hired = await todo.runs({ after: now }), gone = await todo.leaving({ after: now });
   const pending = await db.queryAll(APPROVALS, [['status', '=', 'pending']]);
   const people = c.employees.filter(e => isActive(e) && e.workEmail && !mark.sent.includes(e.workEmail.toLowerCase()));
   const texts = [];
   for (let i = 0; i < people.length; i += 10) {
     await Promise.all(people.slice(i, i + 10).map(async (person) => {
       const email = person.workEmail.toLowerCase(), stored = (await db.listAll(NOTICES, { partitionKey: email })).map(db.strip);
-      const text = todo.message(todo.withItems(stored, todo.forPerson(docs, person, c, hired)), todo.waitingOn(pending, email), now);
+      const text = todo.message(todo.withItems(stored, todo.forPerson(docs, person, c, hired, gone)), todo.waitingOn(pending, email), now);
       if (text) texts.push({ email, person, text });
     }));
   }

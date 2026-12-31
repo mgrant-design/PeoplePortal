@@ -43,4 +43,26 @@ function interviewEmail(rec, { round, day, time, address, meet, people, by, chan
   };
 }
 
-module.exports = { offerEmail, interviewEmail };
+/* to someone who is not moving forward */
+function rejectionEmail(rec) {
+  const role = String(rec.role || '').trim();
+  return {
+    subject: 'Your application to Pure Dental',
+    html: TOP + words(say('Hi ' + esc(rec.first || String(rec.name || '').split(' ')[0] || 'there') + ',')
+      + say(`Thank you for your interest in ${role ? 'the ' + esc(role) + ' position at ' : ''}Pure Dental, and for the time you gave us.`)
+      + say('Your qualifications were not a match at this time, but we will keep your resume on file.') + say('We wish you the best.') + signed('Pure Dental'), '28px 40px 30px') + END,
+  };
+}
+
+/* to a new hire's manager: what do they need. link: the hire's Onboarding page */
+function setupEmail(run, link) {
+  const first = String(run.manager || '').split(' ')[0] || 'there', start = /^\d{4}-\d{2}-\d{2}$/.test(run.start || '') ? new Date(run.start + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }) : '';
+  return {
+    subject: `What ${run.first || run.name} needs to get started`,
+    html: TOP + words(say('Hi ' + esc(first) + ',') + say(`${esc(run.name)} is joining${run.role ? ' as ' + esc(run.role) : ''}${run.office ? ', ' + esc(run.office) : ''}${start ? ', and starts ' + esc(start) : ''}.`)
+      + say('Please choose the apps, keys and equipment they need. IT and HR can’t start on those until you do.'), '28px 40px 0')
+      + `<tr><td align="center" style="padding:12px 24px 30px;font-family:${FONT}"><a href="${esc(link)}" style="display:inline-block;padding:13px 34px;border-radius:999px;background:#2e7bb0;color:#ffffff;font-size:16px;line-height:20px;font-weight:600;text-decoration:none">Choose What They Need</a></td></tr>` + END,
+  };
+}
+
+module.exports = { offerEmail, interviewEmail, rejectionEmail, setupEmail };

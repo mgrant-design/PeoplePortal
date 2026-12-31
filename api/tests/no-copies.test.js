@@ -2,7 +2,7 @@ const test = require('node:test'); const assert = require('node:assert');
 const fs = require('fs'); const path = require('path');
 const API = path.join(__dirname, '..');
 const ROOT = path.join(API, '..');
-const EXEMPT = ['retentionCleanup', 'version', 'offersign', 'interviewtime', 'textsignup', 'start', 'chatevents', 'retellwebhook', 'textreply', 'interviewcalls', 'todochat', 'systems', 'learningreminders', 'onboardingdaily'];
+const EXEMPT = ['retentionCleanup', 'version', 'offersign', 'interviewtime', 'textsignup', 'start', 'meet', 'chatevents', 'retellwebhook', 'textreply', 'interviewcalls', 'todochat', 'systems', 'learningreminders', 'onboardingdaily'];
 const PENDING = [];
 
 const endpoints = fs.readdirSync(API, { withFileTypes: true })
@@ -32,7 +32,7 @@ test('only request.js sends the sign-in token or calls the server directly', () 
   // offersign.js, interviewtime.js, start.js and text-updates.js run on the candidate's signing page, the new
   // hire's forms and the text sign-up page, which have no Google sign-in; version.jsx reads version.json and
   // deferred-loader.js loads screen files.
-  const allowed = ['request.js', 'offersign.js', 'interviewtime.js', 'start.js', 'text-updates.js', 'version.jsx', 'deferred-loader.js'];
+  const allowed = ['request.js', 'offersign.js', 'interviewtime.js', 'start.js', 'meet.js', 'text-updates.js', 'version.jsx', 'deferred-loader.js'];
   const screens = fs.readdirSync(ROOT).filter(f => /\.(jsx|js|html)$/.test(f) && !allowed.includes(f) && f !== 'offersign.html');
   const hits = screens.filter(f => /X-Google-Token|\bfetch\(/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
   assert.deepEqual(hits, []);

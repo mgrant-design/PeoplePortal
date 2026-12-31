@@ -229,15 +229,19 @@ function useRejectedCheck(people) {
   }, [keys]);
   return (p) => known[rejKey(p)] || null;
 }
-function RejectedNote({ found }) {
+function RejectedNote({ found, onOpen }) {
   if (!found) return null;
+  if (found.never) return <div className="ats-mt" role="alert" style={found.match === 'rejected' ? { background: 'var(--danger-soft)', color: 'var(--danger)', fontWeight: 600 } : { background: 'var(--warn-soft)' }}>
+    {found.match === 'rejected' ? 'On the Do Not Hire list. They can’t be added.' : `Possible match: someone with this ${found.by === 'name' ? 'name' : 'phone number'} is on the Do Not Hire list.`}
+  </div>;
   const on = found.at ? ' on ' + new Date(found.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ' before', no = found.match === 'rejected';
   return <div className="ats-mt" role="alert" style={no ? { background: 'var(--danger-soft)', color: 'var(--danger)', fontWeight: 600 } : { background: 'var(--warn-soft)' }}>
-    {no ? `Rejected${on}. They can’t be added again.` : `Possible match: someone with this ${found.by === 'name' ? 'name' : 'phone number'} was rejected${on}.`}
+    {no ? `Rejected${on}. They can’t be added again.` : found.match === 'later' ? `Saved for the future${on}.` : `Possible match: someone with this ${found.by === 'name' ? 'name' : 'phone number'} was ${found.saved ? 'saved for the future' : 'rejected'}${on}.`}
+    {found.match === 'later' && onOpen && <> <a href="#" className="ats-ln" onClick={e => { e.preventDefault(); onOpen(found.id); }}>Open Their Record</a></>}
   </div>;
 }
 
-function DraftCard({ d, before, offices, onChange, onRemove }) {
+function DraftCard({ d, before, offices, onChange, onRemove, onOpen }) {
   const [showText, setShowText] = useState(false);
   const set = (k, v) => onChange(d._id, { [k]: v });
   return (
@@ -266,7 +270,7 @@ function DraftCard({ d, before, offices, onChange, onRemove }) {
           <label className="ats-ck"><input type="checkbox" checked={d.provider} onChange={e => set('provider', e.target.checked)} />Clinical provider</label>
         </div>
         <datalist id="ats-titles">{atsTitles().map(t => <option key={t} value={t} />)}</datalist>
-        <RejectedNote found={before} />
+        <RejectedNote found={before} onOpen={onOpen && before && onOpen(before.id)} />
         {atsInDirectory(d) && <div className="ats-mt">{atsInDirectory(d)}</div>}
         {d.resumeText && (
           <div style={{ marginTop: 12 }}>
@@ -279,7 +283,7 @@ function DraftCard({ d, before, offices, onChange, onRemove }) {
   );
 }
 
-function AddApplicant({ offices, onSave, onClose, flash }) {
+function AddApplicant({ offices, onSave, onClose, onOpen, flash }) {
   const [drafts, setDrafts] = useState([]);
   const [drag, setDrag] = useState(false);
   const [manual, setManual] = useState(false);
@@ -329,11 +333,11 @@ function AddApplicant({ offices, onSave, onClose, flash }) {
           <>
             <div className="ats-count">{drafts.length} applicant{drafts.length === 1 ? '' : 's'} to review{parsingCount ? ` · parsing ${parsingCount}…` : ''}</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {drafts.map(d => <DraftCard key={d._id} d={d} before={before(d)} offices={offices} onChange={update} onRemove={remove} />)}
+              {drafts.map(d => <DraftCard key={d._id} d={d} before={before(d)} offices={offices} onChange={update} onRemove={remove} onOpen={onOpen} />)}
             </div>
           </>
         )}
-        <AtsBtn onClick={addManual}>Add Manually</AtsBtn>
+        {!manual && <AtsBtn onClick={addManual}>Add Manually</AtsBtn>}
     </AtsPop>
   );
 }
@@ -343,12 +347,16 @@ function AddApplicant({ offices, onSave, onClose, flash }) {
    first round (virtual or in person, `firstKind`), then a second round on site with the manager,
    which is on unless it is switched off for this person (`second`). `stage` follows `at`, for
    the server and the other screens that read it. */
-const { ATS_KINDS, ATS_ROUND_KEYS, atsKind, atsSecond, atsRounds, atsSeq, atsAt, offerLetterText, letterWords, letterFollow } = window.PD_HIRING_RULES;   // hiring-rules.js, shared with the server
+const { ATS_KINDS, ATS_ROUND_KEYS, atsKind, atsSecond, atsRounds, atsSeq, atsAt, offerLetterText, letterWords, letterFollow, QUESTIONS } = window.PD_HIRING_RULES;   // hiring-rules.js, shared with the server
 const ATS_ROUNDS = { ip: 'First Round', vi: 'First Round', wi: 'Second Round' };
 const atsStageOf = (at) => at === 'review' ? 'applied' : at === 'call' ? 'screening' : /^(ip|vi)_/.test(at) ? 'interview' : /^wi_/.test(at) ? 'working' : at === 'signed' ? 'hired' : 'offer';
 const atsColumn = (at) => at === 'review' ? 0 : at === 'call' ? 1 : /^(ip|vi)_/.test(at) ? 2 : /^wi_/.test(at) ? 3 : at === 'offer' || at === 'approve' ? 4 : 5;
 const atsRemote = (a) => String(a.office || '').toLowerCase() === 'remote';
 const atsIsRejected = (a) => !!a.rejected || a.stage === 'rejected';
+/* how a rejected applicant is kept: [outcome, its name, the line under it] */
+const ATS_OUTCOMES = [['fit', 'Not a Fit', 'They can’t be added again.'], ['later', 'Save for Future', 'They stay in the list under Saved for Future.'], ['never', 'Do Not Hire', 'They can’t be added or rehired, and they are not emailed.']];
+const atsOutcome = (a) => atsIsRejected(a) ? (ATS_OUTCOMES.some(o => o[0] === a.outcome) ? a.outcome : 'fit') : '';
+const ATS_REJECTED = { fit: 'Rejected', later: 'Saved for Future', never: 'Do Not Hire' };
 const atsFeedbackFor = (a, r) => (a.feedback || []).filter(f => (f.round || 'ip') === r);
 const atsInterviewers = (a, r) => (((a.interviews || {})[r] || {}).interviewers || []);
 /* people who manage someone, or are titled as a manager; `keep` stays listed whatever they are */
@@ -389,7 +397,7 @@ function atsDays(a) {
 /* what the list says they are waiting for, and on whom */
 function atsWaiting(a) {
   const at = atsAt(a), by = a.requestedByName || '—', m = /^(ip|vi)_f$/.exec(at);
-  if (atsIsRejected(a)) return ['Rejected', a.rejectedAt ? atsStamp(a.rejectedAt) : ''];
+  if (atsIsRejected(a)) return [{ later: 'Saved', never: 'Do Not Hire' }[atsOutcome(a)] || 'Rejected', a.rejectedAt ? atsStamp(a.rejectedAt) : ''];
   if (at === 'review') return ['Résumé', by];
   if (at === 'call') { const s = a.screening || {}; return s.reply ? ['Reply', by] : s.emailedAt && !s.connectedAt ? ['Reply', a.name] : ['Call', by]; }
   if (/_s$/.test(at)) return ['Schedule', by];
@@ -416,11 +424,31 @@ function AtsPop({ title, a, size, onClose, footer, narrow, extra, children }) {
 const AtsBtn = ({ main, onClick, children }) => <button type="button" className={'btn ats-sm ' + (main ? 'btn-primary' : 'btn-ghost')} onClick={onClick}>{children}</button>;
 const AtsField = ({ label, wide, optional, hint, children }) => <label className={wide ? 'w' : ''}><span>{label}{optional && <em> (optional)</em>}</span>{children}{hint && <small>{hint}</small>}</label>;
 
-function AtsSure({ title, yes, onYes, onClose }) {
-  return <AtsPop narrow title={title} onClose={onClose} footer={<><AtsBtn main onClick={onYes}>{yes}</AtsBtn></>} />;
+function AtsSure({ title, yes, onYes, onClose, children }) {
+  return <AtsPop narrow title={title} onClose={onClose} footer={<><AtsBtn main onClick={onYes}>{yes}</AtsBtn></>}>{children}</AtsPop>;
 }
 
-function AtsDetails({ a, offices, onSave, onClose }) {
+/* rejecting someone, or changing how a rejected person is kept. The email goes once: it starts ticked for
+   someone being rejected now, and off for one who turned the offer down */
+function AtsReject({ a, onSave, onClose }) {
+  const had = atsOutcome(a), told = !!a.goodbye;
+  const [outcome, setOutcome] = useState(had || 'fit');
+  const [email, setEmail] = useState(!had && !!a.email && !(a.offer && a.offer.status === 'declined'));
+  const mails = outcome !== 'never' && !told && !!a.email;
+  return (
+    <AtsPop title={had ? 'Change' : 'Reject'} a={a} size="small" onClose={onClose} footer={<AtsBtn main onClick={() => onSave(outcome, mails && email)}>{had ? 'Save' : 'Reject'}</AtsBtn>}>
+      <div className="ats-opts" role="radiogroup" aria-label="How to keep them">
+        {ATS_OUTCOMES.map(([id, name, line]) => <button type="button" key={id} role="radio" aria-checked={outcome === id} onClick={() => setOutcome(id)}><b>{name}</b><span>{line}</span></button>)}
+      </div>
+      <div className="ats-tell">
+        {told ? 'Emailed · ' + atsStamp(a.goodbye.at) : !a.email ? 'No email on file' : <label className="ats-ck" style={mails ? undefined : { visibility: 'hidden' }}><input type="checkbox" checked={email} onChange={e => setEmail(e.target.checked)} />Email {atsFirst(a.name)}</label>}
+        <p style={mails && email ? undefined : { visibility: 'hidden' }}>“Your qualifications were not a match at this time, but we will keep your resume on file.”</p>
+      </div>
+    </AtsPop>
+  );
+}
+
+function AtsDetails({ a, offices, onSave, onDelete, onClose }) {
   const parts = String(a.name || '').trim().split(' ');
   const [f, setF] = useState({ first: a.first || parts[0] || '', last: a.last || parts.slice(1).join(' '), role: a.role || '', dept: a.dept || '', office: a.office || offices[0] || '', phone: a.phone || '', email: a.email || '', address: a.address || '', provider: !!a.provider });
   const [err, setErr] = useState('');
@@ -428,7 +456,7 @@ function AtsDetails({ a, offices, onSave, onClose }) {
   const pick = (k, list) => <select className="ats-fld" value={f[k]} onChange={set(k)}>{[...new Set([f[k], ...list])].map(x => <option key={x} value={x}>{x}</option>)}</select>;
   const save = () => { if (!f.first.trim() || !f.role.trim()) return setErr('First name and job title are needed'); onSave({ ...f, name: (f.first + ' ' + f.last).trim() }); };
   return (
-    <AtsPop title="Applicant Details" a={a} size="wide" onClose={onClose} footer={<><AtsBtn main onClick={save}>Save</AtsBtn></>}>
+    <AtsPop title="Applicant Details" a={a} size="wide" onClose={onClose} footer={<>{onDelete && <AtsBtn onClick={onDelete}>Delete</AtsBtn>}<AtsBtn main onClick={save}>Save</AtsBtn></>}>
       <div className="ats-fm">
         <AtsField label="First Name"><input className="ats-fld" value={f.first} onChange={set('first')} /></AtsField>
         <AtsField label="Last Name"><input className="ats-fld" value={f.last} onChange={set('last')} /></AtsField>
@@ -575,19 +603,43 @@ function AtsHours({ a, canPay, onSave, onClose }) {
   );
 }
 
+/* what was typed and not posted yet, kept while the portal is open, so closing the pop-up loses nothing */
+const ATS_NOTES = {};
+/* the answers someone wrote down, under their feedback */
+function AtsAnswers({ f }) {
+  const got = f.answers || {}, rows = QUESTIONS.filter(([k]) => got[k] || (k === 'pay' && f.payHeld));
+  if (!rows.length && !got.start) return null;
+  return (
+    <details className="ats-qa"><summary>Interview Questions</summary>
+      <dl>{got.start && <div><dt>Estimated Start Date</dt><dd>{atsFmt(got.start)}</dd></div>}
+        {rows.map(([k, t]) => <div key={k}><dt>{t}</dt><dd>{got[k] || 'On file'}</dd></div>)}</dl>
+    </details>
+  );
+}
 function AtsFeedback({ a, round, me, onPost, onClose }) {
-  const list = atsFeedbackFor(a, round);
-  const mine = ((a.before || {}).feedback || []).find(f => f.byId === me.id && (f.round || 'ip') === round && !list.some(x => x.byId === me.id)) || {};
+  const list = atsFeedbackFor(a, round), asks = round !== 'wi', slot = a.id + ' ' + round;
+  /* their own from today opens to be corrected; otherwise what they said before a Start Over */
+  const today = list.filter(f => f.byId === me.id && Date.now() - (f.postedAt || 0) < 864e5).slice(-1)[0];
+  const mine = ATS_NOTES[slot] || today || ((a.before || {}).feedback || []).find(f => f.byId === me.id && (f.round || 'ip') === round && !list.some(x => x.byId === me.id)) || {};
   const [rating, setRating] = useState(mine.rating || 0);
   const [comment, setComment] = useState(mine.comment || '');
+  const [answers, setAnswers] = useState(mine.answers || {});
+  const hold = (patch) => { ATS_NOTES[slot] = { rating, comment, answers, ...patch }; };
+  const answer = (k) => (e) => { const next = { ...answers, [k]: e.target.value }; setAnswers(next); hold({ answers: next }); };
+  const said = Object.values(answers).some(x => String(x || '').trim());
   const got = new Set(list.map(f => f.byId));
   const waiting = atsInterviewers(a, round).filter(em => { const e = atsByEmail(em); return !e || !got.has(e.id); });
   return (
-    <AtsPop title="Interview Feedback" a={a} onClose={onClose}
-      footer={<><AtsBtn main onClick={() => { if (rating || comment.trim()) onPost(rating, comment.trim()); }}>Post</AtsBtn></>}>
-      {list.map((f, i) => <div key={i} className="ats-cm"><b><span>{f.by}{f.role ? ' · ' + f.role : ''}</span>{f.rating ? <Stars value={f.rating} /> : null}</b>{f.comment}</div>)}
+    <AtsPop title="Interview Feedback" a={a} size={asks ? 'wide' : 'mid'} onClose={onClose}
+      footer={<><AtsBtn main onClick={() => { if (rating || comment.trim() || said) { delete ATS_NOTES[slot]; onPost(rating, comment.trim(), answers); } }}>Post</AtsBtn></>}>
+      {list.map((f, i) => <div key={i} className="ats-cm"><b><span>{f.by}{f.role ? ' · ' + f.role : ''}</span>{f.rating ? <Stars value={f.rating} /> : null}</b>{f.comment}<AtsAnswers f={f} /></div>)}
       {waiting.map(em => <div key={em} className="ats-cm"><b><span>{atsPersonName(em)}</span><i>Not answered</i></b></div>)}
-      <div className="ats-fm ats-mine"><div className="w ats-gp"><span>Rating</span><Stars value={rating} onChange={setRating} /></div><AtsField label="Comments" wide><textarea className="ats-fld" value={comment} onChange={e => setComment(e.target.value)} /></AtsField></div>
+      {asks && <div className="ats-fm ats-mine ats-ask">
+        <h3 className="w">Interview Questions</h3>
+        {QUESTIONS.map(([k, t]) => <AtsField key={k} label={t}><textarea className="ats-fld" maxLength={2000} value={answers[k] || ''} onChange={answer(k)} /></AtsField>)}
+        <AtsField label="Estimated Start Date" wide><input type="date" className="ats-fld" value={answers.start || ''} onChange={answer('start')} /></AtsField>
+      </div>}
+      <div className="ats-fm ats-mine"><div className="w ats-gp"><span>Rating</span><Stars value={rating} onChange={v => { setRating(v); hold({ rating: v }); }} /></div><AtsField label="Comments" wide><textarea className="ats-fld" value={comment} onChange={e => { setComment(e.target.value); hold({ comment: e.target.value }); }} /></AtsField></div>
     </AtsPop>
   );
 }
@@ -769,7 +821,7 @@ function AtsPerson({ a, needed, approver, onPop, onBack, onAdvance, onReject, on
           {signed && a.employeeId
             ? <AtsBtn onClick={() => window.dispatchEvent(new CustomEvent('pd-open-employee', { detail: { id: a.employeeId } }))}>Directory</AtsBtn>
             : <AtsBtn onClick={() => onPop('edit')}>Edit</AtsBtn>}
-          {rejected ? <span className="ats-chip">Rejected</span> : !signed && <AtsBtn onClick={onReject}>Reject</AtsBtn>}
+          {rejected ? <button type="button" className={'ats-chip ats-chb' + (atsOutcome(a) === 'never' ? ' warn' : '')} title="Change" onClick={onReject}>{ATS_REJECTED[atsOutcome(a)]}</button> : !signed && <AtsBtn onClick={onReject}>Reject</AtsBtn>}
         </div>
         <div className="ats-ctr">
           <div className="ats-ct"><div>{[a.email, a.phone].filter(Boolean).join(' · ')}</div><div>{a.address}</div></div>
@@ -791,7 +843,7 @@ function AtsPerson({ a, needed, approver, onPop, onBack, onAdvance, onReject, on
         ))}
       </div>
       {(at !== 'signed' || (admin && a.test)) && <div className="ats-ft">
-        {rejected ? <AtsBtn onClick={onReopen}>Start Over</AtsBtn> : <>
+        {rejected ? atsOutcome(a) !== 'never' && <AtsBtn onClick={onReopen}>Start Over</AtsBtn> : <>
           {at !== 'review' ? <AtsBtn onClick={onBack}>Back</AtsBtn> : <span />}
           {admin && a.test && a.employeeId && <AtsBtn onClick={onReset}>Reset</AtsBtn>}
           {at !== 'signed' && <button type="button" className={'btn ats-sm btn-primary' + (due === 'advance' ? ' ats-due' : '')} onClick={onAdvance}>Advance</button>}
@@ -984,7 +1036,7 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onO
   useEffect(() => { if (listRef.current) listRef.current.scrollTop = 0; }, [sort, only]);
   const [hiredOpen, setHiredOpen] = useState(false);
   const [tab, setTab] = useState('Applicants'), [mf, setMf] = useState(mxFilters);
-  const [rejectedOpen, setRejectedOpen] = useState(false);
+  const [rejectedOpen, setRejectedOpen] = useState(false), [savedOpen, setSavedOpen] = useState(false);
   const page = useRef(null);
   const latest = useRef([]);
   latest.current = list || [];
@@ -1036,9 +1088,12 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onO
   const put = (next) => setList(cur => (cur || []).map(a => a.id === next.id ? next : a));
   /* save one record; the server's copy replaces the screen's when it answers */
   const commitOne = async (next) => {
-    put(next);
+    const { _tellThem, ...seen } = next;
+    put(seen);
     try {
       const d = await post(next); if (d.applicant) put({ ...d.applicant });
+      const told = d.rejectResult;
+      if (told && flash) flash(told.sent ? 'Emailed ' + atsFirst(next.name) + (told.redirected ? ' · Test mode' : '') : told.recorded ? 'Email saved, not sent' : 'Email not sent: ' + (told.reason || 'unknown'));
       if (d.interviewResult && !d.interviewResult.sent && !d.interviewResult.recorded && flash) flash('Interview email not sent: ' + (d.interviewResult.reason || 'unknown'));
       return d;
     }
@@ -1067,7 +1122,17 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onO
     if (to) move(r, to);
   };
 
-  const reject = (r) => { update(r.id, { rejected: true, rejectedAt: Date.now(), rejectedFrom: r.stage }); setSel(null); };
+  const reject = (r, outcome, tell) => {
+    const was = atsIsRejected(r);
+    update(r.id, { outcome, ...(was ? {} : { rejected: true, rejectedAt: Date.now(), rejectedFrom: r.stage }), ...(tell ? { _tellThem: true } : {}) });
+    if (!was) setSel(null);
+  };
+  const removeOne = async (r) => {
+    saves.current++;
+    try { await pdApi('/api/applicants', { method: 'POST', body: { action: 'delete', id: r.id } }); setSel(null); setList(cur => (cur || []).filter(a => a.id !== r.id)); if (flash) flash(r.name + ' was deleted'); }
+    catch (e) { if (flash) flash('Not deleted: ' + ((e && e.message) || 'error')); }
+    finally { saves.current++; }
+  };
   /* switching the second round off while they are waiting on it moves them on to the offer */
   const setSecond = (r, on) => {
     const next = { ...r, second: on };
@@ -1120,9 +1185,9 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onO
     const next = { ...r, workingInterview: { ...(r.workingInterview || {}), ...extra, status: 'sent', sentAt: Date.now() } };
     forward(next);
   };
-  const postFeedback = (r, round, rating, comment) => {
+  const postFeedback = (r, round, rating, comment, answers) => {
     const now = Date.now();
-    const entry = { byId: me.id, by: who(), role: me.jobTitle, round, rating, comment, postedAt: now, at: atsFmt(new Date().toISOString().slice(0, 10)) };
+    const entry = { byId: me.id, by: who(), role: me.jobTitle, round, rating, comment, ...(answers && Object.values(answers).some(x => String(x || '').trim()) ? { answers } : {}), postedAt: now, at: atsFmt(new Date().toISOString().slice(0, 10)) };
     const arr = (r.feedback || []).slice();
     const i = arr.map(f => f.byId === me.id && (f.round || 'ip') === round).lastIndexOf(true);
     if (i >= 0 && now - (arr[i].postedAt || 0) < 24 * 60 * 60 * 1000) arr[i] = entry; else arr.push(entry);   // a day to correct it, then it stands
@@ -1169,9 +1234,10 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onO
   const shown = atsSorted(found.filter(a => !isHired(a) && !atsIsRejected(a)), sort);
   const hired = found.filter(isHired).sort((a, b) => ((b.offer || {}).signedAt || 0) - ((a.offer || {}).signedAt || 0));
   const hiredShown = hiredOpen || !!term;
-  const rejected = found.filter(atsIsRejected).sort((a, b) => (b.rejectedAt || 0) - (a.rejectedAt || 0));
+  const gone = found.filter(atsIsRejected).sort((a, b) => (b.rejectedAt || 0) - (a.rejectedAt || 0));
+  const savedFor = gone.filter(a => atsOutcome(a) === 'later'), rejected = gone.filter(a => atsOutcome(a) !== 'later'), savedShown = savedOpen || !!term;
   const rejectedShown = rejectedOpen || !!term;
-  const person = scoped.find(a => a.id === sel) || shown[0] || hired[0] || rejected[0] || null;
+  const person = scoped.find(a => a.id === sel) || shown[0] || hired[0] || savedFor[0] || rejected[0] || null;
   const round = pop && /^(sched|fb)_/.test(pop) ? pop.split('_')[1] : '';
   const close = () => setPop(null);
   const openPop = (k) => {
@@ -1211,22 +1277,28 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onO
             <span><Icon name="chevron" style={{ width: 14, height: 14, transform: hiredShown ? 'rotate(90deg)' : 'none' }} />Hired · {hired.length}</span>
           </button>
           {hiredShown && hired.map(listRow)}
+          {savedFor.length > 0 && <button type="button" className="ats-gr ats-hired" aria-expanded={savedShown} onClick={() => setSavedOpen(o => !o)}>
+            <span><Icon name="chevron" style={{ width: 14, height: 14, transform: savedShown ? 'rotate(90deg)' : 'none' }} />Saved for Future · {savedFor.length}</span>
+          </button>}
+          {savedShown && savedFor.map(listRow)}
           <button type="button" className="ats-gr ats-hired" aria-expanded={rejectedShown} onClick={() => setRejectedOpen(o => !o)}>
             <span><Icon name="chevron" style={{ width: 14, height: 14, transform: rejectedShown ? 'rotate(90deg)' : 'none' }} />Rejected · {rejected.length}</span>
           </button>
           {rejectedShown && rejected.map(listRow)}
         </div>
       </div>
-      {person ? <AtsPerson a={person} approver={isOfferApprover(me)} needed={only.mine && atsMine(person, me)} onPop={openPop} onBack={() => atsAt(person) === 'signed' ? testAction({ action: 'testBack', id: person.id }) : back(person)} onAdvance={() => advance(person)} onReject={() => reject(person)}
+      {person ? <AtsPerson a={person} approver={isOfferApprover(me)} needed={only.mine && atsMine(person, me)} onPop={openPop} onBack={() => atsAt(person) === 'signed' ? testAction({ action: 'testBack', id: person.id }) : back(person)} onAdvance={() => advance(person)} onReject={() => setPop('reject')}
         admin={!!(access.flags && access.flags.isAdmin)} onTest={(on) => testAction({ action: 'setTest', id: person.id, on })} onReset={() => setPop('surereset')} onOutbox={() => { if (unread(person)) post({ action: 'replyRead', id: person.id }).catch(() => {}); onOpenOutbox(person); }}
         onSecond={() => setSecond(person, !atsSecond(person))}
         onReopen={() => { const { screening, interviews, workingInterview, ...r } = person; commitOne({ ...r, feedback: [], before: { ...(r.before || {}), ...(screening ? { screening } : {}), ...(interviews ? { interviews } : {}), ...(workingInterview ? { workingInterview } : {}), ...((r.feedback || []).length ? { feedback: r.feedback } : {}) }, offer: offerAsDraft(person.offer), rejected: false, rejectedAt: null, rejectedFrom: null, stage: 'applied', at: 'review', _offerAction: 'reopen' }); }} />
         : <div className="card ats-box ats-one" />}</>}
 
-      {adding && <AddApplicant offices={offices} onSave={addApplicant} onClose={() => setAdding(false)} flash={flash} />}
+      {adding && <AddApplicant offices={offices} onSave={addApplicant} onClose={() => setAdding(false)} flash={flash} onOpen={(id) => scoped.some(a => a.id === id) ? () => { setAdding(false); setSearch(''); setOnly(ATS_NO_FILTER); setSavedOpen(true); setSel(id); } : null} />}
       {person && pop === 'surereset' && <AtsSure title="Are you sure?" yes="Reset" onClose={close} onYes={() => { close(); testAction({ action: 'resetTest', id: person.id }); }} />}
-      {person && pop === 'edit' && <AtsDetails a={person} offices={offices} onClose={close} onSave={(f) => { close(); update(person.id, f); }} />}
-      {person && pop === 'resume' && <AtsResume a={person} onClose={close} onAdvance={() => { close(); forward(person); }} onReject={() => { close(); reject(person); }} />}
+      {person && pop === 'edit' && <AtsDetails a={person} offices={offices} onClose={close} onSave={(f) => { close(); update(person.id, f); }} onDelete={access.caps.deleteApplicants && !isHired(person) && !person.employeeId ? () => setPop('suredelete') : null} />}
+      {person && pop === 'suredelete' && <AtsSure title={`Delete ${person.name}?`} yes="Delete" onClose={close} onYes={() => { close(); removeOne(person); }}>Their record and files are erased for good{atsIsRejected(person) ? ', and they can be added again' : ''}.</AtsSure>}
+      {person && pop === 'reject' && <AtsReject key={person.id} a={person} onClose={close} onSave={(outcome, tell) => { close(); reject(person, outcome, tell); }} />}
+      {person && pop === 'resume' && <AtsResume a={person} onClose={close} onAdvance={() => { close(); forward(person); }} onReject={() => setPop('reject')} />}
       <AtsStarts list={scoped} person={person} onStart={(theirs) => { setStarted(n => n + 1); const r = theirs && find(person.id); if (r && !pop && !adding && atsAt(r) === 'vi_f' && atsMine(r, me)) setPop('fb_vi'); }} />
       {person && pop === 'reach' && <AtsReach key={person.id} a={person} me={me} post={post} onClose={close}
         onSent={(next) => { close(); if (next) put(next); }}
@@ -1240,7 +1312,7 @@ function Applicants({ me, access, flash, openApplicantId, onOpenedApplicant, onO
         move({ ...person, firstKind: kind, interviews: { ...(person.interviews || {}), [kind]: { day, time, interviewers, sentAt: Date.now() } } }, kind + '_f');
       }} />}
       {person && pop === 'hours' && <AtsHours a={person} canPay={canPay} onClose={close} onSave={(extra) => { close(); sendWIHours(person.id, extra); }} />}
-      {person && /^fb_/.test(pop || '') && <AtsFeedback a={person} round={round} me={me} onClose={close} onPost={(rating, comment) => { close(); postFeedback(person, round, rating, comment); }} />}
+      {person && /^fb_/.test(pop || '') && <AtsFeedback a={person} round={round} me={me} onClose={close} onPost={(rating, comment, answers) => { close(); postFeedback(person, round, rating, comment, answers); }} />}
       {person && /^excl_/.test(pop || '') && <ExclusionList excl={person.exclusion} list={pop.slice(5)} a={person} canReview={isOfferApprover(me) || !!(access.flags && (access.flags.isAdmin || access.flags.isHR))} onClose={close} flash={flash}
         onReview={(note) => post({ action: 'exclReviewed', id: person.id, list: pop.slice(5), note }).then(d => { put(d.applicant); close(); })} />}
       {person && pop === 'letter' && <OfferLetter a={person} me={me} canPay={canPay} isApprover={isOfferApprover(me)} onClose={close}

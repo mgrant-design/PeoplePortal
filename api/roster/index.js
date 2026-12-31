@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { handler, resolveCaller } = require('../_shared/caller');
-const { cosmos, collPath } = require('../_shared/cosmos');
+const { cosmos, collPath, listAll } = require('../_shared/cosmos');
+const { neverHire } = require('../_shared/same-person');
 const { domainAllowed, deriveAccessCore, reportingTree: reportingTreeOf, offboardingInTree, seesAllOn, monthDay, skillCatalog, timeoffTypeList } = require('../_shared/access-rules');
 const { broadcast } = require('../_shared/push');
 const blobs = require('../_shared/blobs');
@@ -24,7 +25,7 @@ const ROSTER_PK = {};
    provider/credential and system fields (npi, dea, license, paychexId, denticonId,
    windowsLogin) that must not be settable from a generic edit form. */
 const WRITABLE = ['first', 'middle', 'last', 'nickname', 'jobTitle', 'department', 'location',
-  'managerEmail', 'workEmail', 'personalEmail', 'mobile', 'address', 'emergencyName', 'emergencyPhone', 'emergencyRelation', 'startDate', 'status', 'employmentType', 'termDate', 'termReason', 'leaveType'];
+  'managerEmail', 'workEmail', 'personalEmail', 'mobile', 'address', 'emergencyName', 'emergencyPhone', 'emergencyRelation', 'startDate', 'status', 'employmentType', 'termDate', 'termReason', 'doNotHire', 'leaveType'];
 const EMPLOYMENT_TYPES = ['', 'Full-time', 'Part-time', 'Per diem'];
 const STATUSES = ['Active', 'On Leave', 'Suspended', 'Terminated'];
 const LEAVE_TYPES = ['Maternity', 'FMLA', 'Disability', 'Workers Comp'];
@@ -101,7 +102,11 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
   };
   const send = (status, body) => ({ status, body });
   /* outside HR, leadership and admins, other people's birthdays go out without the year */
-  const shown = (e) => (caps.viewAll || e.id === me.id || !e.birthdate) ? e : { ...e, birthdate: monthDay(e.birthdate) };
+  const shown = (whole) => {
+    if (caps.viewAll) return whole;
+    const { doNotHire, ...e } = whole;   // who is on the Do Not Hire list is for the people who can edit records
+    return e.id === me.id || !e.birthdate ? e : { ...e, birthdate: monthDay(e.birthdate) };
+  };
   /* See Everyone for other pages sends everyone for those pages, but personal details only
      for the person's own reporting tree */
   const PERSONAL = ['mobile', 'personalEmail', 'birthdate', 'address', 'emergencyName', 'emergencyPhone'];
@@ -119,6 +124,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
         for (const k of WRITABLE) if (Object.prototype.hasOwnProperty.call(src, k)) patch[k] = cleanStr(src[k], k === 'workEmail' || k === 'personalEmail' ? 160 : k === 'address' ? 240 : 120);
         if (!forCreate && (('first' in patch && !patch.first) || ('last' in patch && !patch.last))) return { error: 'First and last name cannot be blank' };
         if (patch.termDate && !/^\d{4}-\d{2}-\d{2}$/.test(patch.termDate)) return { error: 'Term date must be a date' };
+        if ('doNotHire' in patch) patch.doNotHire = patch.doNotHire === 'Yes' ? 'Yes' : '';
         if (patch.leaveType && !LEAVE_TYPES.includes(patch.leaveType)) return { error: 'leaveType must be one of ' + LEAVE_TYPES.join(', ') };
         /* a leave type only means something while someone is on leave */
         if (patch.status && patch.status !== 'On Leave' && !('leaveType' in patch)) patch.leaveType = '';
@@ -168,6 +174,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
           const would = deriveAccessCore({ me: patch, perms: {}, hasReports: false, isListedManager: false });
           if (would.caps.viewAll) return send(403, { error: 'Only HR, leadership or an admin can add someone with that title or department' });
         }
+        if ((patch.status || 'Active') !== 'Terminated' && neverHire({ first: patch.first, last: patch.last, email: patch.personalEmail || patch.workEmail, phone: patch.mobile }, await listAll(collPath('applicants')).catch(() => []), allEmployees)) return send(409, { error: `${patch.first} ${patch.last} is on the Do Not Hire list` });
         const createGates = statusGates('Active', patch.status || 'Active');
         for (const g of createGates) {
           const need = g === 'Terminated' ? 'terminate' : 'suspend';
@@ -197,7 +204,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
         if (error) return send(400, { error });
         if (!Object.keys(patch).length) return send(400, { error: 'nothing to update' });
         /* termination details are for people who may terminate; recording them later is not a status change, so no signature, approval or notice */
-        if (('termDate' in patch || 'termReason' in patch) && !access.terminate) return send(403, { error: "You don't have permission to change termination details.", needsPermission: 'terminate' });
+        if (('termDate' in patch || 'termReason' in patch || 'doNotHire' in patch) && !access.terminate) return send(403, { error: "You don't have permission to change termination details.", needsPermission: 'terminate' });
         if (!access.viewAll && (patch.status === 'On Leave' || existing.status === 'On Leave' || Object.prototype.hasOwnProperty.call(input.patch || {}, 'leaveType'))) return send(403, { error: 'Only HR, leadership or an admin can change leave status' });
         if (!access.viewAll) {
           const locked = MANAGER_LOCKED.filter(k => k in patch && patch[k] !== (existing[k] || ''));
@@ -209,6 +216,8 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body: input }) 
         let auditDoc = null;
         const to = patch.status;
         const from = existing.status || 'Active';
+        if (to && to !== 'Terminated' && from === 'Terminated' && (patch.doNotHire === undefined ? existing.doNotHire : patch.doNotHire) === 'Yes') return send(409, { error: 'They are on the Do Not Hire list. Change that first.' });
+        if (patch.doNotHire === 'Yes' && (to || from) !== 'Terminated') return send(400, { error: 'Do Not Hire is for someone who has left' });
         const gates = statusGates(from, to);
         if (gates.length) {
           for (const g of gates) {

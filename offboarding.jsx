@@ -10,21 +10,26 @@ function offboardablePeople(me, access) {
 /* start an offboarding notice; it goes to the offboarding approvers on the Organization page */
 function OffboardingDialog({ me, access, person, onClose, onSent }) {
   const people = useMemo(() => offboardablePeople(me, access), [me.id, access]);
-  const [f, setF] = useState({ empId: person ? person.id : '', termStatus: 'Resigned', effective: '', notes: '' });
+  const [f, setF] = useState({ empId: person ? person.id : '', termStatus: 'Resigned', effective: '', notes: '', resignationLetter: '', email: null, doNotHire: false });
+  const [files, setFiles] = useState([]);   // up to two, sent with the notice
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const inp = { width: '100%', padding: '9px 11px', borderRadius: 'var(--r-md)', border: '1.5px solid var(--line)', fontSize: 13.5, background: 'var(--surface)', color: 'var(--ink)', outline: 'none', fontFamily: 'var(--font-body)' };
   const lab = { fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', color: 'var(--ink-3)', marginBottom: 5 };
   const chosen = person || people.find(e => e.id === f.empId);
+  const email = f.email === null ? (chosen && chosen.personalEmail) || '' : f.email;
+  const boss = chosen && EMPLOYEES.concat(window.DIRECTORY || []).find(e => (e.workEmail || '').toLowerCase() === String(chosen.managerEmail || '').toLowerCase() && e.workEmail);
+  const add = (e) => { const got = [...e.target.files]; e.target.value = ''; const big = got.find(x => x.size > 10 * 1024 * 1024); setErr(big ? big.name + ' is larger than 10 MB.' : ''); setFiles(l => [...l, ...got.filter(x => x !== big)].slice(0, 2)); };
   const send = () => {
     setBusy(true); setErr('');
-    submitApproval('offboarding', { empId: f.empId, termStatus: f.termStatus, effective: f.effective, notes: f.notes.trim() })
+    Promise.all(files.map(x => new Promise((yes, no) => { const r = new FileReader(); r.onload = () => yes({ name: x.name, contentBase64: String(r.result).split(',')[1] || '' }); r.onerror = () => no(new Error('Couldn’t read ' + x.name)); r.readAsDataURL(x); })))
+      .then(sent => submitApproval('offboarding', { empId: f.empId, termStatus: f.termStatus, effective: f.effective, notes: f.notes.trim(), email, ...(f.termStatus === 'Resigned' && f.resignationLetter ? { resignationLetter: f.resignationLetter } : {}), doNotHire: f.termStatus === 'Terminated' && f.doNotHire, files: sent }))
       .then(() => onSent(`Offboarding notice for ${chosen ? chosen.name : 'this person'} sent for approval.`))
       .catch(e => { setBusy(false); setErr((e && e.message) || 'Couldn’t send the notice.'); });
   };
   return ReactDOM.createPortal((
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'oklch(0.3 0.03 250 / 0.4)', display: 'grid', placeItems: 'start center', overflowY: 'auto', padding: 20 }}>
-      <div className="card fade-in" onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 520, padding: 'clamp(20px,4vw,28px)', boxShadow: 'var(--shadow-lg)' }}>
+      <div className="card fade-in" onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 620, padding: 'clamp(20px,4vw,28px)', boxShadow: 'var(--shadow-lg)' }}>
         <h2 style={{ fontSize: 18 }}>New offboarding notice</h2>
         <div style={{ display: 'grid', gap: 12, marginTop: 14 }}>
           <label><div style={lab}>Person leaving</div>
@@ -34,12 +39,25 @@ function OffboardingDialog({ me, access, person, onClose, onSent }) {
                   {people.map(e => <option key={e.id} value={e.id}>{e.name}{e.jobTitle ? ` — ${e.jobTitle}` : ''}{e.loc ? ` · ${e.loc}` : ''}</option>)}
                 </select>}
           </label>
+          {chosen && <dl className="off-who">{[['Office', chosen.loc || chosen.location], ['Department', chosen.department], ['Job title', chosen.jobTitle], ['Provider', chosen.provider ? 'Yes' : 'No'], ['Manager', boss ? boss.name : chosen.manager], ['Requested by', me.name], ['Phone', chosen.mobile], ['Mailing address', chosen.address]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '—'}</dd></div>)}</dl>}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <label><div style={lab}>Type</div>
               <select value={f.termStatus} onChange={e => setF({ ...f, termStatus: e.target.value })} style={{ ...inp, appearance: 'auto' }}><option>Resigned</option><option>Terminated</option></select></label>
             <label><div style={lab}>Last day</div><input type="date" value={f.effective} onChange={e => setF({ ...f, effective: e.target.value })} style={inp} /></label>
           </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <label><div style={lab}>Personal email</div><input type="email" value={email} onChange={e => setF({ ...f, email: e.target.value })} style={inp} /></label>
+            {f.termStatus === 'Resigned'
+              ? <label><div style={lab}>Resignation letter received</div><input type="date" value={f.resignationLetter} onChange={e => setF({ ...f, resignationLetter: e.target.value })} style={inp} /></label>
+              : <label style={{ alignSelf: 'end', display: 'flex', alignItems: 'center', gap: 10, height: 40, fontSize: 14, fontWeight: 600 }}><input type="checkbox" checked={f.doNotHire} onChange={e => setF({ ...f, doNotHire: e.target.checked })} style={{ width: 18, height: 18 }} />Do Not Hire</label>}
+          </div>
           <label><div style={lab}>Notes</div><textarea value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} rows={3} placeholder="Optional" style={{ ...inp, resize: 'vertical' }} /></label>
+          <div><div style={lab}>Attachments</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              {files.map((x, i) => <span key={i} className="badge badge-todo" style={{ textTransform: 'none' }}>{x.name}<button type="button" aria-label={'Remove ' + x.name} onClick={() => setFiles(l => l.filter((_, j) => j !== i))} style={{ border: 0, background: 'none', color: 'inherit', cursor: 'pointer', padding: '0 0 0 6px' }}>×</button></span>)}
+              {files.length < 2 && <label className="btn btn-ghost" style={{ fontSize: 13, padding: '6px 14px', cursor: 'pointer' }}>Add File<input type="file" multiple accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.txt" onChange={add} style={{ display: 'none' }} /></label>}
+            </div>
+          </div>
         </div>
         {err && <div style={{ marginTop: 10, fontSize: 13, fontWeight: 600, color: 'var(--danger)' }}>{err}</div>}
         <div style={{ display: 'flex', gap: 8, marginTop: 18 }}>
@@ -49,6 +67,50 @@ function OffboardingDialog({ me, access, person, onClose, onSent }) {
       </div>
     </div>
   ), document.body);
+}
+
+/* what has to be done once a notice is approved: each line has its owner, its answers, and who finished it.
+   The lines come from the server (api/_shared/offboarding.js), already narrowed to what this person may see */
+function OffItem({ notice, item, onSaved }) {
+  const [v, setV] = useState(item.values || {}), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const done = !!item.doneAt, can = item.mine && !done;
+  const save = (finish) => {
+    if (busy) return;
+    setBusy(true); setErr('');
+    pdApi('/api/approvals', { method: 'POST', body: { action: 'offboardItem', id: notice.id, item: item.key, values: v, done: finish } })
+      .then(d => { setBusy(false); onSaved(d.checklist); }).catch(e => { setBusy(false); setErr((e && e.message) || 'Couldn’t save'); });
+  };
+  const show = (kind, x) => (kind === 'day' && x ? (typeof atsFmt === 'function' ? atsFmt(x) : x) : x);
+  return (
+    <div className={'off-it' + (done ? ' y' : '')}>
+      <div className="off-n"><b>{item.label}</b>{item.team === 'om' && <span>{item.who}</span>}</div>
+      <div className="off-f">
+        {item.fields.filter(([k]) => k === 'has' || v.has !== 'No').map(([k, label, kind]) => (
+          <label key={k}><span>{label}</span>
+            {!can ? <b>{show(kind, item.values[k]) || '—'}</b>
+              : kind === 'yn' ? <span className="off-yn" role="group" aria-label={label}>{['Yes', 'No'].map(x => <button key={x} type="button" aria-pressed={v[k] === x} onClick={() => setV({ ...v, [k]: x })}>{x}</button>)}</span>
+              : <input className="ats-fld" type={kind === 'day' ? 'date' : 'text'} maxLength={60} value={v[k] || ''} onChange={e => setV({ ...v, [k]: e.target.value })} />}
+          </label>
+        ))}
+        {item.held && <p>An amount is on file for HR and Accounting.</p>}
+        {item.help && <p>{item.help}</p>}
+        {err && <p role="alert" style={{ color: 'var(--danger)', fontWeight: 600 }}>{err}</p>}
+      </div>
+      <div className="off-d">
+        {done ? <><span className="badge badge-ok"><Icon name="check" /> Done</span><small>{[item.doneByName, new Date(item.doneAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })].filter(Boolean).join(' · ')}</small>{item.mine && <button type="button" className="ats-ln off-u" onClick={() => save(false)}>Change</button>}</>
+          : can ? <button type="button" className="btn btn-primary ats-sm" onClick={() => save(true)}>{busy ? 'Saving' : 'Done'}</button> : <span className="badge badge-todo">Not Yet</span>}
+      </div>
+    </div>
+  );
+}
+function OffChecklist({ notice, onChanged }) {
+  const list = notice.checklist || [];
+  return (
+    <div className="off-list pd-plain">
+      {[['hr', 'HR'], ['om', 'Office Manager']].map(([t, name]) => { const mine = list.filter(i => i.team === t), n = mine.filter(i => i.doneAt).length;
+        return <section key={t}><h3>{name}<span>{n} of {mine.length} Done</span></h3>{mine.map(i => <OffItem key={i.key + i.doneAt} notice={notice} item={i} onSaved={onChanged} />)}</section>; })}
+    </div>
+  );
 }
 
 const APPROVAL_BADGE = { pending: ['badge-warn', 'Waiting on approval'], approved: ['badge-ok', 'Approved'], denied: ['badge-todo', 'Denied'] };
@@ -104,7 +166,10 @@ function Offboarding({ me, access, viewOnly, onOpenEmp }) {
           const [stone, sicon] = tone(o.termStatus || o.status);
           const rowKey = o.id || o._key;
           const isOpen = open === rowKey;
-          const checklist = [['Resignation letter', o.resignationLetter], ['Exit interview', o.exitInterview]];
+          const letter = !o.list || !!o.resignationLetter || (/resign/i.test(o.termStatus || '') && !o.checklist);
+          const checklist = [...(letter ? [['Resignation letter', o.resignationLetter]] : []), ...(o.list ? [] : [['Exit interview', o.exitInterview]])];
+          const doneN = (o.checklist || []).filter(x => x.doneAt).length;
+          const openFile = (n) => { const w = window.open('', '_blank'); pdApi('/api/approvals', { query: { kind: 'offboardingFile', id: o.id, n } }).then(d => { if (w) w.location = d.url; else window.location = d.url; }).catch(e => { if (w) w.close(); window.alert((e && e.message) || 'It couldn’t be opened'); }); };
           return (
             <div key={rowKey} className="card" style={{ padding: 0, overflow: 'hidden' }}>
               <button onClick={() => setOpen(isOpen ? null : rowKey)} style={{ width: '100%', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 14, padding: '14px var(--pad)', border: 'none', background: 'var(--surface)', cursor: 'pointer' }}>
@@ -116,12 +181,13 @@ function Offboarding({ me, access, viewOnly, onOpenEmp }) {
                 <span className="mono" style={{ fontSize: 12, color: 'var(--ink-3)', flex: 'none' }}>Eff. {o.effective}</span>
                 {o.approval && <span className={`badge ${(APPROVAL_BADGE[o.approval] || ['badge-todo'])[0]}`} style={{ flex: 'none' }}>{(APPROVAL_BADGE[o.approval] || [, o.approval])[1]}</span>}
                 <span className={`badge ${stone}`} style={{ flex: 'none' }}><Icon name={sicon} /> {(o.termStatus || o.status || '').replace(/ \/.*/, '')}</span>
+                {o.checklist && <span className={'badge ' + (doneN === o.checklist.length ? 'badge-ok' : 'badge-prog')} style={{ flex: 'none' }}>{doneN} of {o.checklist.length} Done</span>}
                 <Icon name="chevron" style={{ width: 16, height: 16, color: 'var(--ink-3)', flex: 'none', transform: isOpen ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
               </button>
               {isOpen && (
                 <div className="fade-in" style={{ padding: 'var(--pad)', borderTop: '1px solid var(--line)', background: 'var(--surface-2)' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 14, marginBottom: 14 }}>
-                    {[['Department', o.department], ['Manager', o.manager], ['Requested by', o.requestedBy], ['Effective', o.effective], ['Provider', o.provider == null || o.provider === '' ? '—' : /true|yes/i.test(o.provider) ? 'Yes' : 'No']].map(([k, v]) => (
+                    {[['Department', o.department], ['Manager', o.manager], ['Requested by', o.requestedBy], ['Effective', o.effective], ['Provider', o.provider == null || o.provider === '' ? '—' : /true|yes/i.test(o.provider) ? 'Yes' : 'No'], ...(o.list ? [['Personal email', o.email], ['Phone', o.phone], ['Mailing address', o.address]] : [])].map(([k, v]) => (
                       <div key={k}><div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', fontWeight: 700 }}>{k}</div><div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 2 }}>{v || '—'}</div></div>
                     ))}
                   </div>
@@ -130,7 +196,9 @@ function Offboarding({ me, access, viewOnly, onOpenEmp }) {
                       <span key={k} className={`badge ${v ? 'badge-ok' : 'badge-todo'}`}><Icon name={v ? 'check' : 'clock'} /> {k}{v ? ` · ${v}` : ' pending'}</span>
                     ))}
                   </div>
+                  {(o.doNotHire || (o.attachments || []).length > 0) && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>{o.doNotHire && <span className="badge badge-warn">Do Not Hire</span>}{(o.attachments || []).map((x, n) => <button key={n} className="btn btn-ghost" style={{ fontSize: 13, padding: '5px 12px' }} onClick={() => openFile(n)}>{x.name}</button>)}</div>}
                   {o.notes && <p style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, background: 'var(--surface)', padding: '12px 14px', borderRadius: 'var(--r-md)', border: '1px solid var(--line)' }}>{o.notes}</p>}
+                  {o.checklist && <OffChecklist notice={o} onChanged={(checklist) => setNotices(l => l.map(x => (x.id === o.id ? { ...x, checklist } : x)))} />}
                   {empById[o.empId] && <div style={{ marginTop: 14 }}><button className="btn btn-ghost" onClick={() => onOpenEmp(empById[o.empId])}><Icon name="users" /> View record</button></div>}
                 </div>
               )}

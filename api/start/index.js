@@ -80,7 +80,7 @@ module.exports = async function (context, req) {
     const all = await data.load(run), c = all.c, first = data.startingAnswers(run, all.applicant, all.employee);
     const page = (v) => ({
       c: { first: c.first, clinical: c.clinical, frontdesk: c.frontdesk, nj: c.nj, company: c.company, pay: c.pay, payday: c.payday, firstPay: c.firstPay, policies: c.policies, ask: riley.configured() },
-      v: data.shown(v), emailed: !!((run.forms || {}).emailedAt),
+      v: data.shown(v), emailed: !!((run.forms || {}).emailedAt), meet: !!run.meet,
       day: { start: run.start, arrival: run.arrival || '', manager: run.manager || '', managerTitle: run.managerTitle || '', address: c.office.address || '', city: c.office.city || '', state: c.office.state || '', zip: c.office.zip || '', phone: c.office.phone || '', parking: c.office.parking || '' },
     });
 
@@ -239,7 +239,7 @@ module.exports = async function (context, req) {
         run = saved || run;
         if (changed === 'sign' && finished) {
           if (!run.forms.emailedAt) {
-            const mail = welcome.signedForms({ first: run.first, link: data.linkOf(run, siteOrigin(req)), nj: c.nj, policies: rules.receipts(c), base: siteOrigin(req) }, { base: siteOrigin(req) });
+            const mail = welcome.signedForms({ first: run.first, meet: !run.meet, link: data.linkOf(run, siteOrigin(req)), nj: c.nj, policies: rules.receipts(c), base: siteOrigin(req) }, { base: siteOrigin(req) });
             const sent = await outbound.sendEmail({ to: next.mail || run.personalEmail, toName: run.name, subject: mail.subject, html: mail.html, fromName: 'Pure Dental', replyTo: [run.managerEmail, ob.HR_MAILBOX].filter(Boolean), why: 'Signed new hire forms for ' + run.name });
             if (sent.sent) run = await ob.update(run.id, (r) => ({ ...r, forms: { ...r.forms, emailedAt: Date.now() } })) || run;
           }

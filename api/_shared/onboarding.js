@@ -20,6 +20,7 @@ const npi = require('./npi');
 const exclusions = require('./exclusions');
 const welcome = require('./welcome');
 const card = require('./onboardingcard');
+const { setupEmail } = require('./hiring-mail');
 const workspace = require('./workspace');
 const rules = require('./onboarding-rules');
 const { normLoc } = require('./access-rules');
@@ -65,7 +66,7 @@ async function update(id, fn) {
 async function sendWelcomeEmail(run, office) {
   const at = new Date().toISOString();
   if (!run.personalEmail) return { outcome: 'failed', reason: 'no personal email', at };
-  const msg = welcome.build({ first: run.first, role: run.role, office, officeName: run.office, start: run.start, arrival: run.arrival || '', manager: run.manager, managerTitle: run.managerTitle, formsLink: startdata.linkOf(run, BASE) }, { base: BASE });
+  const msg = welcome.build({ first: run.first, role: run.role, office, officeName: run.office, start: run.start, arrival: run.arrival || '', manager: run.manager, managerTitle: run.managerTitle, formsLink: startdata.linkOf(run, BASE), meetLink: run.meetLink ? `${BASE}/meet?t=${run.meetLink.token}` : '' }, { base: BASE });
   const r = await outbound.sendEmail({
     to: run.personalEmail, toName: run.name, subject: msg.subject, html: msg.html, fromName: run.manager || 'Pure Dental',
     replyTo: [run.managerEmail, HR_MAILBOX].filter(Boolean), why: 'Welcome email for ' + run.name,
@@ -75,6 +76,13 @@ async function sendWelcomeEmail(run, office) {
   if (r.sent && r.redirected) return { outcome: 'test', to: run.personalEmail, at, view };
   if (r.sent) return { outcome: 'sent', to: run.personalEmail, at, view };
   return { outcome: 'failed', reason: r.reason || 'not sent', at };
+}
+
+/* the hire's manager is asked what they need; it is also in their To Do. Never throws */
+async function askManager(run) {
+  if (!run.managerEmail) return null;
+  try { return await outbound.sendEmail({ to: run.managerEmail, toName: run.manager, ...setupEmail(run, `${BASE}/onboarding/${encodeURIComponent(run.id)}/setup`), fromName: 'Pure Dental', replyTo: HR_MAILBOX, why: 'What ' + run.name + ' needs' }); }
+  catch (e) { return null; }
 }
 
 async function sendWelcomeText(run) {
@@ -263,20 +271,27 @@ async function startRun(context, { applicant, employee, how, employees, support 
     record: { how: how || 'created', at: employee.createdAt || employee.rehiredAt || new Date().toISOString() },
     accounts: rules.accountsFor(kind), createdAt: new Date().toISOString(),
   };
+  /* someone who already works here (quiet) gets no welcome messages, forms or Google account, only the setup */
+  if (applicant.direct) run.addedBy = applicant.addedBy || 'HR';
+  if (applicant.quiet) { run.quiet = true; run.accounts = run.accounts.filter(a => !a.auto); }
+  run.asksSetup = true;
+  if (!run.quiet) run.asksMeet = true;
   /* the link to their new hire forms. The forms are for people working at an office in the
      United States, so someone hired as Remote gets none */
-  if (!startdata.remote(run)) run.formsLink = { token: startdata.newToken() };
+  if (!startdata.remote(run) && !run.quiet) run.formsLink = { token: startdata.newToken() };
+  else if (!run.quiet) run.meetLink = { token: startdata.newToken() };   // the photo and bio, which everyone else reaches from their forms
   const c = await db.cosmos({ verb: 'POST', resId: APP, path: `/${APP}/docs`, body: run, partitionKey: TYPE, upsert: false });
   if (c.status === 409) { const won = await getRun(id); if (won) return won.run; }
   if (c.status !== 200 && c.status !== 201) throw new Error('onboarding run create failed: ' + c.status);
 
-  const email = await sendWelcomeEmail(run, office);
-  const text = await sendWelcomeText(run);
+  const email = run.quiet ? undefined : await sendWelcomeEmail(run, office);
+  const text = run.quiet ? undefined : await sendWelcomeText(run);
+  await askManager(run);
   const during = await checkExclusions({ ...run, npi: { number: employee.npi || applicant.npi || offer.npi } }, office);
   const npiResult = provider ? await checkNpi(run, employee.npi || applicant.npi || offer.npi, office.state || 'NY') : undefined;
   const accounts = await setupAuto(run);
-  const call = await placeWelcomeCall(run, office);
-  await update(id, (r) => ({ ...r, email, text, accounts, call, excl: { ...(applicant.exclusion || {}), during }, ...(npiResult ? { npi: npiResult } : {}) }));
+  const call = run.quiet ? undefined : await placeWelcomeCall(run, office);
+  await update(id, (r) => ({ ...r, ...(run.quiet ? {} : { email, text, call }), accounts: r.setup ? r.accounts : accounts, excl: { ...(applicant.exclusion || {}), during }, ...(npiResult ? { npi: npiResult } : {}) }));
   return (await refreshCard(context, id)) || (await getRun(id) || {}).run;
 }
 
@@ -317,7 +332,7 @@ async function sendTest(channel, employee, { employees, support }) {
    their taxes and bank account is only for administrators and HR (hr) */
 const forPage = (run, hr) => {
   if (!run) return run;
-  const { formsLink, paychex, ...rest } = run;
+  const { formsLink, meetLink, paychex, ...rest } = run;
   return { ...rest, ...(formsLink ? { hasForms: true } : {}), ...(paychex ? { paychex: hr ? paychex : rules.paychexShown(paychex) } : {}) };
 };
 

@@ -102,7 +102,31 @@
     };
   }
 
-  const api = { EMPLOYER: CO, letterFacts, ATS_KINDS: KINDS, ATS_ROUND_KEYS: ROUND_KEYS, atsKind, atsSecond, atsRounds, atsSeq, atsAt, atsReached, offerLetterText, letterWords, letterFollow, letterSaysPay, withoutAmounts };
+  /* the questions asked in a first round. Each answer is kept with that interviewer's feedback, by its key.
+     The answer about pay is seen only by whoever wrote it and the people who may see pay */
+  const QUESTIONS = [
+    ['heard', 'How did you hear about the position, and what made you apply?'],
+    ['stress', 'How do you handle stressful situations or conflicts?'],
+    ['tasks', 'When you are balancing multiple tasks, how do you keep yourself organized?'],
+    ['goals', 'Where do you see yourself in the next 5 years? What goals or aspirations do you wish to achieve?'],
+    ['past', 'How do you feel your previous employment or training can help you in the position?'],
+    ['strengths', 'What do you feel are your strengths you can add to our team?'],
+    ['others', 'Are you currently applying for other positions?'],
+    ['hours', 'What is your schedule availability (full-time or part-time, total hours)? Are there days or times you can’t work?'],
+    ['off', 'How do you spend your time off?'],
+    ['pay', 'What salary or hourly rate are you looking for?'],
+    ['more', 'Is there anything not on your resume you would like us to know?'],
+    ['asked', 'What questions did they have?'],
+  ];
+  /* the answers as they are kept: only these questions and the start date, trimmed; null when there are none */
+  function cleanAnswers(given) {
+    const out = {};
+    if (given && typeof given === 'object') QUESTIONS.forEach(([k]) => { const x = String(given[k] || '').trim().slice(0, 2000); if (x) out[k] = x; });
+    if (given && /^\d{4}-\d{2}-\d{2}$/.test(given.start || '')) out.start = given.start;
+    return Object.keys(out).length ? out : null;
+  }
+
+  const api = { QUESTIONS, cleanAnswers, EMPLOYER: CO, letterFacts, ATS_KINDS: KINDS, ATS_ROUND_KEYS: ROUND_KEYS, atsKind, atsSecond, atsRounds, atsSeq, atsAt, atsReached, offerLetterText, letterWords, letterFollow, letterSaysPay, withoutAmounts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_HIRING_RULES = api;
 })();

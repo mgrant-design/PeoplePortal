@@ -29,10 +29,12 @@ const newToken = () => crypto.randomBytes(24).toString('hex');
 const linkOf = (run, base) => (run.formsLink ? `${String(base).replace(/\/+$/, '')}/start?t=${run.formsLink.token}` : '');
 /* the link works until 30 days after the first day */
 function open(run, now = Date.now()) {
-  if (!run.formsLink) return false;
+  if (!run.formsLink && !run.meetLink) return false;
   const start = Date.parse((run.start || '') + 'T12:00:00Z');
   return now < (isNaN(start) ? Date.parse(run.createdAt) + NO_DATE_DAYS * DAY : start + OPEN_DAYS * DAY);
 }
+/* the link that opens only the photo and bio; the one to the forms opens it too */
+const holdsMeet = (run, token) => holds(run, token) || holds({ formsLink: run.meetLink }, token);
 function holds(run, token) {
   const a = Buffer.from(String((run.formsLink || {}).token || '')), b = Buffer.from(String(token || ''));
   return a.length > 20 && a.length === b.length && crypto.timingSafeEqual(a, b);
@@ -168,4 +170,4 @@ async function idCheck(run, c, first, check) {
   });
 }
 
-module.exports = { signedPath, withCheck, idCheck, FILES, newToken, linkOf, open, holds, remote, readFile, writeFile, removeFile, join: forms.join, readAnswers, changeAnswers, splitAddress, startingAnswers, payOf, firstPay, context, load, progress, shown, build: forms.build };
+module.exports = { signedPath, withCheck, idCheck, FILES, newToken, linkOf, open, holds, holdsMeet, remote, readFile, writeFile, removeFile, join: forms.join, readAnswers, changeAnswers, splitAddress, startingAnswers, payOf, firstPay, context, load, progress, shown, build: forms.build };

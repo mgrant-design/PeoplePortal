@@ -24,11 +24,17 @@
      { action: 'paychex', id }                  sends what Paychex doesn't have yet, and looks up where the new hire stands there
      { action: 'retryAccounts', id }            tries again to make the accounts the portal makes itself (Google)
      { action: 'start', empId }                 starts a run for a hire signed before runs existed
+     { action: 'add', hire }                    adds someone straight to onboarding, with no screening and no offer:
+                                                makes their staff record and starts their run. hire.quiet: they already
+                                                work here, so no welcome messages, forms or Google account
+     { action: 'meetHide', id, hidden }         takes a hire's photo and bio off Home, or puts them back
+   POST { action: 'setup', id, picks, other, note }   the apps, keys and equipment a hire needs, which starts IT and HR's
+                                                list. The hire's manager, administrators and HR
    Every change posts the hire's Chat card again and broadcasts onboarding-changed. */
 
 const { handler, resolveCaller, accessFor, HttpError } = require('../_shared/caller');
 const db = require('../_shared/cosmos');
-const { reportingTree, seesAllOn, appAllowed, normLoc } = require('../_shared/access-rules');
+const { reportingTree, seesAllOn, appAllowed, normLoc, isActive } = require('../_shared/access-rules');
 const ob = require('../_shared/onboarding');
 const learning = require('../_shared/learning');
 const startdata = require('../_shared/startdata');
@@ -36,6 +42,10 @@ const paychexsend = require('../_shared/paychexsend');
 const rules = require('../_shared/start-rules');
 const { logAudit } = require('../_shared/audit');
 const { broadcast } = require('../_shared/push');
+const crypto = require('crypto');
+const { writeNotice } = require('../_shared/notices');
+const { hireSigned } = require('../_shared/hire');
+const { rejectedBefore, phoneKey, nameKey } = require('../_shared/same-person');
 
 const nameOf = (e) => e.name || `${e.first || ''} ${e.last || ''}`.trim();
 const canCheck = (c) => !!(c.access.flags.isAdmin || c.access.flags.isHR);
@@ -109,7 +119,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
   }
 
   const input = body || {};
-  if (!canCheck(c) && input.action !== 'checkId') throw new HttpError(403, 'Only IT/HR can change onboarding steps');
+  if (!canCheck(c) && input.action !== 'checkId' && input.action !== 'setup') throw new HttpError(403, 'Only IT/HR can change onboarding steps');
   const by = c.identity.email;
   const byName = nameOf(c.me);
   const done = async (id) => {
@@ -130,6 +140,7 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     if (!item) throw new HttpError(400, 'No such account on this run');
     if (item.auto) throw new HttpError(400, 'The portal makes this account itself');
     if (item.doneAt) throw new HttpError(409, 'Already marked done');
+    if (stepRules.onHold(run)) throw new HttpError(409, 'This waits until the manager says what they need');
     const username = String(input.username || '').trim().slice(0, 120);
     const at = new Date().toISOString();
     await ob.update(run.id, (r) => ({ ...r, accounts: (r.accounts || []).map(a => (a.key === item.key && !a.doneAt ? { ...a, doneAt: at, doneBy: by, doneByName: byName, ...(username ? { username } : {}) } : a)) }));
@@ -155,6 +166,62 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     await ob.update(run.id, ({ check: was, ...r }) => ({ ...r, ...(check ? { check: { at: new Date(now).toISOString(), by, byName } } : {}) }));
     await logAudit({ subjectType: 'employee', subjectId: run.empId, action: check ? 'idChecked' : 'idCheckRemoved', actorEmail: by });
     return done(run.id);
+  }
+
+  if (input.action === 'setup') {
+    const run = await mustExist(input.id);
+    if (!canId(c, run)) throw new HttpError(403, 'Only the hire’s manager, administrators and HR can choose what they need');
+    if (!run.asksSetup) throw new HttpError(409, 'This new hire started before Manager Setup');
+    const offered = stepRules.setupChoices(run).flatMap(g => g[1].map(x => x[0])), t = (x, n) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n);
+    const picks = [...new Set(Array.isArray(input.picks) ? input.picks.map(String) : [])].filter(k => offered.includes(k)), other = t(input.other, 120), note = String(input.note || '').trim().slice(0, 600);
+    const setup = { at: new Date().toISOString(), by, byName, picks, other, note };
+    const saved = await ob.update(run.id, (r) => ({ ...r, setup, accounts: stepRules.setupItems(r, setup) }));
+    await logAudit({ subjectType: 'employee', subjectId: run.empId, action: 'managerSetup', actorEmail: by });
+    /* the first time, the people who make or hand these over are told */
+    if (!run.setup && saved && (saved.accounts || []).some(a => !a.auto && !a.doneAt)) {
+      const team = c.employees.filter(e => isActive(e) && e.workEmail && e.workEmail.toLowerCase() !== by).filter(e => { const { flags } = accessFor(e, c); return (flags.isHR || flags.isAdmin) && !flags.isDeveloper; });
+      for (const e of team) {
+        try { await writeNotice(context, { to: e.workEmail, from: { email: by, name: byName }, recipient: e, category: 'message', title: 'New Hire Setup · ' + run.name, body: saved.accounts.filter(a => !a.auto).map(a => a.label).join(', '), deepLink: { view: 'onboarding' }, why: 'New hire setup' }); }
+        catch (err) { context.log.warn('setup notice failed', err); }
+      }
+    }
+    return done(run.id);
+  }
+
+  if (input.action === 'meetHide') {
+    const run = await mustExist(input.id);
+    if (!run.meet) throw new HttpError(409, 'They haven’t sent a photo and bio yet');
+    await ob.update(run.id, (r) => ({ ...r, meet: { ...r.meet, hidden: input.hidden !== false } }));
+    return done(run.id);
+  }
+
+  if (input.action === 'add') {
+    const h = input.hire || {}, t = (x, n = 120) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n), email = t(h.email, 160).toLowerCase();
+    const first = t(h.first), last = t(h.last), role = t(h.jobTitle), phone = t(h.phone, 40), office = t(h.office), managerEmail = t(h.managerEmail, 160).toLowerCase();
+    if (!first || !last || !role || !office || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !phoneKey(phone) || !/^20\d{2}-\d{2}-\d{2}$/.test(h.startDate || '')) throw new HttpError(400, 'A first and last name, position, office, start date, phone number and personal email are needed');
+    const boss = c.employees.find(e => (e.workEmail || '').toLowerCase() === managerEmail && managerEmail);
+    if (!boss || !isActive(boss)) throw new HttpError(400, 'Choose their manager');
+    const coll = db.collPath('applicants'), who = { first, last, email, phone };
+    const before = rejectedBefore(who, await db.listAll(coll), c.employees);
+    if (before && before.match === 'rejected') throw new HttpError(409, before.never ? `${first} ${last} is on the Do Not Hire list` : `${first} ${last} was rejected before and can’t be added again`);
+    const here = c.employees.find(e => isActive(e) && ((e.personalEmail || '').toLowerCase() === email || (phoneKey(e.mobile) === phoneKey(phone) && nameKey(e) === nameKey(who))));
+    if (here) throw new HttpError(409, `${nameOf(here)} is already in the Directory`);
+    const now = Date.now();
+    const rec = { id: 'ap' + now.toString(36) + crypto.randomBytes(4).toString('hex'), direct: true, addedBy: byName, ...(h.quiet === true ? { quiet: true } : {}), first, last, name: `${first} ${last}`, email, phone, role, dept: t(h.dept), office, provider: h.provider === true,
+      stage: 'hired', at: 'signed', atSince: now, hiredAt: now, hirePending: true, applied: easternDay(now), source: 'Added to Onboarding', requestedByEmail: by, requestedByName: byName, feedback: [], notes: [],
+      offer: { status: 'signed', signedAt: now, signedVia: 'added to onboarding', role, startDate: h.startDate, employmentType: ['Full-time', 'Part-time', 'Per diem'].includes(h.employmentType) ? h.employmentType : 'Full-time', payType: h.payType === 'Salary' ? 'Salary' : 'Hourly', pay: t(h.pay, 40), managerEmail },
+      updatedBy: by, updatedAt: new Date(now).toISOString() };
+    const up = await db.cosmos({ verb: 'POST', resId: coll, path: `/${coll}/docs`, body: rec, partitionKey: office, upsert: false });
+    if (up.status !== 200 && up.status !== 201) throw new Error('new hire not saved: ' + up.status);
+    const linked = await hireSigned(context, rec, by);
+    if (!linked.employeeId) {
+      await db.cosmos({ verb: 'DELETE', resId: `${coll}/docs/${rec.id}`, path: `/${coll}/docs/${rec.id}`, partitionKey: office });
+      throw new HttpError(502, 'Their staff record couldn’t be made. Please try again.');
+    }
+    await logAudit({ subjectType: 'employee', subjectId: linked.employeeId, action: 'addedToOnboarding', actorEmail: by });
+    const got = await ob.getRun(ob.runId(linked.employeeId));
+    broadcast(context, 'onboarding-changed', {});
+    return { body: { empId: linked.employeeId, run: got ? forPage(c, got.run) : null } };
   }
 
   if (input.action === 'npiCheck') {
@@ -219,5 +286,5 @@ module.exports = handler(['GET', 'POST'], async ({ context, req, body }) => {
     return { body: { run: forPage(c, run) } };
   }
 
-  throw new HttpError(400, "action must be 'check', 'checkId', 'npiCheck', 'npiReviewed', 'exclReviewed', 'entered', 'paychex', 'retryAccounts' or 'start'");
+  throw new HttpError(400, "action must be 'check', 'checkId', 'npiCheck', 'npiReviewed', 'exclReviewed', 'entered', 'paychex', 'retryAccounts', 'setup', 'meetHide', 'add' or 'start'");
 });
