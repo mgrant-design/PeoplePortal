@@ -40,6 +40,12 @@ function HelpPanel({ view, onClose }) {
 
         <div style={{ flex: 1, overflowY: 'auto', padding: 20 }}>
           {guide ? <HelpGuide guide={guide} onBack={() => setGuide(null)} /> : <>
+          {/* the introduction video */}
+          <div style={{ marginBottom: 14 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--ink-3)', marginBottom: 8 }}>Introduction to People Portal</div>
+            <video controls playsInline preload="none" poster="/media/people-portal-intro.jpg" src="/media/people-portal-intro.mp4" aria-label="Introduction to People Portal" style={{ width: '100%', aspectRatio: '16 / 9', borderRadius: 'var(--r-md)', background: '#000', display: 'block' }} />
+          </div>
+
           {/* AI walkthrough video */}
           <div style={{ marginBottom: 14 }}><AIWalkthrough /></div>
 
