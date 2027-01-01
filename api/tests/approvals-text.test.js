@@ -11,7 +11,8 @@ function load() {
   return window.describeApproval;
 }
 /* the fixtures are in 2027; a date shows its year when that isn't the current year */
-const yr = new Date().getFullYear() === 2027 ? '' : ', 2027';
+const thisYear = () => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric' }).format(new Date()));
+const yr = thisYear() === 2027 ? '' : ', 2027';
 const rec = (kind, payload, extra = {}) => ({ id: 'ap-1', kind, payload, submittedBy: 'jordan@puredental.com', submittedName: 'Jordan Avery', status: 'pending', steps: [], createdAt: '2027-01-02T15:00:00.000Z', ...extra });
 
 test('time off reads as who, how many days, and the dates', () => {
@@ -39,7 +40,7 @@ test('the server\'s wording of a shift request carries its times, with no screen
 });
 test('a date in another year shows its year; one in this year does not', () => {
   const T = require('../../approvals-text.js');
-  const y = new Date().getFullYear();
+  const y = thisYear();
   assert.equal(T.dayLabel(`${y}-03-14`), 'Mar 14');
   assert.equal(T.dayLabel(`${y + 1}-01-05`), `Jan 5, ${y + 1}`);
 });
