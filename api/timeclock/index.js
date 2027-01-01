@@ -3,6 +3,9 @@
    GET                 → { open, punches, overtimeThreshold, weekStart, todayShift } for the caller
    GET ?empId=         → { punches } for someone the caller may see
    GET ?team=1         → { punches } for everyone the caller may see, themselves excepted
+   GET ?week=          → { weekStart, punches, shifts, thresholds } for the Reports page: the finished
+                         punches and published shifts of the week starting that day, and each person's own
+                         overtime threshold, for everyone the caller sees on Reports
    POST { action: 'in', location } | { action: 'break' } | { action: 'out' }
    POST { action: 'approve', empId, id } → a manager, HR, leadership or an admin approves
         someone else's finished punch.
@@ -31,7 +34,8 @@ async function write(doc, { create = false, etag } = {}) {
 
 module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
   const c = await resolveCaller(req);
-  requireApp(c, 'timeclock');
+  const forReports = req.method === 'GET' && !!(req.query || {}).week;
+  requireApp(c, forReports ? 'reports' : 'timeclock');
   const { me, employees, access } = c;
   const now = Date.now();
   const weekStart = Number.isFinite((c.support || {}).weekStart) ? c.support.weekStart : 1;
@@ -52,6 +56,21 @@ module.exports = handler(['GET', 'POST'], async ({ req, body }) => {
 
   if (req.method === 'GET') {
     const q = req.query || {};
+    if (forReports) {
+      const week = String(q.week);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(week) || Number.isNaN(Date.parse(week))) throw new HttpError(400, 'week must be a date');
+      if (!access.caps.reports) throw new HttpError(403, 'Not allowed to see reports');
+      const seen = seesAllOn(access, 'reports') ? employees : access.caps.viewTeam ? employees.filter(e => tree.has(e.id)) : [me];
+      const ids = new Set(seen.map(e => e.id)), start = Date.parse(week + 'T00:00:00Z');
+      /* a day either side, for the offices' time zone; the page keeps the punches that fall in the week */
+      const punches = (await queryAll(PUNCHES, [['empId', 'in', [...ids]], ['in', '>=', start - DAY_MS], ['in', '<=', start + 8 * DAY_MS]])).map(strip).filter(p => p.status !== 'open')
+        .map(p => ({ empId: p.empId, in: p.in, out: p.out, breakMins: p.breakMins || 0 }));
+      const shifts = (await listAll(collPath('schedules'))).filter(d => !d.template && d.published && d.weekKey === week)
+        .flatMap(d => (d.shifts || []).filter(s => !s.open && ids.has(s.empId)).map(s => ({ empId: s.empId, start: s.start, end: s.end, breakMins: s.breakMins || 0 })));
+      const own = new Map((await listAll(collPath('regularHours'))).map(d => [d.id, Number(d.overtimeThreshold)])), thresholds = {};
+      seen.forEach(e => { const t = own.get((e.workEmail || '').toLowerCase()); if (t > 0) thresholds[e.id] = t; });
+      return { status: 200, body: { weekStart, punches, shifts, thresholds } };
+    }
     const from = since(q);
     if (q.team) {
       const ids = employees.filter(e => e.id !== me.id && maySee(e.id)).map(e => e.id);

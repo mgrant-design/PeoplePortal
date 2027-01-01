@@ -637,7 +637,7 @@ function Portal({ me, signedIn, access, realAccess, viewOverride, setViewOverrid
       case 'organization': return <OrgEditor access={access} />;
       case 'rileysettings': return <RileySettings knowledge={knowledge} routing={routing} onKnowledge={saveKnowledge} onRouting={saveRouting} canEdit={access.flags.isAdmin} status={agentCfg.status} />;
       case 'applicants': return <Applicants me={me} access={access} paychexOn={flagOn('paychex')} flash={flash} openApplicantId={openApplicantId} onOpenedApplicant={() => setOpenApplicantId(null)} onOpenOutbox={(a) => { setOpenApplicantId(a.id); if (access.caps.outbox && appRule('outbox') !== false) { go('outbox'); setOutboxFor(outboxKey(a.email)); } else { setMailOf({ id: a.id, name: a.name }); go('applicantmail'); } }} />;
-      case 'reports': return <Reports access={access} scope={seesAll(access, 'reports') ? EMPLOYEES : pageEmployees(me, access, 'reports')} paychexOn={flagOn('paychex')} me={me} flash={flash} />;
+      case 'reports': return <Reports access={access} scope={seesAll(access, 'reports') ? EMPLOYEES : pageEmployees(me, access, 'reports')} me={me} flash={flash} />;
       case 'diredit': return <DirectoryPage canEdit={canEditDir} startOn="editor" me={me} access={access} directory={<Directory employees={DIRECTORY} access={access} me={me} onRecord={openEmp} canRecord={canRecord} canSeeInactive={access.caps.seeInactive} title="Directory" />} />;
       case 'appaccess': return <AppAccessPage me={me} access={access} />;
       case 'security': return <AdminUsers me={me} access={access} flags={flags} flagDefs={FLAG_DEFS} onFlag={setFlag} page="security" />;

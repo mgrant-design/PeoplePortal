@@ -13,7 +13,7 @@ const HELP_PAGES = [
   { id: 'scheduler', label: 'Scheduling', icon: 'calendar', desc: 'Build the week by clicking a slot or dragging a shift, copy a prior week, fill from regular hours, open shifts to claim, and publish. View by team & location.' },
   { id: 'offboarding', label: 'Offboarding', icon: 'bell', desc: 'Termination & resignation requests. Once one is approved, its checklist opens: HR and the office manager each have their own items, and what is left shows in To Do.' },
   { id: 'offices', label: 'Offices', icon: 'building', desc: 'View all locations with live headcounts; add or edit an office.' },
-  { id: 'reports', label: 'Reports', icon: 'list', desc: 'Drag-and-drop report builder, headcount charts, and Time & overtime (scheduled vs worked, OT flags, approvals).' },
+  { id: 'reports', label: 'Reports', icon: 'list', desc: 'Drag-and-drop report builder, headcount charts, and Time & overtime (scheduled vs worked, OT flags).' },
   { id: 'admin', label: 'Admin', icon: 'key', desc: 'Manage who can print, suspend, terminate, delete, and administer the portal.' },
   { id: 'me', label: 'My profile', icon: 'users', desc: 'Upload your photo and review your details. Your personal info is private to HR.' },
 ];

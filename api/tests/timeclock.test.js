@@ -119,6 +119,36 @@ test('hours in two different weeks are never added together for overtime', () =>
   assert.deepEqual(weeks.map(w => [w.weekKey, w.hours, w.overtime]), [['2026-11-16', 30, 0], ['2026-11-09', 30, 0]]);
 });
 
+/* the Reports page's Time & overtime tab */
+test('a week for Reports holds finished punches, published shifts and thresholds, only for the people the caller sees', async () => {
+  const shift = (id, empId, extra = {}) => ({ id, empId, date: '2026-11-17', start: '08:00', end: '16:30', breakMins: 30, ...extra });
+  const w = world({ shifts: [shift('s1', 'e1'), shift('s2', 'o1'), shift('s3', 'e1', { open: true })] });
+  w.store.schedules.draft = { id: 'draft', office: 'Islandia', weekKey: '2026-11-16', published: false, shifts: [shift('s4', 'e1')] };
+  w.store.regularHours['eli@puredental.com'] = { id: 'eli@puredental.com', overtimeThreshold: 35 };
+  for (const who of [eli, oz]) await w.act(who, { action: 'in', location: who.location });
+  w.advance(60);
+  for (const who of [eli, oz]) await w.act(who, { action: 'out' });
+  await w.act(pat, { action: 'in', location: 'Manorville' });   // still clocked in
+  const r = await w.read(mia, { week: '2026-11-16' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.punches.map(p => p.empId), ['e1']);
+  assert.deepEqual(r.body.shifts, [{ empId: 'e1', start: '08:00', end: '16:30', breakMins: 30 }]);
+  assert.deepEqual(r.body.thresholds, { e1: 35 });
+  assert.deepEqual((await w.read(hal, { week: '2026-11-16' })).body.punches.map(p => p.empId).sort(), ['e1', 'o1']);   // HR sees everyone
+  assert.equal((await w.read(eli, { week: '2026-11-16' })).status, 403);
+  assert.equal((await w.read(mia, { week: 'soon' })).status, 400);
+});
+test('a person with no punches has no worked hours, and the next week\'s punches are left out', () => {
+  const by = H.weekByPerson({ weekKey: '2026-11-16', weekStart: 1, shiftHours: () => 8, shifts: [{ empId: 'a' }, { empId: 'b' }, { empId: 'a' }],
+    punches: [{ empId: 'a', ...punch('2026-11-17T13:00:00Z', 8, 30) }, { empId: 'a', ...punch('2026-11-23T13:00:00Z', 5) }] });
+  assert.deepEqual(by, { a: { sched: 16, worked: 8 }, b: { sched: 8, worked: null } });
+});
+test('the Time & overtime report makes up no hours', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'reportbuilder.jsx'), 'utf8');
+  for (const s of ['hashId', 'schedWorked', 'Worked hours are estimated', 'sync live from Paychex', 'slice(0, 16)']) assert.ok(!src.includes(s), s);
+  assert.match(src, /pdApi\('\/api\/timeclock', \{ query: \{ week \} \}\)/);
+});
+
 test('the time clock page shows only what is real', () => {
   const src = fs.readFileSync(path.join(ROOT, 'timeclock.jsx'), 'utf8');
   for (const s of ['Jun 22', 'Location verified', 'synced with Paychex', "setHours(8, 0, 0, 0)", '8:00 AM – 4:00 PM', 'Export', 'later phase', 'loadPunches', 'Discussed punctuality']) assert.ok(!src.includes(s), s);

@@ -177,38 +177,51 @@ function ReportBuilder({ emps, onSchedule, canSchedule }) {
 }
 
 /* ---------- Time & Overtime ---------- */
-function hashId(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
-function schedWorked(e) {
-  const h = hashId(e.id);
-  const sched = 32 + (h % 7) * 2;            // 32–44
-  const delta = (h % 3 === 0) ? (h % 9) : -(h % 5);
-  const worked = Math.max(20, Math.min(48, sched + delta));
-  return { sched, worked: Math.round(worked * 10) / 10 };
-}
-function otStatus(worked) { return worked > 40 ? 'over' : worked >= 36 ? 'approaching' : 'ok'; }
+/* Worked hours are the time clock's finished punches and scheduled hours are the published
+   schedule (api/timeclock ?week=), one week at a time. Someone with no punches has no worked
+   hours to judge, and only a week still running can be approaching overtime. */
+const oneDec = (n) => Math.round(n * 10) / 10;
+function otStatus(e, running) { return e.worked === null ? 'none' : e.worked > e.limit ? 'over' : running && e.worked >= e.limit - 4 ? 'approaching' : 'ok'; }
 /* full-time or part-time from the person's record; null when it isn't recorded */
 function empType(e) { return e.employmentType === 'Full-time' ? 'FT' : e.employmentType === 'Part-time' ? 'PT' : null; }
 function classFlag(type, worked) { if (type === 'FT' && worked < 35) return 'ft-under'; if (type === 'PT' && worked >= 35) return 'pt-over'; return null; }
 
-function TimeOvertime({ access, emps, paychexOn }) {
+function TimeOvertime({ access, emps }) {
   const src = emps || EMPLOYEES;
-  const list = useMemo(() => src.filter(e => e.status === 'Active').slice(0, 16).map(e => { const sw = schedWorked(e); const type = empType(e); return { ...e, ...sw, type, flag: classFlag(type, sw.worked) }; }), [src]);
-  const [approved, setApproved] = useState({});
-  const [posted, setPosted] = useState(false);
+  const thisWeek = PD_HOURS.weekKeyFor(Date.now(), weekStart());
+  const [week, setWeek] = useState(() => addWeeks(thisWeek, -1));   // the last full week
+  const [got, setGot] = useState(null);   // { week, ...the server's answer } or { week, err }
+  const running = week === thisWeek, data = got && got.week === week ? got : null;
+  useEffect(() => {
+    let on = true;
+    pdApi('/api/timeclock', { query: { week } }).then(d => { if (on) setGot({ ...d, week }); }).catch(e => { if (on) setGot({ week, err: 'Couldn’t load the hours: ' + e.message }); });
+    return () => { on = false; };
+  }, [week]);
+  const list = useMemo(() => {
+    if (!data || data.err) return [];
+    const by = PD_HOURS.weekByPerson({ punches: data.punches, shifts: data.shifts, weekKey: week, weekStart: data.weekStart, shiftHours: shiftHrs });
+    return src.filter(e => e.status === 'Active').map(e => {
+      const { sched, worked } = by[e.id] || { sched: 0, worked: null }, type = empType(e);
+      return { ...e, sched, worked, limit: data.thresholds[e.id] || 40, type, flag: running || worked === null ? null : classFlag(type, worked) };
+    });
+  }, [src, data]);
   const totSched = list.reduce((a, e) => a + e.sched, 0);
-  const totWorked = list.reduce((a, e) => a + e.worked, 0);
-  const over = list.filter(e => otStatus(e.worked) === 'over');
-  const approaching = list.filter(e => otStatus(e.worked) === 'approaching');
+  const totWorked = list.reduce((a, e) => a + (e.worked || 0), 0);
+  const over = list.filter(e => otStatus(e, running) === 'over');
   const ftUnder = list.filter(e => e.flag === 'ft-under');
   const ptOver = list.filter(e => e.flag === 'pt-over');
   const flagged = [...ftUnder, ...ptOver];
 
+  const picker = <select aria-label="Week" value={week} onChange={e => setWeek(e.target.value)} style={{ padding: '7px 9px', borderRadius: 'var(--r-sm)', fontSize: 12.5, border: '1.5px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', appearance: 'auto', fontFamily: 'var(--font-body)', marginBottom: 'var(--gap)' }}>{[0, 1, 2, 3, 4, 5, 6].map(n => { const k = addWeeks(thisWeek, -n); return <option key={k} value={k}>{weekLabel(k)}</option>; })}</select>;
+  if (!data) return <div>{picker}<div style={{ padding: 32, textAlign: 'center', color: 'var(--ink-3)' }}>Loading…</div></div>;
+  if (data.err) return <div>{picker}<div style={{ fontSize: 13, color: 'var(--danger)' }}>{data.err}</div></div>;
   return (
     <div>
+      {picker}
       <div className="statgrid five" style={{ marginBottom: 'var(--gap)' }}>
-        <StatCard icon="calendar" label="Scheduled (wk)" value={totSched + 'h'} />
+        <StatCard icon="calendar" label="Scheduled (wk)" value={Math.round(totSched) + 'h'} />
         <StatCard icon="clock" label="Worked (wk)" value={Math.round(totWorked) + 'h'} tone={totWorked > totSched ? 'warn' : 'ok'} />
-        <StatCard icon="bell" label="In overtime" value={over.length} tone="warn" sub="over 40h" />
+        <StatCard icon="bell" label="In overtime" value={over.length} tone="warn" sub="over weekly limit" />
         <StatCard icon="users" label="FT under 35h" value={ftUnder.length} tone={ftUnder.length ? 'warn' : 'ok'} sub="below full-time" />
         <StatCard icon="bolt" label="PT over 35h" value={ptOver.length} tone={ptOver.length ? 'accent' : 'ok'} sub="review status" />
       </div>
@@ -221,23 +234,7 @@ function TimeOvertime({ access, emps, paychexOn }) {
               <div style={{ fontWeight: 700, fontSize: 14.5 }}>{flagged.length} classification flag{flagged.length > 1 ? 's' : ''}</div>
               <p style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: 2 }}>{ftUnder.length} full-time staff under 35h · {ptOver.length} part-time staff at/over 35h.</p>
             </div>
-            <button className="btn btn-primary" disabled={posted} onClick={() => setPosted(true)}><Icon name="users" /> {posted ? 'Posted to team chat' : 'Notify team chat'}</button>
           </div>
-          {posted && (
-            <div className="fade-in" style={{ marginTop: 14, border: '1px solid var(--line)', borderRadius: 'var(--r-md)', overflow: 'hidden' }}>
-              <div style={{ padding: '8px 14px', background: 'var(--surface-2)', borderBottom: '1px solid var(--line)', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="users" style={{ width: 14, height: 14, color: 'var(--accent)' }} /> Google Chat · # scheduling</div>
-              <div style={{ padding: '12px 14px', display: 'flex', gap: 11 }}>
-                <div style={{ width: 30, height: 30, borderRadius: '50%', flex: 'none', display: 'grid', placeItems: 'center', background: 'linear-gradient(150deg, var(--accent), var(--accent-strong))', color: '#fff' }}><Icon name="sparkle" style={{ width: 15, height: 15 }} /></div>
-                <div style={{ fontSize: 13, color: 'var(--ink)', lineHeight: 1.5 }}>
-                  <b>Onboarding Agent</b> <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--accent-strong)', background: 'var(--accent-soft)', borderRadius: 5, padding: '1px 5px' }}>BOT</span><br />
-                  ⚠️ <b>Hours classification check</b> — pay period {PP_LABEL}:<br />
-                  {ftUnder.length > 0 && <>• <b>Full-time under 35h:</b> {ftUnder.map(e => `${e.first} ${e.last[0]}. (${e.worked}h)`).join(', ')}<br /></>}
-                  {ptOver.length > 0 && <>• <b>Part-time at/over 35h:</b> {ptOver.map(e => `${e.first} ${e.last[0]}. (${e.worked}h)`).join(', ')}<br /></>}
-                  <span style={{ color: 'var(--ink-2)' }}>Managers, please review hours vs. classification.</span>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -248,7 +245,7 @@ function TimeOvertime({ access, emps, paychexOn }) {
               <div>Employee</div><div>Type</div><div style={{ textAlign: 'right' }}>Sched</div><div style={{ textAlign: 'right' }}>Worked</div><div style={{ textAlign: 'center' }}>Sched vs worked</div><div style={{ textAlign: 'right' }}>Status</div>
             </div>
             {list.map((e, i) => {
-              const st = otStatus(e.worked); const variance = Math.round((e.worked - e.sched) * 10) / 10; const max = 48;
+              const st = otStatus(e, running); const variance = oneDec((e.worked || 0) - e.sched); const max = 48; const wide = (h) => Math.min(100, (h || 0) / max * 100) + '%';
               return (
                 <div key={e.id} style={{ display: 'grid', gridTemplateColumns: '1.5fr 0.6fr 0.7fr 0.7fr 1.2fr 1fr', padding: '11px 16px', borderTop: i ? '1px solid var(--line-soft)' : 'none', alignItems: 'center', fontSize: 13.5 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
@@ -256,19 +253,20 @@ function TimeOvertime({ access, emps, paychexOn }) {
                     <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 13.5 }}>{e.name}</div><div style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>{e.loc}</div></div>
                   </div>
                   <div><span className={`badge ${e.flag ? 'badge-warn' : 'badge-todo'}`} style={{ fontSize: 10.5 }}>{e.type}</span></div>
-                  <div className="mono" style={{ textAlign: 'right' }}>{e.sched}h</div>
-                  <div className="mono" style={{ textAlign: 'right', fontWeight: 600 }}>{e.worked}h</div>
+                  <div className="mono" style={{ textAlign: 'right' }}>{oneDec(e.sched)}h</div>
+                  <div className="mono" style={{ textAlign: 'right', fontWeight: 600 }}>{e.worked === null ? '—' : oneDec(e.worked) + 'h'}</div>
                   <div style={{ padding: '0 8px' }}>
                     <div style={{ position: 'relative', height: 8, background: 'var(--surface-2)', borderRadius: 99 }}>
-                      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: (e.sched / max * 100) + '%', borderRight: '2px solid var(--ink-3)' }} />
-                      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: (e.worked / max * 100) + '%', background: st === 'over' ? 'oklch(0.6 0.16 30)' : st === 'approaching' ? 'oklch(0.7 0.14 75)' : 'var(--accent)', borderRadius: 99, opacity: 0.85 }} />
+                      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: wide(e.sched), borderRight: '2px solid var(--ink-3)' }} />
+                      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: wide(e.worked), background: st === 'over' ? 'oklch(0.6 0.16 30)' : st === 'approaching' ? 'oklch(0.7 0.14 75)' : 'var(--accent)', borderRadius: 99, opacity: 0.85 }} />
                     </div>
-                    {e.flag ? <div className="mono" style={{ fontSize: 10.5, color: 'oklch(0.55 0.13 60)', marginTop: 3, fontWeight: 600 }}>{e.flag === 'ft-under' ? 'FT under 35h' : 'PT at/over 35h'}</div> : <div className="mono" style={{ fontSize: 10.5, color: 'var(--ink-3)', marginTop: 3 }}>{variance > 0 ? '+' : ''}{variance}h vs sched</div>}
+                    {e.flag ? <div className="mono" style={{ fontSize: 10.5, color: 'oklch(0.55 0.13 60)', marginTop: 3, fontWeight: 600 }}>{e.flag === 'ft-under' ? 'FT under 35h' : 'PT at/over 35h'}</div> : e.worked !== null && <div className="mono" style={{ fontSize: 10.5, color: 'var(--ink-3)', marginTop: 3 }}>{variance > 0 ? '+' : ''}{variance}h vs sched</div>}
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     {st === 'over'
-                      ? (approved[e.id] ? <span className="badge badge-ok"><Icon name="check" /> OT approved</span> : <button className="btn btn-ghost" style={{ padding: '5px 11px', fontSize: 12.5, borderColor: 'var(--warn)' }} onClick={() => setApproved(a => ({ ...a, [e.id]: true }))}><Icon name="bell" /> Approve OT</button>)
+                      ? <span className="badge badge-warn"><Icon name="bell" /> Overtime</span>
                       : st === 'approaching' ? <span className="badge badge-warn"><Icon name="bolt" /> Approaching</span>
+                      : st === 'none' ? <span className="badge badge-todo">No punches</span>
                       : <span className="badge badge-ok"><Icon name="check" /> On track</span>}
                   </div>
                 </div>
@@ -278,14 +276,14 @@ function TimeOvertime({ access, emps, paychexOn }) {
         </div>
       </div>
       <p style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 12, display: 'flex', gap: 7, alignItems: 'center', lineHeight: 1.5 }}>
-        <Icon name="bolt" style={{ width: 14, height: 14, flex: 'none' }} /> Flags compare each person’s <b>classification</b> (FT/PT) to hours worked: full-time under 35h or part-time at/over 35h are surfaced for review and can be pushed to the team chat. {paychexOn ? <span><b>Worked hours sync live from Paychex.</b></span> : <span><b>Worked hours are estimated</b> until the Paychex integration is enabled.</span>}
+        <Icon name="bolt" style={{ width: 14, height: 14, flex: 'none' }} /> Flags compare each person’s <b>classification</b> (FT/PT) to hours worked: full-time under 35h or part-time at/over 35h are surfaced for review. Worked hours come from the time clock and scheduled hours from published schedules.
       </p>
     </div>
   );
 }
 
 /* ---------- Reports shell (overrides hradmin) ---------- */
-function Reports({ access, scope, paychexOn, me, flash }) {
+function Reports({ access, scope, me, flash }) {
   const [tab, setTab] = useState('Builder');
   const [schedFor, setSchedFor] = useState(undefined); // undefined=closed; null/def=open
   const emps = scope || EMPLOYEES; const active = emps.filter(e => e.status === 'Active');
@@ -309,7 +307,7 @@ function Reports({ access, scope, paychexOn, me, flash }) {
           <div className="card" style={{ padding: 'var(--pad)' }}><h3 style={{ fontSize: 15, marginBottom: 14 }}>By office</h3><BarList data={byField('loc')} /></div>
         </div>
       )}
-      {tab === 'Time & overtime' && <TimeOvertime access={access} emps={emps} paychexOn={paychexOn} />}
+      {tab === 'Time & overtime' && <TimeOvertime access={access} emps={emps} />}
       {tab === 'Scheduled' && <ScheduledReports me={me} access={access} flash={flash} onNew={() => openSchedule(null)} />}
       {tab === 'Requests' && <ReportRequests me={me} access={access} flash={flash} />}
       {schedFor !== undefined && <ScheduleModal def={schedFor} me={me} onClose={() => setSchedFor(undefined)} onSave={saveSchedule} />}

@@ -27,7 +27,19 @@
     });
   }
 
-  const api = { hoursOf, weekKeyFor, weeklyTotals, dayAtOffices };
+  /* one week for the Reports page: empId → { sched, worked }. worked is null for someone with
+     no finished punch that week, so "no hours recorded" is never taken for zero hours worked.
+     shiftHours is the schedule's own rule for a shift's paid hours. */
+  function weekByPerson({ punches, shifts, weekKey, weekStart = 1, shiftHours }) {
+    const by = {}, at = (id) => by[id] || (by[id] = { sched: 0, worked: null });
+    (shifts || []).forEach(s => { at(s.empId).sched += shiftHours(s); });
+    (punches || []).filter(p => p.out && weekKeyFor(p.in, weekStart) === weekKey).forEach(p => { const r = at(p.empId); r.worked = (r.worked || 0) + hoursOf(p); });
+    const round = (n) => Math.round(n * 100) / 100;
+    Object.values(by).forEach(r => { r.sched = round(r.sched); if (r.worked !== null) r.worked = round(r.worked); });
+    return by;
+  }
+
+  const api = { hoursOf, weekKeyFor, weeklyTotals, weekByPerson, dayAtOffices };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PD_HOURS = api;
 })();
