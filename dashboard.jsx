@@ -190,7 +190,7 @@ function Dashboard({ me, access, employees, onNav, onOpenEmp }) {
       </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.4fr) minmax(0,1fr)', gap: 'var(--gap)', alignItems: 'start' }}>
+      <div className="dash-two">
         <div className="card" style={{ padding: 'var(--pad)' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
             <h3 style={{ fontSize: 16 }}>{access.caps.viewAll ? 'Recent starters' : 'Your team'}</h3>

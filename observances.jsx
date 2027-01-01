@@ -273,7 +273,7 @@ function DashAnnouncements({ access }) {
 
   return (
     <div className="card" style={{ padding: 'var(--pad)', marginBottom: 'var(--gap)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBottom: 6 }}>
         <div style={{ width: 30, height: 30, borderRadius: 'var(--r-md)', display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-strong)', flex: 'none' }}><Icon name="bell" style={{ width: 16, height: 16 }} /></div>
         <h3 style={{ fontSize: 16, flex: 1 }}>Announcements</h3>
         <ObsStatus status={status} />
@@ -393,7 +393,7 @@ function DashComingUp({ access }) {
   );
   return (
     <div className="card" style={{ padding: 'var(--pad)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBottom: 6 }}>
         <div style={{ width: 30, height: 30, borderRadius: 'var(--r-md)', display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-strong)', flex: 'none', fontSize: 16 }}>{'\u{1F9B7}'}</div>
         <h3 style={{ fontSize: 16, flex: 1 }}>Coming up in dentistry</h3>
         <ObsStatus status={status} />

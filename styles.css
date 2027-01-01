@@ -522,6 +522,10 @@ button { font-family: inherit; cursor: pointer; }
 @media (max-width: 349px) { .topbar .brand > span:not(.mark) { display: none; } }
 @media (max-width: 389px) { .topbar:has(.viewas-btn) .brand > span:not(.mark) { display: none; } }
 
+/* the manager and admin home page's two columns; one column on a phone */
+.dash-two { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
+@media (max-width: 760px) { .dash-two { grid-template-columns: minmax(0, 1fr); } }
+
 /* directory selects */
 .dir-select { padding: 6px 12px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: 12.5px; font-weight: 600; font-family: var(--font-body); cursor: pointer; outline: none; }
 
