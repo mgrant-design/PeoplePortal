@@ -17,6 +17,10 @@ jobs:
     if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'closed')
     runs-on: ubuntu-24.04
     name: Build and Deploy Job
+    permissions:
+      contents: read
+      id-token: write        # signs in to Azure as this repository, with no key to keep
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,7 +38,7 @@ jobs:
       # Stamps the commit being deployed into version.json, read by the login screen and
       # /api/version. Derived from the commit itself, so it can never drift or be forgotten.
       - name: Run the tests
-        run: cd api && node --test tests/*.test.js
+        run: cd api && npm test
       - name: Compile the screens
         run: |
           mkdir -p "$RUNNER_TEMP/compile" && cd "$RUNNER_TEMP/compile" && npm init -y > /dev/null && npm install --no-audit --no-fund --silent @babel/core@7 @babel/preset-react@7
@@ -48,7 +52,28 @@ jobs:
             "${SHA:0:7}" "$SHA" "$RUN" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > version.json
           cp version.json api/version/version.json
           cat version.json
-      - name: Build And Deploy
+      # The server code goes to its Function App first, then the screens, so a screen never
+      # opens onto a server older than itself. Only main reaches the live server.
+      - name: Pack the server code
+        if: github.event_name == 'push'
+        run: |
+          mkdir -p "$RUNNER_TEMP/server" && cp -r api/. "$RUNNER_TEMP/server/"
+          rm -rf "$RUNNER_TEMP/server/tests"
+          cd "$RUNNER_TEMP/server" && zip -qr "$RUNNER_TEMP/server.zip" .
+      - name: Sign in to Azure
+        if: github.event_name == 'push'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_PUBLISHER_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: 76e49761-6a22-41f2-87cc-ec4986fd57ab
+      - name: Deploy the server code
+        if: github.event_name == 'push'
+        uses: Azure/functions-action@v1
+        with:
+          app-name: func-pdpp-prod-76e497
+          package: ${{ runner.temp }}/server.zip
+      - name: Deploy the screens
         id: builddeploy
         uses: Azure/static-web-apps-deploy@v1
         with:
@@ -57,7 +82,7 @@ jobs:
           action: "upload"
           production_branch: "main"
           app_location: "/"
-          api_location: "api"
+          api_location: ""
           output_location: ""
   close_pull_request_job:
     if: github.event_name == 'pull_request' && github.event.action == 'closed'

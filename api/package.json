@@ -7,7 +7,7 @@
     "prestart": "npm run sync",
     "sync": "cp ../access-rules.js ../approvals-text.js ../weekmerge.js ../uniform-rules.js ../onboarding-rules.js ../hiring-rules.js ../start-rules.js ../start-words.js _shared/",
     "pretest": "npm run sync",
-    "test": "node --test tests/*.test.js"
+    "test": "node --require ./tests/helpers/clock.js --test tests/*.test.js"
   },
   "dependencies": {
     "@azure/storage-blob": "^12.17.0",
