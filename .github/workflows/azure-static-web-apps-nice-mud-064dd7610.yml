@@ -64,8 +64,8 @@ jobs:
         if: github.event_name == 'push'
         uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_PUBLISHER_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          client-id: 0541050e-5a73-45b4-b5fb-0b6d44292a71
+          tenant-id: f50133af-6deb-4fc5-aeb2-d88e35cd838f
           subscription-id: 76e49761-6a22-41f2-87cc-ec4986fd57ab
       - name: Deploy the server code
         if: github.event_name == 'push'
